@@ -1336,6 +1336,7 @@ test_150_26  Test renaming a block drains slurm.conf nodes with a topology
 test_150_27  Test LLN starts a job larger than the least-loaded node
 test_150_28  Test a QOS node limit packs 1-node jobs into one topology/block
              before the next, leaving a block free for a later segment job
+test_150_29  Test --segment placement on topology/block
 
 test_151_#   Testing Oversubscribe
 ===========================================
