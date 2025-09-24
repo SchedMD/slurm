@@ -332,6 +332,7 @@ gdb -ex 't a a bt' -batch -p $(pidof slurmctld)
   (not found BatchStartTime after startup)&quot;</a></li>
 <li><a href="#opencl_pmix">Multi-Instance GPU not working with Slurm and
   PMIx; GPUs are &quot;In use by another client&quot;</a></li>
+<li><a href="#intel_gpu_crash">Slurmd crashes with Intel GPUs</a></li>
 <li><a href="#accept_again">&quot;srun: error: Unable to accept connection:
   Resources temporarily unavailable&quot;</a></li>
 <li><a href="#large_time">&quot;Warning: Note very large processing time&quot;
@@ -647,6 +648,18 @@ to not query OpenCL devices by setting the
 <span class="commandline">HWLOC_COMPONENTS=-opencl</span> environment
 variable for slurmd, i.e. setting this variable in systemd unit file for slurmd.
 </p>
+
+<h3 id="intel_gpu_crash">Slurmd crashes with Intel GPUs
+<a class="slurm_link" href="#intel_gpu_crash"></a>
+</h3>
+
+<p>Starting in Slurm 24.05, <b>slurmd</b> crashes have been observed when
+certain Intel GPU drivers try to load. Specifically, the
+<code>intel-level-zero-gpu</code> package has been observed to cause this crash,
+while the <code>libze-intel-gpu1</code> package works properly.
+(The exact package names can vary depending on the Linux distribution used.)
+If <b>slurmd</b> crashes on a node with Intel GPUs, switch to a different driver
+package, restart the node, then try again.</p>
 
 <h3 id="accept_again">&quot;srun: error: Unable to accept connection:
   Resources temporarily unavailable&quot;
