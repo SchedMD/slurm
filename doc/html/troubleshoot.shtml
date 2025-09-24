@@ -11,6 +11,150 @@ may also prove useful.</p>
 <a class="slurm_link" href="#useful_tools"></a>
 </h2>
 
+<h3 id="commands">Commands for Troubleshooting
+<a class="slurm_link" href="#commands"></a>
+</h3>
+
+<p>The following commands may be useful for various troubleshooting tasks:</p>
+
+<ul>
+<li><code>sdiag</code> (<a href="sdiag.html">man page</a>) - particularly for
+	performance and scheduling issues</li>
+<li><code>scontrol ping</code> and <code>sacctmgr ping</code> - particularly for
+	connectivity and networking issues</li>
+<li><code>scontrol show config</code> and <code>sacctmgr show config</code> -
+	particularly if a configuration change is not behaving as expected;
+	note that these commands generate a lot of output, so it may be useful
+	to filter it through <code>grep</code></li>
+<li><code>scontrol show job [JOB_ID]</code> - particularly for issues related to
+	some job(s) that are pending, running, or recently completed;
+	<code>JOB_ID</code> is optional and if omitted, all jobs known to the
+	controller will be shown</li>
+<li><code>sprio</code> (<a href="sprio.html">man page</a>) - particularly for
+	issues related to job priority with the
+	<a href="priority_multifactor.html">multifactor plugin</a></li>
+</ul>
+
+<h3 id="logs">Log Files and Debug Levels
+<a class="slurm_link" href="#logs"></a>
+</h3>
+
+<p>Each core Slurm daemon will log messages to a log file and/or to <b>syslog</b>.
+Look for log entries using the <code>journalctl</code> command or at the
+following file locations:</p>
+
+<table class="tlist centered">
+<tbody>
+<tr>
+<td><strong>slurmctld</strong></td>
+<td><strong>slurmd</strong></td>
+<td><strong>slurmdbd</strong></td>
+</tr>
+<tr>
+<td><a href="slurm.conf.html#OPT_SlurmctldLogFile">SlurmctldLogFile</a></td>
+<td><a href="slurm.conf.html#OPT_SlurmdLogFile">SlurmdLogFile</a></td>
+<td><a href="slurmdbd.conf.html#OPT_LogFile">LogFile</a>
+	(in <b>slurmdbd.conf</b>)</td>
+</tr>
+<tr>
+<td colspan="3"><code>/var/log/syslog</code></td>
+</tr>
+<tr>
+<td colspan="3"><code>/var/log/messages</code></td>
+</tr>
+</tbody>
+</table>
+<br>
+
+<p>Each daemon can log at different verbosity levels. A higher level is
+recommended when actively troubleshooting an error or unexpected behavior.
+Optional debug flags can be enabled to further increase logging from specific
+subsystems. However, additional logging can cause log files to grow rapidly.
+Sites should ensure that suitable
+<a href="slurm.conf.html#SECTION_LOGGING">log rotation</a> is configured,
+especially if running at higher debug levels long-term.</p>
+
+<p>The following procedure can be used to temporarily increase logging of the
+<b>slurmctld</b> process without modifying the configuration file. This same
+procedure can also be used for <b>slurmd</b> on specific compute nodes by adding
+<code>nodes=&lt;NODES&gt;</code> to the <code>scontrol setdebug</code> and
+<code>scontrol setdebugflags</code> commands:</p>
+
+<ol>
+<li>Set new debug level, e.g., <b>debug2</b>
+<br><code>scontrol setdebug debug2</code></li>
+<li>Set new debug flags if desired, e.g., <b>Backfill,SelectType</b>
+<br><code>scontrol setdebugflags +Backfill,SelectType</code>
+<br><b>NOTE</b>: Most debug flags will only generate additional messages when
+	the corresponding debug level is <b>verbose</b> or higher</li>
+<li>Perform any actions that need investigation, or wait for the corresponding
+	daemon to perform such actions, e.g., backfill scheduler attempt</li>
+<li>Decrease the debug level back to its previous level using any of the
+	following methods:
+<ul>
+<li>Reconfigure Slurm:
+<br><code>scontrol reconfigure</code></li>
+<li>Restart <b>slurmctld</b>:
+<br><code>systemctl restart slurmctld</code></li>
+<li>Manually set the new debug level and unset debug flags:
+<br><code>scontrol setdebug info</code>
+<br><code>scontrol setdebugflags -Backfill,SelectType</code></li>
+</ul></li>
+<li>Analyze the resulting log entries</li>
+</ol>
+
+<p>It is also possible to temporarily increase logging for any of the core Slurm
+daemons by modifying the corresponding configuration file:</p>
+
+<ol>
+<li>Modify the corresponding field(s) in the corresponding configuration file(s),
+	depending on the daemon(s) needing further logging:
+<ul>
+<li>For <b>slurmctld</b>:
+	<a href="slurm.conf.html#OPT_SlurmctldDebug">SlurmctldDebug</a> and
+	<a href="slurm.conf.html#OPT_DebugFlags">DebugFlags</a> in
+	<b>slurm.conf</b></li>
+<li>For <b>slurmd</b>:
+	<a href="slurm.conf.html#OPT_SlurmdDebug">SlurmdDebug</a> and
+	<a href="slurm.conf.html#OPT_DebugFlags">DebugFlags</a> in
+	<b>slurm.conf</b></li>
+<li>For <b>slurmdbd</b>:
+	<a href="slurmdbd.conf.html#OPT_DebugLevel">DebugLevel</a> and
+	<a href="slurmdbd.conf.html#OPT_DebugFlags">DebugFlags</a> in
+	<b>slurmdbd.conf</b></li>
+</ul></li>
+<li>Reconfigure or restart the corresponding daemon(s):
+<ul>
+<li>For <b>slurmctld</b> and <b>slurmd</b>:
+<br><code>scontrol reconfigure</code></li>
+<li>For <b>slurmdbd</b>:
+<br><code>sacctmgr reconfigure</code></li>
+</ul></li>
+<li>Perform any actions that need investigation, or wait for the corresponding
+	daemon to perform such actions, e.g., backfill scheduler attempt</li>
+<li>Repeat steps 1 and 2, but restoring the fields to their previous values</li>
+</ol>
+
+<p><b>NOTE</b>: Job step-specific details are logged by <b>slurmstepd</b>, which
+follows the same fields as <b>slurmd</b> but does not update on a reconfigure.
+Changes to those fields will be picked up by steps that start after <b>slurmd</b>
+receives the change, but not by steps that are already running.</p>
+
+<p>When a specific command is not behaving as expected, it may be useful to
+increase the verbosity of that specific command using the <code>-v</code> /
+<code>--verbose</code> flag. That flag is available on most Slurm commands and
+will increase logging to the terminal. For example, for issues with a job
+submission, try:</p>
+
+<pre>sbatch -vvv ...</pre>
+
+<p>For daemons, this flag can also be combined with the <code>-D</code> flag to
+run the daemon in the foreground, particularly if the daemon fails to start up.
+Note that this should usually be done as <b>root</b> or the configured
+<a href="slurm.conf.html#OPT_SlurmUser">SlurmUser</a>, depending on the daemon:</p>
+
+<pre>slurmctld -Dvvv</pre>
+
 <h3 id="core_dump">Core Dumps
 <a class="slurm_link" href="#core_dump"></a>
 </h3>
@@ -184,8 +328,6 @@ gdb -ex 't a a bt' -batch -p $(pidof slurmctld)
   replayed&quot;</a></li>
 <li><a href="#file_limit">&quot;Unable to accept new connection: Too many open
   files&quot;</a></li>
-<li><a href="#slurmd_log"><i>SlurmdDebug</i> fails to log job step information
-  at the appropriate level</a></li>
 <li><a href="#batch_lost">&quot;Batch JobId=# missing from batch node &lt;node&gt;
   (not found BatchStartTime after startup)&quot;</a></li>
 <li><a href="#opencl_pmix">Multi-Instance GPU not working with Slurm and
@@ -467,19 +609,6 @@ again.</p>
 the hard limit in order to process all of the standard input and output
 connections to the launched tasks. It is recommended that you set the
 open file hard limit to 8192 across the cluster.</p>
-
-<h3 id="slurmd_log"><i>SlurmdDebug</i> fails to log job step information
-  at the appropriate level
-<a class="slurm_link" href="#slurmd_log"></a>
-</h3>
-
-<p>There are two programs involved here. One is <b>slurmd</b>, which is
-a persistent daemon running at the desired debug level. The second
-program is <b>slurmstepd</b>, which executes the user job and its
-debug level is controlled by the user. Submitting the job with
-an option of <i>--debug=#</i> will result in the desired level of
-detail being logged in the <i>SlurmdLogFile</i> plus the output
-of the program.</p>
 
 <h3 id="batch_lost">&quot;Batch JobId=# missing from batch node &lt;node&gt;
   (not found BatchStartTime after startup)&quot;
