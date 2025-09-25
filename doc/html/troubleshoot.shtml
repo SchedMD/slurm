@@ -510,44 +510,42 @@ versions present in your environment with the
   daemon startup
 <a class="slurm_link" href="#inc_plugin"></a>
 </h3>
-<p>This means that symbols expected in the plugin were
-not found by the daemon. This typically happens when the
-plugin was built or installed improperly or the configuration
-file is telling the plugin to use an old plugin (say from the
-previous version of Slurm). Restart the daemon in verbose mode
-for more information (e.g. &quot;slurmctld -Dvvvvv&quot;).</p>
+<p>This means that symbols expected in the plugin were not found by the daemon.
+This typically happens when the plugin was built or installed improperly or the
+configuration file is telling the plugin to use an old plugin (perhaps from the
+previous version of Slurm). Restart the daemon in verbose mode for more
+information (e.g., <code>slurmctld -Dvvvvv</code>).</p>
 
 <h3 id="credential_replayed">&quot;Job credential replayed&quot; in
   <i>SlurmdLogFile</i> or <i>srun</i> output
 <a class="slurm_link" href="#credential_replayed"></a>
 </h3>
 
-<p>This error is indicative of the <i>slurmd</i> daemon not being able
-to respond to job initiation requests from the <i>srun</i> command
-in a timely fashion (a few seconds).
-<i>Srun</i> responds by resending the job initiation request.
-When the <i>slurmd</i> daemon finally starts to respond, it
-processes both requests.
-The second request is rejected and the event is logged with
-the "credential replayed" error.
-If you check the <i>SlurmdLogFile</i> and <i>SlurmctldLogFile</i>,
-you should see signs of the <i>slurmd</i> daemon's non-responsiveness.
-A variety of factors can be responsible for this problem
-including</p>
+<p>This error is indicative of the <b>slurmd</b> daemon not being able to
+respond to job initiation requests from the <b>srun</b> command in a timely
+manner (a few seconds). This causes <b>srun</b> to resend the job initiation
+request. When the <b>slurmd</b> daemon finally starts to respond, it processes
+both requests. The second request is rejected and the event is logged with the
+"<b>credential replayed</b>" error. If you check the <a href="#logs">log files</a>,
+you should see signs of the <b>slurmd</b> daemon's non-responsiveness. A variety
+of factors can be responsible for this problem, including:</p>
+
 <ul>
 <li>Diskless nodes encountering network problems</li>
 <li>Very slow Network Information Service (NIS)</li>
-<li>The <i>Prolog</i> script taking a long time to complete</li>
+<li>The <a href="prolog_epilog.html">Prolog</a> script taking a long time to run</li>
 </ul>
-<p>Configure <i>MessageTimeout</i> in slurm.conf to a value higher than the
-default 10 seconds.</p>
+
+<p>It may be necessary to configure
+<a href="slurm.conf.html#OPT_MessageTimeout">MessageTimeout</a> in
+<b>slurm.conf</b> to a value higher than the default 10 seconds.</p>
 
 <h3 id="file_limit">&quot;Unable to accept new connection: Too many open
   files&quot;
 <a class="slurm_link" href="#file_limit"></a>
 </h3>
 
-<p>The srun command automatically increases its open file limit to
+<p>The <b>srun</b> command automatically increases its open file limit to
 the hard limit in order to process all of the standard input and output
 connections to the launched tasks. It is recommended that you set the
 open file hard limit to 8192 across the cluster.</p>
@@ -558,10 +556,10 @@ open file hard limit to 8192 across the cluster.</p>
 </h3>
 
 <p>A shell is launched on node zero of a job's allocation to execute
-the submitted program. The <i>slurmd</i> daemon executing on each compute
-node will periodically report to the <i>slurmctld</i> what programs it
+the submitted program. The <b>slurmd</b> daemon executing on each compute
+node will periodically report to <b>slurmctld</b> what programs it
 is executing. If a batch program is expected to be running on some
-node (i.e. node zero of the job's allocation) and is not found, the
+node (i.e., node zero of the job's allocation) and is not found, the
 message above will be logged and the job canceled. This typically is
 associated with exhausting memory on the node or some other critical
 failure that cannot be recovered from.</p>
@@ -571,24 +569,22 @@ failure that cannot be recovered from.</p>
 <a class="slurm_link" href="#opencl_pmix"></a>
 </h3>
 
-<p>PMIx uses the <b>hwloc API</b> for different purposes, including
-<i>OS device</i> features like querying sysfs folders (such as
-<i>/sys/class/net</i> and <i>/sys/class/infiniband</i>) to get the names of
-Infiniband HCAs. With the above mentioned features, hwloc defaults to
-querying the OpenCL devices, which creates handles on <i>/dev/nvidia*</i> files.
-These handles are kept by slurmstepd and will result in the following error
-inside a job:
-</p>
+<p>PMIx uses the <b>hwloc API</b> for different purposes, including OS device
+features like querying sysfs folders (such as <code>/sys/class/net</code> and
+<code>/sys/class/infiniband</code>) to get the names of Infiniband HCAs. With
+the above mentioned features, hwloc defaults to querying the OpenCL devices,
+which creates handles on <code>/dev/nvidia*</code> files. These handles are kept
+by slurmstepd and will result in the following error inside a job:</p>
+
 <pre>
 $ nvidia-smi mig --id 1 --create-gpu-instance FOO,FOO --default-compute-instance
 Unable to create a GPU instance on GPU 1 using profile FOO: In use by another client
 </pre>
-<p>
-In order to use Multi-Instance GPUs with Slurm and PMIx you can instruct hwloc
-to not query OpenCL devices by setting the
-<span class="commandline">HWLOC_COMPONENTS=-opencl</span> environment
-variable for slurmd, i.e. setting this variable in systemd unit file for slurmd.
-</p>
+
+<p>In order to use Multi-Instance GPUs with Slurm and PMIx you can instruct
+hwloc to not query OpenCL devices by setting the
+<code>HWLOC_COMPONENTS=-opencl</code> environment variable for <b>slurmd</b>,
+i.e., setting this variable in a systemd override file for <b>slurmd</b>.</p>
 
 <h3 id="intel_gpu_crash">Slurmd crashes with Intel GPUs
 <a class="slurm_link" href="#intel_gpu_crash"></a>
@@ -618,14 +614,12 @@ for locked memory and stack size to resolve this problem.</p>
 
 <p>This error is indicative of some operation taking an unexpectedly
 long time to complete, over one second to be specific.
-Setting the value of the <i>SlurmctldDebug</i> configuration parameter
-to <i>debug2</i> or higher should identify which operation(s) are
-experiencing long delays.
-This message typically indicates long delays in file system access
-(writing state information or getting user information).
-Another possibility is that the node on which the slurmctld
-daemon executes has exhausted memory and is paging.
-Try running the program <i>top</i> to check for this possibility.</p>
+<a href="#logs">Increasing the verbosity</a> of <b>slurmctld</b> should identify
+which operation(s) are experiencing long delays. These long delays are often
+from file system access (writing state information or getting user information).
+Another possibility is that the node on which <b>slurmctld</b> executes has
+exhausted memory and is paging. Try running the program <code>top</code> to
+check for this possibility.</p>
 
 <h3 id="mysql_duplicate">&quot;Duplicate entry&quot; causes slurmdbd to
   fail
@@ -636,7 +630,8 @@ Try running the program <i>top</i> to check for this possibility.</p>
 The root cause of the failure seems to be reaching the upper limit on the auto
 increment field. Upgrading to MariaDB is recommended.
 If that is not possible then: backup the database, remove the duplicate
-record(s), and restart the slurmdbd daemon as shown below.</p>
+record(s), and restart <b>slurmdbd</b> as shown below.</p>
+
 <pre>
 $ slurmdbd -Dvv
 ...
@@ -644,7 +639,7 @@ slurmdbd: debug:  Table "cray_job_table" has changed.  Updating...
 slurmdbd: error: mysql_query failed: 1062 Duplicate entry '2711-1478734628' for key 'id_job'
 ...
 
-$ mysqldump --single-transaction -u&lt;user&gt; -p&lt;user&gt; slurm_acct_db &gt;/tmp/slurm_db_backup.sql
+$ mysqldump --single-transaction -u&lt;user&gt; -p&lt;pass&gt; slurm_acct_db &gt;/tmp/slurm_db_backup.sql
 
 $ mysql
 mysql> use slurm_acct_db;
@@ -655,6 +650,7 @@ Bye
 
 <p>If necessary, you can edit the database dump and recreate the database as
 shown below.</p>
+
 <pre>
 $ mysql
 mysql> drop database slurm_acct_db;
@@ -662,7 +658,7 @@ mysql> create database slurm_acct_db;
 mysql> quit;
 Bye
 
-$ mysql -u&lt;user&gt; -p&lt;user&gt; &lt;/tmp/slurm_db_backup.sql
+$ mysql -u&lt;user&gt; -p&lt;pass&gt; &lt;/tmp/slurm_db_backup.sql
 </pre>
 
 <h3 id="json_serializer">&quot;Unable to find plugin: serializer/json&quot;
@@ -674,11 +670,13 @@ code. JSON or YAML plugins are only required if one of the functions that
 require it is executed. If one of the functions is executed it will fail to
 create the JSON/YAML output and the linker will fail with the following error:
 </p>
+
 <pre>
 slurmctld: fatal: Unable to find plugin: serializer/json
 </pre>
+
 <p>
-In most cases, these are required for new functionality added after Slurm-20.02.
+In most cases, these are required for new functionality added after Slurm 20.02.
 However, with each release, we have been adding more places that use the
 serializer plugins. Because the list is evolving we do not plan on listing all
 the commands that require the plugins but will instead provide the error
@@ -686,9 +684,11 @@ the commands that require the plugins but will instead provide the error
 compiled and installed with the relevant JSON or YAML library (or preferably
 both). Configure can be made to explicitly request these libraries:
 </p>
+
 <pre>
 ./configure --with-json=PATH --with-yaml=PATH $@
 </pre>
+
 <p>
 Most distributions include packages to make installation relatively easy.
 Please make sure to install the 'dev' or 'devel' packages along with the
