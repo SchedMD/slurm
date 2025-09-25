@@ -373,32 +373,36 @@ foreground. Again check the log file for an indication of why it failed.</li>
 </h3>
 
 <p>This is dependent upon the scheduler used by Slurm. Execute the command
-<code>scontrol show config | grep SchedulerType</code> to determine this.
-For any scheduler, you can check priorities of jobs using the commands
-<code>scontrol show job</code> and <code>sprio</code>.</p>
+<code>scontrol show config | grep SchedulerType</code> to determine this.</p>
 
 <ul>
 <li>If the scheduler type is <b>builtin</b>, then jobs will be executed
-in the order of submission for a given partition.
-Even if resources are available to initiate jobs immediately,
-it will be deferred until no previously submitted job is pending.</li>
+in priority order within each partition. Even if resources are available to
+initiate a job immediately, it will be deferred until no higher priority job is
+pending.</li>
 
 <li>If the scheduler type is <b>backfill</b>, then jobs will generally
-be executed in the order of submission for a given partition with one
-exception: later submitted jobs will be initiated early if doing so
-does not delay the expected execution time of an earlier submitted job.
-In order for backfill scheduling to be effective, users jobs should
-specify reasonable time limits.
-If jobs do not specify time limits, then all jobs will receive the
-same time limit (that associated with the partition), and the ability
-to backfill schedule jobs will be limited.
-The backfill scheduler does not alter job specifications of required
-or excluded nodes, so jobs which specify nodes will substantially
-reduce the effectiveness of backfill scheduling. Refer to the
+be executed in priority order. However, lower priority jobs will be initiated
+earlier if doing so does not delay the expected execution time of a higher
+priority job. In order for backfill scheduling to be effective, user's jobs
+should specify reasonable and accurate time limits. Refer to the
 <a href="faq.html#backfill">backfill FAQ entry</a> and
 <a href="sched_config.html">Scheduling Configuration Guide</a>
 for more details.</li>
 </ul>
+
+<p>For any scheduler, you can check priorities of jobs using the commands
+<code>scontrol show job</code> and <code>sprio</code>. Pay particular attention
+to the <b>LastSchedEval</b> and <b>Scheduler</b> fields for pending jobs. These
+will help determine if a job may be getting skipped by the backfill scheduler,
+perhaps due to limits imposed through some
+<a href="slurm.conf.html#OPT_SchedulerParameters">SchedulerParameters</a>.</p>
+
+<p>If a job is evaluated by a scheduler and left pending, it will have a
+<a href="job_reason_codes.html">job reason code</a> summarizing why the
+scheduler did not start it. If the reason does not provide enough information,
+it may be helpful to <a href="#logs">increase logging</a> with
+<b>DebugFlags=Backfill,SelectType</b> set.</p>
 
 <h3 id="completing">Jobs and nodes are stuck in COMPLETING state
 <a class="slurm_link" href="#completing"></a>
