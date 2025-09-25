@@ -344,51 +344,46 @@ gdb -ex 't a a bt' -batch -p $(pidof slurmctld)
 </h3>
 
 <ol>
-<li>Execute "<i>scontrol ping</i>" to determine if the primary
+<li>Execute <code>scontrol ping</code> to determine if the primary
 and backup controllers are responding.
-
-<li>If it responds for you, this could be a <a href="#network">networking
+<ul><li>If it responds for you, this could be a <a href="#network">networking
 or configuration problem</a> specific to some user or node in the
 cluster.</li>
-
 <li>If not responding, directly login to the machine and try again
 to rule out <a href="#network">network and configuration problems</a>.</li>
+</ul></li>
 
-<li>If still not responding, check if there is an active slurmctld
-daemon by executing "<i>ps -el | grep slurmctld</i>".</li>
+<li>If still not responding, check if there is an active <b>slurmctld</b>
+daemon by executing <code>ps -el | grep slurmctld</code>.
+<ul><li>If <b>slurmctld</b> is not running, restart it (typically as user <b>root</b>
+using the command <code>systemctl restart slurmctld</code>). You should check
+the <a href="#logs">log file</a> for an indication of why it failed.</li>
+<li>If <b>slurmctld</b> is running but not responding (a very rare situation),
+then kill and restart it (typically as user <b>root</b> using the commands
+<code>systemctl stop slurmctld</code> and then <code>systemctl start slurmctld</code>).</li>
+</ul></li>
 
-<li>If slurmctld is not running, restart it (typically as user root
-using the command "<i>/etc/init.d/slurm start</i>").
-You should check the log file (<i>SlurmctldLog</i> in the
-<i>slurm.conf</i> file) for an indication of why it failed.</li>
-
-<li>If slurmctld is running but not responding (a very rare situation),
-then kill and restart it (typically as user root using the commands
-"<i>/etc/init.d/slurm stop</i>" and then "<i>/etc/init.d/slurm start</i>").</li>
-
-<li>If it hangs again, increase the verbosity of debug messages
-(increase <i>SlurmctldDebug</i> in the <i>slurm.conf</i> file)
-and restart.
-Again check the log file for an indication of why it failed.</li>
+<li>If it hangs again, use the <a href="#logs">instructions above</a> to
+increase the verbosity of debug messages and restart, or to run it in the
+foreground. Again check the log file for an indication of why it failed.</li>
 </ol>
 
 <h3 id="sched">Jobs are not getting scheduled
 <a class="slurm_link" href="#sched"></a>
 </h3>
 
-<p>This is dependent upon the scheduler used by Slurm.
-Executing the command "<i>scontrol show config | grep SchedulerType</i>"
-to determine this.
-For any scheduler, you can check priorities of jobs using the
-command "<i>scontrol show job</i>".</p>
+<p>This is dependent upon the scheduler used by Slurm. Execute the command
+<code>scontrol show config | grep SchedulerType</code> to determine this.
+For any scheduler, you can check priorities of jobs using the commands
+<code>scontrol show job</code> and <code>sprio</code>.</p>
 
 <ul>
-<li>If the scheduler type is <i>builtin</i>, then jobs will be executed
+<li>If the scheduler type is <b>builtin</b>, then jobs will be executed
 in the order of submission for a given partition.
 Even if resources are available to initiate jobs immediately,
 it will be deferred until no previously submitted job is pending.</li>
 
-<li>If the scheduler type is <i>backfill</i>, then jobs will generally
+<li>If the scheduler type is <b>backfill</b>, then jobs will generally
 be executed in the order of submission for a given partition with one
 exception: later submitted jobs will be initiated early if doing so
 does not delay the expected execution time of an earlier submitted job.
@@ -399,8 +394,9 @@ same time limit (that associated with the partition), and the ability
 to backfill schedule jobs will be limited.
 The backfill scheduler does not alter job specifications of required
 or excluded nodes, so jobs which specify nodes will substantially
-reduce the effectiveness of backfill scheduling.
-See the <a href="faq.html#backfill">backfill documentation</a>
+reduce the effectiveness of backfill scheduling. Refer to the
+<a href="faq.html#backfill">backfill FAQ entry</a> and
+<a href="sched_config.html">Scheduling Configuration Guide</a>
 for more details.</li>
 </ul>
 
@@ -413,36 +409,37 @@ Slurm will continue to attempt terminating the processes with SIGKILL, but
 some jobs may be stuck performing I/O and non-killable.
 This is typically due to a file system problem and may be addressed in
 a couple of ways.</p>
+
 <ol>
 <li>Fix the file system and/or reboot the node. <b>-OR-</b></li>
 <li>Set the node to a DOWN state and then return it to service
-("<i>scontrol update NodeName=&lt;node&gt; State=down Reason=hung_proc</i>"
-and "<i>scontrol update NodeName=&lt;node&gt; State=resume</i>").
-This permits other jobs to use the node, but leaves the non-killable
-process in place.
-If the process should ever complete the I/O, the pending SIGKILL
-should terminate it immediately. <b>-OR-</b></li>
-<li>Use the <b>UnkillableStepProgram</b> and <b>UnkillableStepTimeout</b>
-configuration parameters to automatically respond to processes which can not
-be killed, by sending email or rebooting the node. For more information,
-see the <i>slurm.conf</i> documentation.</li>
+(<code>scontrol update NodeName=&lt;node&gt; State=down Reason=hung_proc</code>
+and <code>scontrol update NodeName=&lt;node&gt; State=resume</code>).
+This permits other jobs to use the node, but leaves the non-killable process in
+place. If the process should ever complete the I/O, the pending SIGKILL should
+terminate it immediately. <b>-OR-</b></li>
+<li>Use the
+<a href="slurm.conf.html#OPT_UnkillableStepProgram">UnkillableStepProgram</a>
+and <a href="slurm.conf.html#OPT_UnkillableStepTimeout">UnkillableStepTimeout</a>
+configuration parameters to automatically respond to processes which cannot be
+killed, such as by sending email or rebooting the node.</li>
 </ol>
-<p>
-If it doesn't look like your job is stuck because of filesystem problems
-it may take some debugging to find the cause.  If you can reproduce
-the behavior you can set the SlurmdDebug level to 'debug' and restart
-slurmd on a node you'll use to reproduce the problem.  The slurmd.log
-file should then have more information to help troubleshoot the issue.
 
-Looking at slurmctld.log may also provide clues. If nodes stop responding,
-you may want to look into why since they may prevent job cleanup and
-cause jobs to remain in a COMPLETING state. When looking for connectivity
-problems, the relevant log entries should look something like this:
+<p>If it looks like the cause is not filesystem problems it may take some
+debugging to find the cause. If you can reproduce the behavior you can
+<a href="#logs">increase the verbosity</a> on a node you can use to reproduce
+the problem. The <b>slurmd</b> log file should then have more information to
+help troubleshoot the issue.</p>
+
+<p>Looking at the <a href="#logs">slurmctld log</a> may also provide clues. If
+nodes stop responding, you may want to look into why since they may prevent job
+cleanup and cause jobs to remain in a COMPLETING state. When looking for
+connectivity problems, the relevant log entries should look something like this:</p>
+
 <pre>
 error: Nodes node[00,03,25] not responding
 Node node00 now responding
 </pre>
-</p>
 
 <h3 id="nodes">Nodes are getting set to a DOWN state
 <a class="slurm_link" href="#nodes"></a>
@@ -450,43 +447,38 @@ Node node00 now responding
 
 <ol>
 <li>Check the reason why the node is down using the command
-"<i>scontrol show node &lt;name&gt;</i>".
-This will show the reason why the node was set down and the
-time when it happened.
-If there is insufficient disk space, memory space, etc. compared
-to the parameters specified in the <i>slurm.conf</i> file then
-either fix the node or change <i>slurm.conf</i>.</li>
+<code>scontrol show node &lt;name&gt;</code>.
+This will show the reason why the node was set down and the time when it
+happened. If there is insufficient disk space, memory space, etc. compared to
+the parameters specified in the <b>slurm.conf</b> file then either fix the node
+or change <b>slurm.conf</b>.</li>
 
-<li>If the reason is "Not responding", then check communications
-between the control machine and the DOWN node using the command
-"<i>ping &lt;address&gt;</i>" being sure to specify the
-NodeAddr values configured in <i>slurm.conf</i>.
-If ping fails, then fix the network or addresses in <i>slurm.conf</i>.</li>
+<li>If the reason is "Not responding", then check communications between the
+control machine and the DOWN node using the command <code>ping &lt;address&gt;</code>
+being sure to specify the <b>NodeAddr</b> values configured in <b>slurm.conf</b>.
+If ping fails, then fix the network or addresses in <b>slurm.conf</b>.</li>
 
-<li>Next, login to a node that Slurm considers to be in a DOWN
-state and check if the slurmd daemon is running with the command
-"<i>ps -el | grep slurmd</i>".
-If slurmd is not running, restart it (typically as user root
-using the command "<i>/etc/init.d/slurm start</i>").
-You should check the log file (<i>SlurmdLog</i> in the
-<i>slurm.conf</i> file) for an indication of why it failed.
-You can get the status of the running slurmd daemon by
-executing the command "<i>scontrol show slurmd</i>" on
-the node of interest.
-Check the value of "Last slurmctld msg time" to determine
-if the slurmctld is able to communicate with the slurmd.</li>
-
-<li>If slurmd is running but not responding (a very rare situation),
-then kill and restart it (typically as user root using the commands
-"<i>/etc/init.d/slurm stop</i>" and then "<i>/etc/init.d/slurm start</i>").</li>
+<li>Next, log in to a node that Slurm considers to be in a DOWN state and check
+if <b>slurmd</b> is running with the command <code>ps -el | grep slurmd</code>.
+<ul><li>
+If <b>slurmd</b> is not running, restart it (typically as user <b>root</b> using
+the command <code>systemctl restart slurmd</code>). You should check the
+<a href="#logs">slurmd log</a> for an indication of why it failed. You can get
+the status of the running daemon by executing the command
+<code>scontrol show slurmd</code> on the node of interest. Check the value of
+"Last slurmctld msg time" to determine if <b>slurmctld</b> is able to
+communicate with <b>slurmd</b>.</li>
+<li>If <b>slurmd</b> is running but not responding (a very rare situation),
+then kill and restart it (typically as user <b>root</b> using the commands
+<code>systemctl stop slurmd</code> and then <code>systemctl start slurmd</code>).</li>
+</ul></li>
 
 <li>If still not responding, try again to rule out
 <a href="#network">network and configuration problems</a>.</li>
 
-<li>If still not responding, increase the verbosity of debug messages
-(increase <i>SlurmdDebug</i> in the <i>slurm.conf</i> file)
-and restart.
-Again check the log file for an indication of why it failed.</li>
+<li>If still not responding, use the <a href="#logs">instructions above</a> to
+increase the verbosity of debug messages, or to run it in the foreground (as
+<b>root</b>). Again check the log file for an indication of why it failed.</li>
 </ol>
 
 <h3 id="network">Networking and configuration problems
@@ -494,32 +486,20 @@ Again check the log file for an indication of why it failed.</li>
 </h3>
 
 <ol>
-<li>Check the controller and/or slurmd log files (<i>SlurmctldLog</i>
-and <i>SlurmdLog</i> in the <i>slurm.conf</i> file) for an indication
-of why it is failing.</li>
+<li>Check the <b>slurmctld</b> and/or <b>slurmd</b> <a href="#logs">log files</a>
+for an indication of why it is failing.</li>
 
-<li>Check for consistent <i>slurm.conf</i> and credential files on
+<li>Check for consistent <b>slurm.conf</b> and credential files on
 the node(s) experiencing problems.</li>
 
-<li>If this is user-specific problem, check that the user is
-configured on the controller computer(s) as well as the
-compute nodes.
-The user doesn't need to be able to login, but his user ID
-must exist.</li>
+<li>If this is a user-specific problem, check that the user is configured on the
+controller(s) as well as the compute nodes. The user does not need to be able to
+login, but their user ID must exist.</li>
 
-<li>Check that compatible versions of Slurm exists on all of
-the nodes (execute "<i>sinfo -V</i>" or "<i>rpm -qa | grep slurm</i>").
-The Slurm version number contains three period-separated numbers
-that represent both the major Slurm release and maintenance release level.
-The first two parts combine together to represent the major release, and match
-the year and month of that major release. The third number in the version
-designates a specific maintenance level:
-year.month.maintenance-release (e.g. 17.11.5 is major Slurm release 17.11, and
-maintenance version 5).
-Thus version 17.11.x was initially released in November 2017.
-Slurm daemons will support RPCs and state files from the two previous major
-releases (e.g. a version 17.11.x SlurmDBD will support slurmctld daemons and
-commands with a version of 17.11.x, 17.02.x or 16.05.x).</li>
+<li>Check that compatible versions of Slurm exist on all of the nodes (execute
+<code>sinfo -V</code> or <code>rpm -qa | grep slurm</code>). Compare the
+versions present in your environment with the
+<a href="upgrades.html#compatibility_window">Compatibility Window</a>.</li>
 </ol>
 
 <h3 id="inc_plugin">&quot;Cannot resolve X plugin operations&quot; on
