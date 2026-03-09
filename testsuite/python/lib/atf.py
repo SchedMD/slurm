@@ -3366,13 +3366,49 @@ def get_jwt_token(token_user=None, lifespan=None, **run_command_kwargs):
     )
 
 
-def request_slurmctld(request, user=None):
+def request_component(component, request, node=None, user=None):
     """
-    Returns the slurmctld response of a given request.
-    It needs slurmctld >= 25.11 listening HTTP requests.
-    """
+    Returns the HTTP response for a given request to a Slurm component's
+    built-in HTTP server. Supports slurmctld and slurmd.
 
-    token = None
+    It requires the target component >= 25.11 with HTTP listener enabled.
+
+    Args:
+        component (string):
+            Component path relative to slurm prefix.
+            E.g. "sbin/slurmctld", "sbin/slurmd".
+        request (string):
+            HTTP endpoint to query. E.g. "readyz", "livez".
+        node (string):
+            Name of the node whose slurmd to query. Required for slurmd,
+            whose address and port are read from that node. Ignored for
+            slurmctld.
+        user (string):
+            If not None, authenticate the request as this user with a JWT
+            in the X-SLURM-USER-NAME and X-SLURM-USER-TOKEN headers.
+
+    Returns:
+        requests.Response: The HTTP response from the daemon.
+
+    Examples:
+        >>> request_component("sbin/slurmctld", "readyz")
+        <Response [200]>
+        >>> request_component("sbin/slurmd", "readyz", node="node1")
+        <Response [200]>
+    """
+    if component == "sbin/slurmd":
+        if node is None:
+            pytest.fail("node is required for sbin/slurmd")
+        host = get_node_parameter(node, "address") or node
+        port = get_node_parameter(node, "port")
+    elif component == "sbin/slurmctld":
+        host = properties["slurmctld_host"]
+        # SlurmctldPort may be a range (slurm.conf.5); use its first port.
+        port = str(properties["slurmctld_port"]).split("-")[0]
+    else:
+        pytest.fail(f"Unsupported component {component} for HTTP requests")
+
+    headers = None
     if user is not None:
         token = get_jwt_token(
             token_user=user,
@@ -3380,18 +3416,15 @@ def request_slurmctld(request, user=None):
             quiet=True,
             user=properties["slurm-user"],
         )
-
-    headers = None
-    # run_command_output worked and returned in time, set JWT headers
-    if user is not None and token is not None:
         headers = {"X-SLURM-USER-NAME": user, "X-SLURM-USER-TOKEN": token}
 
-    logging.debug(f"HTTP request to slurmctld with user: {user}, token: {token}")
+    logging.debug(f"HTTP request to {component} at {host}:{port} with user: {user}")
     resp = requests.get(
-        f"http://{properties['slurmctld_host']}:{properties['slurmctld_port']}/{request}",
+        f"http://{host}:{port}/{request}",
         headers=headers,
+        timeout=default_command_timeout,
     )
-    logging.debug(f"HTTP request to slurmctld returned: {resp.text}")
+    logging.debug(f"HTTP request to {component} returned: {resp.text}")
     return resp
 
 

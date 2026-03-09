@@ -82,7 +82,7 @@ def assert_labeled_metric(output, name, label_key, label_val, predicate, msg):
 def test_alloc_metrics_nodes():
     """Test that metrics/nodes exposes per-node alloc metrics for CPUs, GPUs, and memory."""
 
-    nodes_output = atf.request_slurmctld("metrics/nodes").text
+    nodes_output = atf.request_component("sbin/slurmctld", "metrics/nodes").text
 
     for metric in [
         "slurm_node_cpus_alloc",
@@ -114,7 +114,7 @@ def test_alloc_metrics_nodes():
 
     for t in atf.timer():
         val = get_labeled_metric_value(
-            atf.request_slurmctld("metrics/nodes").text,
+            atf.request_component("sbin/slurmctld", "metrics/nodes").text,
             "slurm_node_cpus_alloc",
             "node",
             "node1",
@@ -125,7 +125,7 @@ def test_alloc_metrics_nodes():
     else:
         pytest.fail("Unable to get metrics/node")
 
-    nodes_output = atf.request_slurmctld("metrics/nodes").text
+    nodes_output = atf.request_component("sbin/slurmctld", "metrics/nodes").text
     assert_labeled_metric(
         nodes_output,
         "slurm_node_cpus_alloc",
@@ -160,7 +160,8 @@ def test_alloc_metrics_jobs():
 
     for t in atf.timer():
         val = get_metric_value(
-            atf.request_slurmctld("metrics/jobs").text, "slurm_jobs_nodes_alloc"
+            atf.request_component("sbin/slurmctld", "metrics/jobs").text,
+            "slurm_jobs_nodes_alloc",
         )
 
         if val and int(val) >= 1:
@@ -168,7 +169,7 @@ def test_alloc_metrics_jobs():
     else:
         pytest.fail("Unable to get metrics/jobs")
 
-    jobs_output = atf.request_slurmctld("metrics/jobs").text
+    jobs_output = atf.request_component("sbin/slurmctld", "metrics/jobs").text
     if atf.get_version() >= (26, 11):
         # Ticket 25659: HELP text corrected to MiB in 26.11; an older
         # slurmctld in a mixed-version run still emits the pre-fix
@@ -208,7 +209,7 @@ def test_alloc_metrics_jobs():
 def test_alloc_metrics_partitions():
     """Test per-partition alloc metrics for totals and running job allocations."""
 
-    parts_output = atf.request_slurmctld("metrics/partitions").text
+    parts_output = atf.request_component("sbin/slurmctld", "metrics/partitions").text
 
     assert_labeled_metric(
         parts_output,
@@ -234,7 +235,7 @@ def test_alloc_metrics_partitions():
 
     for t in atf.timer():
         val = get_labeled_metric_value(
-            atf.request_slurmctld("metrics/partitions").text,
+            atf.request_component("sbin/slurmctld", "metrics/partitions").text,
             "slurm_partition_nodes_alloc",
             "partition",
             "a",
@@ -244,7 +245,7 @@ def test_alloc_metrics_partitions():
     else:
         pytest.fail("Unable to get metrics/partitions")
 
-    parts_output = atf.request_slurmctld("metrics/partitions").text
+    parts_output = atf.request_component("sbin/slurmctld", "metrics/partitions").text
     assert_labeled_metric(
         parts_output,
         "slurm_partition_jobs_cpus_alloc",
@@ -307,7 +308,7 @@ def test_alloc_metrics_jobs_users_accts():
 
     for t in atf.timer():
         val = get_labeled_metric_value(
-            atf.request_slurmctld("metrics/jobs-users-accts").text,
+            atf.request_component("sbin/slurmctld", "metrics/jobs-users-accts").text,
             "slurm_user_jobs_nodes_alloc",
             "username",
             username,
@@ -317,7 +318,7 @@ def test_alloc_metrics_jobs_users_accts():
     else:
         pytest.fail("Unable to get metrics/jobs-users-accts")
 
-    ua_output = atf.request_slurmctld("metrics/jobs-users-accts").text
+    ua_output = atf.request_component("sbin/slurmctld", "metrics/jobs-users-accts").text
     assert_labeled_metric(
         ua_output,
         "slurm_user_jobs_cpus_alloc",
@@ -378,7 +379,8 @@ def test_nodes_alloc_no_overcount_shared_node():
     # Wait until both jobs are reflected in the metrics snapshot
     for t in atf.timer():
         val = get_metric_value(
-            atf.request_slurmctld("metrics/jobs").text, "slurm_jobs_running"
+            atf.request_component("sbin/slurmctld", "metrics/jobs").text,
+            "slurm_jobs_running",
         )
         if val and int(val) >= 2:
             break
@@ -386,7 +388,7 @@ def test_nodes_alloc_no_overcount_shared_node():
         pytest.fail("Unable to get metrics/jobs")
 
     # Check that node1 was counted only once for slurm_jobs_nodes_alloc
-    jobs_output = atf.request_slurmctld("metrics/jobs").text
+    jobs_output = atf.request_component("sbin/slurmctld", "metrics/jobs").text
     assert_metric(
         jobs_output,
         "slurm_jobs_nodes_alloc",
@@ -395,7 +397,7 @@ def test_nodes_alloc_no_overcount_shared_node():
     )
 
     # Likewise for slurm_user_jobs_nodes_alloc
-    ua_output = atf.request_slurmctld("metrics/jobs-users-accts").text
+    ua_output = atf.request_component("sbin/slurmctld", "metrics/jobs-users-accts").text
     assert_labeled_metric(
         ua_output,
         "slurm_user_jobs_nodes_alloc",
