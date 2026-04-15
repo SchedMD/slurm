@@ -3466,11 +3466,13 @@ that it will not replace nodes once they are set.
 .IP
 
 .TP
-\fBNO_HOLD_JOBS_AFTER\fR
-By default, when a reservation ends the reservation request will be removed from
-any pending jobs submitted to the reservation and will be put into a held state.
-Use this flag to let jobs run outside of the reservation after the reservation
-is gone. Flag removal with '\-=' is not supported.
+\fBNO_HOLD_JOBS_AFTER_END\fR
+By default, when a reservation ends, any pending jobs requesting the reservation
+will have their reservation request removed and will be put into a held state.
+If the jobs are then released, they will run outside of the reservation.
+Use this flag to let jobs run outside of the reservation automatically after the
+reservation is gone.
+Flag removal with '\-=' is not supported.
 .IP
 
 .TP
