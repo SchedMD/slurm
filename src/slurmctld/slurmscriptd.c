@@ -409,6 +409,8 @@ static int _send_to_slurmscriptd(uint32_t msg_type, void *msg_data, bool wait,
 
 	if (slurmscriptd_pack_msg(&msg, buffer) != SLURM_SUCCESS) {
 		rc = SLURM_ERROR;
+		if (wait)
+			_script_resp_map_remove(script_resp->key);
 		goto cleanup;
 	}
 	if (msg_type == SLURMSCRIPTD_REQUEST_RUN_SCRIPT) {
