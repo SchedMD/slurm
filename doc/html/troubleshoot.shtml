@@ -7,9 +7,25 @@ or operators troubleshoot Slurm failures and restore services.
 The <a href="faq.html">Frequently Asked Questions</a> document
 may also prove useful.</p>
 
+<h2 id="contents">Contents
+<a class="slurm_link" href="#contents"></a>
+</h2>
+
+<ul>
+<li><a href="#useful_tools">Useful Tools for Troubleshooting</a></li>
+<li><a href="#common_issues">Common Issues and Errors</a></li>
+</ul>
+
 <h2 id="useful_tools">Useful Tools for Troubleshooting
 <a class="slurm_link" href="#useful_tools"></a>
 </h2>
+
+<ul>
+<li><a href="#commands">Commands for Troubleshooting</a></li>
+<li><a href="#logs">Log Files and Debug Levels</a></li>
+<li><a href="#core_dump">Core Dumps</a></li>
+<li><a href="#backtrace">Backtraces</a></li>
+</ul>
 
 <h3 id="commands">Commands for Troubleshooting
 <a class="slurm_link" href="#commands"></a>
