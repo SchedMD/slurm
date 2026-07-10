@@ -7116,6 +7116,28 @@ must be set equal to \fBSlurmUser\fR.
 .IP
 
 .TP
+\fBSlurmrestdHttpAuthParameters\fR
+Comma-separated list of options controlling how the \fBslurmrestd\fR(8) HTTP
+listener authenticates incoming requests.
+This is only required for the \fBGET /readyz?verbose\fR endpoint;
+other daemon-specific endpoints do not require authentication, and REST API
+endpoints are authenticated separately.
+Recognized keys are the same JWT-related keys documented
+under \fBAuthAltParameters\fR.
+
+When set, independent authentication keys for \fBslurmrestd\fR only are loaded
+from these parameters and incoming tokens are verified against this context.
+If neither \fBjwt_key\fR nor \fBjwks\fR is given, the default JWT key
+(\fBjwt_hs256.key\fR in \fBStateSaveLocation\fR) is used.
+The key must be readable by the user running \fBslurmrestd\fR and not accessible
+to 'other' users.
+If no parameters are set, the HTTP authentication interface is not loaded and
+\fBGET /readyz?verbose\fR is rejected.
+Changes take effect only when \fBslurmrestd\fR is restarted.
+Unset by default.
+.IP
+
+.TP
 \fBSlurmrestdParameters\fR
 Parameters specific to \fBslurmrestd\fR. Changes to this option take effect only
 when \fBslurmrestd\fR is restarted. Multiple options may be comma separated.
