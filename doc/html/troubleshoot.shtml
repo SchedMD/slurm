@@ -370,12 +370,6 @@ then kill and restart it (typically as user root using the commands
 (increase <i>SlurmctldDebug</i> in the <i>slurm.conf</i> file)
 and restart.
 Again check the log file for an indication of why it failed.</li>
-
-<li>If it continues to fail without an indication as to the failure
-mode, restart without preserving state (typically as user root
-using the commands "<i>/etc/init.d/slurm stop</i>"
-and then "<i>/etc/init.d/slurm startclean</i>").
-Note: All running jobs and other state information will be lost.</li>
 </ol>
 
 <h3 id="sched">Jobs are not getting scheduled
@@ -493,12 +487,6 @@ then kill and restart it (typically as user root using the commands
 (increase <i>SlurmdDebug</i> in the <i>slurm.conf</i> file)
 and restart.
 Again check the log file for an indication of why it failed.</li>
-
-<li>If still not responding without an indication as to the failure
-mode, restart without preserving state (typically as user root
-using the commands "<i>/etc/init.d/slurm stop</i>"
-and then "<i>/etc/init.d/slurm startclean</i>").
-Note: All jobs and other state information on that node will be lost.</li>
 </ol>
 
 <h3 id="network">Networking and configuration problems
