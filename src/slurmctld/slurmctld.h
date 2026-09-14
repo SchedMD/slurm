@@ -2347,7 +2347,9 @@ extern int node_mgr_set_node_topology(node_record_t *node_ptr,
 /*
  * Setup topology from node's existing topology_str; intended
  * to be called only from read_config.c for recovering from state.
+ *
+ * Sets invalid_topo on any node whose topology_str does not resolve.
  */
-extern int node_mgr_set_nodes_topo(void);
+extern void node_mgr_set_nodes_topo(void);
 
 #endif /* !_HAVE_SLURMCTLD_H */
