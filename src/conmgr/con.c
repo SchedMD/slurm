@@ -2435,7 +2435,7 @@ extern int conmgr_queue_extract_con_fd(conmgr_fd_t *con,
 	/* Disable all polling for this connection */
 	con_set_polling(con, PCTL_TYPE_NONE, __func__);
 
-	/* Set extract state on connectoin */
+	/* Set extract state on connection */
 	con->on_extract.func = func;
 	con->on_extract.func_name = func_name;
 	con->on_extract.func_arg = func_arg;
