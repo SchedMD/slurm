@@ -3843,6 +3843,59 @@ def request_influxdb(query):
     )
 
 
+def require_kafka(bootstrap_server="localhost:9092", timeout=60):
+    """Require a Kafka broker answering at bootstrap_server.
+
+    A broker that is already running is used in any config mode. Otherwise, in
+    auto-config mode with sudo rights, the broker is started through its
+    systemd unit (kafka.service) and waited for. It is left running.
+
+    Args:
+        bootstrap_server (string): The host:port of the broker.
+        timeout (integer): Seconds to wait for a started broker to answer.
+
+    Returns:
+        The kafka module.
+
+    Example:
+        >>> kafka = require_kafka()
+    """
+
+    kafka = pytest.importorskip("kafka")
+
+    def broker_up():
+        try:
+            kafka.KafkaConsumer(bootstrap_servers=[bootstrap_server]).close()
+            return True
+        except kafka.errors.KafkaError:
+            return False
+
+    if broker_up():
+        return kafka
+
+    message = f"This test requires a Kafka broker at {bootstrap_server}"
+    if not properties["auto-config"]:
+        pytest.skip(
+            f"{message} (not started in local-config mode)", allow_module_level=True
+        )
+    if not properties["sudo-rights"]:
+        pytest.skip(
+            f"{message} (starting it needs sudo rights)", allow_module_level=True
+        )
+
+    if run_command("systemctl start kafka", user="root", quiet=True)["exit_code"]:
+        pytest.skip(
+            f"{message} (unable to start kafka.service)", allow_module_level=True
+        )
+    if not repeat_until(broker_up, lambda up: up, timeout=timeout, poll_interval=1):
+        pytest.skip(
+            f"{message} (kafka.service did not answer within {timeout}s)",
+            allow_module_level=True,
+        )
+
+    return kafka
+
+
 def require_whereami():
     """Compiles the whereami.c program to be used by tests.
 
