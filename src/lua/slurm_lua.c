@@ -1486,10 +1486,18 @@ static int _dump_string(lua_State *L, char **ptr, const int index,
 {
 	const char *str = NULL;
 	size_t len = 0;
+	const int top = lua_gettop(L);
+	int rc = SLURM_SUCCESS;
 
-	if (!(str = lua_tolstring(L, index, &len)) &&
-	    luaL_callmeta(L, index, "__tostring"))
-		str = lua_tolstring(L, index, &len);
+	/*
+	 * lua_tolstring() converts a number in place, which breaks lua_next()
+	 * when the value is a table key
+	 */
+	lua_pushvalue(L, index);
+
+	if (!(str = lua_tolstring(L, -1, &len)) &&
+	    luaL_callmeta(L, -1, "__tostring"))
+		str = lua_tolstring(L, -1, &len);
 
 	/*
 	 * Only log string if it was set and was a sane length.
@@ -1497,11 +1505,13 @@ static int _dump_string(lua_State *L, char **ptr, const int index,
 	 */
 	if (!str || (len >= MAX_VAL)) {
 		log_flag(SCRIPT, "%s: invalid string", label);
-		return ESLURM_LUA_INVALID_CONVERSION_TYPE;
+		rc = ESLURM_LUA_INVALID_CONVERSION_TYPE;
+	} else {
+		*ptr = xstrndup(str, len);
 	}
 
-	*ptr = xstrndup(str, len);
-	return SLURM_SUCCESS;
+	lua_settop(L, top);
+	return rc;
 }
 
 static int _dump_data_string(lua_State *L, data_t *dst, const int index,
