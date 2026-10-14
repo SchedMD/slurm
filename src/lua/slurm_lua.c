@@ -1499,6 +1499,10 @@ static int _foreach_table_row(lua_State *L, data_t *dst, int *last_key_ptr,
 	int rc = EINVAL;
 
 	if (key_type == LUA_TNUMBER) {
+#if LUA_VERSION_NUM < 503
+		lua_Number num;
+#endif
+
 		if (slurm_conf.debug_flags & DEBUG_FLAG_SCRIPT)
 			xstrfmtcat(label, "%s[" LUA_NUMBER_FMT "]", parent,
 				   lua_tonumber(L, -2));
@@ -1507,6 +1511,19 @@ static int _foreach_table_row(lua_State *L, data_t *dst, int *last_key_ptr,
 		/* Skip conversion to string */
 		if (lua_isinteger(L, -2)) {
 			nkey = lua_tointeger(L, -2);
+			child = data_key_set_int(dst, nkey);
+		}
+#else
+		/*
+		 * No integer subtype before Lua 5.3. Range check before the
+		 * cast as casting a number outside of int64_t is undefined.
+		 */
+		num = lua_tonumber(L, -2);
+
+		if ((num >= (lua_Number) INT64_MIN) &&
+		    (num < -((lua_Number) INT64_MIN)) &&
+		    (num == (lua_Number) (int64_t) num)) {
+			nkey = (int64_t) num;
 			child = data_key_set_int(dst, nkey);
 		}
 #endif
@@ -1527,21 +1544,12 @@ static int _foreach_table_row(lua_State *L, data_t *dst, int *last_key_ptr,
 			xstrfmtcat(label, "%s[%s]", parent, key);
 
 		child = data_key_set(dst, key);
-
-		/*
-		 * Only attempt conversion to integer if we know this could be a
-		 * list
-		 */
-		if (*last_key_ptr >= 0)
-			nkey = slurm_atoul(key);
-
 		xfree(key);
 	}
 
 	if (*last_key_ptr >= 0) {
 		/* Track if the keys are a natural index */
-		if ((nkey > 0) && (nkey < ULONG_MAX) &&
-		    (*last_key_ptr + 1) == nkey)
+		if ((nkey > 0) && ((*last_key_ptr + 1) == nkey))
 			*last_key_ptr = nkey;
 		else
 			*last_key_ptr = -1;
