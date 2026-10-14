@@ -1493,7 +1493,7 @@ static int _foreach_table_row(lua_State *L, data_t *dst, int *last_key_ptr,
 	 * -2 -> key
 	 */
 	const int key_type = lua_type(L, -2);
-	int nkey = -1;
+	int64_t nkey = -1;
 	char *label = NULL;
 	data_t *child = NULL;
 	int rc = EINVAL;
