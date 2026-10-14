@@ -224,7 +224,7 @@ static int _on_error_callback(lua_State *L)
 	 * Pop backtrace off stack to preserve returning original error message
 	 * for existing logging
 	 */
-	lua_pop(L, -1);
+	lua_pop(L, 1);
 
 	/* returning original error message */
 	return 1;
