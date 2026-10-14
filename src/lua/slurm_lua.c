@@ -1505,10 +1505,13 @@ static int _foreach_table_row(lua_State *L, data_t *dst, int *last_key_ptr,
 	if (!child) {
 		char *key = NULL;
 
-		if ((rc = _dump_string(L, &key, -2, parent)))
+		if ((rc = _dump_string(L, &key, -2, parent))) {
+			xfree(label);
 			return rc;
-		else if (!key)
+		} else if (!key) {
+			xfree(label);
 			return ESLURM_LUA_INVALID_CONVERSION_TYPE;
+		}
 
 		if ((slurm_conf.debug_flags & DEBUG_FLAG_SCRIPT) && !label)
 			xstrfmtcat(label, "%s[%s]", parent, key);
@@ -1535,8 +1538,10 @@ static int _foreach_table_row(lua_State *L, data_t *dst, int *last_key_ptr,
 	}
 
 	if ((rc = _lua_to_data(L, child, lua_gettop(L), (depth + 1), label,
-			       true)))
+			       true))) {
+		xfree(label);
 		return rc;
+	}
 
 	/* Pop value off stack to use key for next loop */
 	lua_pop(L, 1);
@@ -1574,7 +1579,11 @@ static int _dump_table(lua_State *L, data_t *dst, const int index,
 	/* Walk each table row */
 	lua_pushnil(L);
 
-	while (lua_next(L, index) && !rc)
+	/*
+	 * Check rc before lua_next() as a failed row may leave its value on the
+	 * stack where lua_next() would take it as the previous key
+	 */
+	while (!rc && lua_next(L, index))
 		rc = _foreach_table_row(L, dst, &last_key, index, parent,
 					depth);
 
