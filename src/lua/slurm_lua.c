@@ -275,6 +275,10 @@ static void _register_error_callback(lua_State *L)
 
 static int _setup_stringarray(lua_State *L, int limit, char **data)
 {
+	/* The table, a key and a value */
+	if (!lua_checkstack(L, 3))
+		return luaL_error(L, "%s: unable to grow Lua stack", __func__);
+
 	/*
 	 * if limit/data empty this will create an empty array intentionally to
 	 * allow the client code to iterate over it
@@ -1007,6 +1011,10 @@ extern int slurm_lua_job_record_field(lua_State *L, const job_record_t *job_ptr,
 		if ((job_ptr->spank_job_env_size == 0) ||
 		    (job_ptr->spank_job_env == NULL)) {
 			lua_pushnil(L);
+		} else if (!lua_checkstack(L, 3)) {
+			/* The table, a key and a value */
+			return luaL_error(L, "%s: unable to grow Lua stack",
+					  __func__);
 		} else {
 			lua_newtable(L);
 			for (i = 0; i < job_ptr->spank_job_env_size; i++) {
