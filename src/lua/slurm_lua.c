@@ -1574,12 +1574,28 @@ static int _dump_table(lua_State *L, data_t *dst, const int index,
 	int list_length = -1, last_key = 0;
 
 	if (luaL_getmetafield(L, index, "__len") != LUA_TNIL) {
+		/*
+		 * Range check before the cast as converting a number outside of
+		 * int, or NaN, is undefined
+		 */
 #if LUA_VERSION_NUM >= 503
-		if (lua_isinteger(L, -1))
-			list_length = lua_tointeger(L, -1);
-		else
+		if (lua_isinteger(L, -1)) {
+			lua_Integer len = lua_tointeger(L, -1);
+
+			if ((len >= 0) && (len <= INT_MAX))
+				list_length = len;
+		} else {
+			lua_Number len = lua_tonumber(L, -1);
+
+			if ((len >= 0) && (len <= (lua_Number) INT_MAX))
+				list_length = (int) len;
+		}
+#else
+		lua_Number len = lua_tonumber(L, -1);
+
+		if ((len >= 0) && (len <= (lua_Number) INT_MAX))
+			list_length = (int) len;
 #endif
-			list_length = lua_tonumber(L, -1);
 
 		log_flag(SCRIPT, "%s: metadata: __len=%d", parent, list_length);
 
