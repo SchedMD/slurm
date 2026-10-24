@@ -770,16 +770,19 @@ Number of tasks per node. Available in SrunProlog, TaskProlog, SrunEpilog
 and TaskEpilog.</li>
 
 <li><b>SLURM_TOPOLOGY_ADDR</b>
-Set to the names of network switches or nodes that may be involved in the
-job's communications. Starts with the top level switch down to the node name.
-A period is used to separate each hardware component name. Available in
-SrunProlog, TaskProlog, SrunEpilog and TaskEpilog.</li>
+Set to the node's address in the network topology: the names of the
+components that may be involved in the job's communications, such as network
+switches or a base block, ending with the node name and separated by periods.
+See the <a href="topology.html#env_vars">Topology Guide</a> for the format used
+by each topology plugin. Available in SrunProlog, TaskProlog, SrunEpilog and
+TaskEpilog.</li>
 
 <li><b>SLURM_TOPOLOGY_ADDR_PATTERN</b>
-Set to the network component types that corresponds with the list of names
-from <b>SLURM_TOPOLOGY_ADDR</b>. Each component will be identified as either
-<u>switch</u> or <u>node</u>. A period is used to separate each component
-type. Available in SrunProlog, TaskProlog, SrunEpilog and TaskEpilog.</li>
+Set to the component types that correspond with the list of names from
+<b>SLURM_TOPOLOGY_ADDR</b>, such as <u>switch</u>, <u>block</u>, <u>ring</u>,
+<u>torus</u> or <u>node</u>, separated by periods. See the
+<a href="topology.html#env_vars">Topology Guide</a> for the exact format.
+Available in SrunProlog, TaskProlog, SrunEpilog and TaskEpilog.</li>
 
 <li><b>SLURM_WCKEY</b>
 User name of the job's wckey (if any).
