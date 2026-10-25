@@ -1498,6 +1498,19 @@ extern ssize_t tls_p_recv(tls_conn_t *conn, void *buf, size_t n)
 			 * for now
 			 */
 			break;
+		} else if (bytes_read && (s2n_error_get_type(s2n_errno) ==
+					  S2N_ERR_T_CLOSED)) {
+			/*
+			 * Return the bytes already received without an error.
+			 * If the caller calls again, s2n_recv() fails with
+			 * S2N_ERR_CLOSED then, as s2n marks the connection
+			 * read-closed. Only for a close: other errors need
+			 * on_s2n_error() now to record the blinding delay.
+			 */
+			log_flag(TLS, "%s: s2n_recv() failed %s after %zd bytes, returning them first. fd:%d->%d",
+				 plugin_type, s2n_strerror_name(s2n_errno),
+				 bytes_read, conn->input_fd, conn->output_fd);
+			break;
 		} else {
 			on_s2n_error(conn, s2n_recv);
 			return SLURM_ERROR;
