@@ -405,7 +405,28 @@ again:
 		log_flag(NET, "%s: [%s] read EOF with %u bytes previously decrypted",
 			 __func__, con->name, get_buf_offset(buf));
 
-		close_con(false, con);
+		slurm_mutex_lock(&mgr.mutex);
+		if (get_buf_offset(buf)) {
+			/*
+			 * s2n decrypted a close_notify, but con->in still holds
+			 * plaintext from an earlier pass that on_data() hasn't
+			 * handled. close_con() would drop it, so mark input EOF
+			 * instead: on_data() gets con->in and the connection
+			 * closes after.
+			 *
+			 * con->tls_in (encrypted) should be empty, since a peer
+			 * must not send after its close_notify. Drop anything a
+			 * misbehaving peer sent anyway: s2n won't read past the
+			 * close_notify, so leaving it would requeue
+			 * tls_handle_decrypt() on every pass ahead of
+			 * on_data().
+			 */
+			con_set_flag(con, FLAG_READ_EOF);
+			set_buf_offset(con->tls_in, 0);
+		} else {
+			close_con(true, con);
+		}
+		slurm_mutex_unlock(&mgr.mutex);
 		return;
 	} else {
 		size_t offset = 0;
