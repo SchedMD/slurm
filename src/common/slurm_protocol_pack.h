@@ -45,6 +45,8 @@
 #include "src/common/pack.h"
 #include "src/common/slurm_protocol_defs.h"
 
+#define MAX_UNPACK_MSG_DEPTH 4U
+
 typedef void (*pack_function_t) (void *object,
 				 uint16_t protocol_version,
 				 buf_t *buffer);
