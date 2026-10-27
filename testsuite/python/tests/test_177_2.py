@@ -21,6 +21,15 @@ pytestmark = pytest.mark.skipif(
     reason="Issue 50564: test-user must not be SlurmUser or root",
 )
 
+# Before 26.05, sprio from a regular user with PrivateData=jobs aborts a
+# developer-build slurmctld and every later test in the module fails, so the
+# xfail does not run the test.
+sprio_xfail = pytest.mark.xfail(
+    atf.get_version() < (26, 5),
+    reason="Issue 51376: sprio from a user aborts slurmctld with PrivateData=jobs",
+    run=False,
+)
+
 
 @pytest.fixture(scope="module", autouse=True)
 def setup():
@@ -242,9 +251,7 @@ def test_jobs(jobs):
         }, f"{user} should see other users' steps with scontrol"
 
 
-@pytest.mark.skip(
-    reason="Issue 51376: sprio from a user aborts slurmctld with PrivateData=jobs"
-)
+@sprio_xfail
 def test_sprio(jobs, reset_admin_level):
     """Verify PrivateData=jobs hides other users' jobs from sprio."""
 
