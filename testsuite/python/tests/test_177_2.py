@@ -276,6 +276,43 @@ def test_sprio(jobs, reset_admin_level):
     ), "An Operator should see all jobs with sprio"
 
 
+@sprio_xfail
+def test_sprio_coordinator(jobs, reset_coordinator):
+    """Verify a coordinator sees the jobs of its account with sprio."""
+
+    _, other_job, blocker = jobs
+    node = atf.get_job_parameter(blocker, "NodeList", user=slurm_user, fatal=True)
+    # Pending and not held, so sprio lists it.
+    coord_job = atf.submit_job_sbatch(
+        f'-w {node} -A {coord_acct} -o /dev/null --wrap "sleep infinity"',
+        user=slurm_user,
+        fatal=True,
+    )
+    for _ in atf.timer(fatal=True):
+        if coord_job in prio_jobs_seen_by(slurm_user):
+            break
+
+    set_private_data("jobs")
+
+    assert coord_job not in prio_jobs_seen_by(
+        test_user
+    ), "A user should not see the job with sprio"
+
+    atf.run_command(
+        f"sacctmgr -i add coordinator account={coord_acct} names={test_user}",
+        user=slurm_user,
+        fatal=True,
+    )
+    for _ in atf.timer(fatal=True):
+        seen = prio_jobs_seen_by(test_user)
+        if coord_job in seen:
+            break
+
+    assert (
+        other_job not in seen
+    ), "A coordinator should not see the jobs of other accounts with sprio"
+
+
 def test_coordinator(jobs, reset_coordinator):
     """Verify a coordinator sees the jobs of its account with PrivateData=jobs."""
 
