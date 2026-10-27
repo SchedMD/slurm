@@ -6418,9 +6418,15 @@ static void _pack_sib_msg(const slurm_msg_t *smsg, buf_t *buffer)
 	}
 }
 
+/*
+ * Unpack a sibling message without allowing nested sibling envelopes.
+ * IN/OUT smsg - RPC type/version and decoded sibling data
+ * IN/OUT buffer - source buffer
+ * RET SLURM_SUCCESS or SLURM_ERROR
+ */
 static int _unpack_sib_msg(slurm_msg_t *smsg, buf_t *buffer)
 {
-	uint16_t tmp_uint16;
+	uint16_t tmp_uint16 = 0;
 	sib_msg_t *msg = xmalloc(sizeof(*msg));
 
 	if (smsg->protocol_version >= SLURM_26_11_PROTOCOL_VERSION) {
@@ -6445,7 +6451,14 @@ static int _unpack_sib_msg(slurm_msg_t *smsg, buf_t *buffer)
 
 		safe_unpack16(&tmp_uint16, buffer);
 		if (tmp_uint16) {
-			slurm_msg_t tmp_msg;
+			slurm_msg_t tmp_msg = { { 0 } };
+
+			if ((msg->data_type == REQUEST_SIB_JOB_LOCK) ||
+			    (msg->data_type == REQUEST_SIB_JOB_UNLOCK) ||
+			    (msg->data_type == REQUEST_SIB_MSG)) {
+				goto unpack_error;
+			}
+
 			slurm_msg_t_init(&tmp_msg);
 			tmp_msg.msg_type = msg->data_type;
 			tmp_msg.protocol_version = msg->data_version;
@@ -6487,7 +6500,14 @@ static int _unpack_sib_msg(slurm_msg_t *smsg, buf_t *buffer)
 
 		safe_unpack16(&tmp_uint16, buffer);
 		if (tmp_uint16) {
-			slurm_msg_t tmp_msg;
+			slurm_msg_t tmp_msg = { { 0 } };
+
+			if ((msg->data_type == REQUEST_SIB_JOB_LOCK) ||
+			    (msg->data_type == REQUEST_SIB_JOB_UNLOCK) ||
+			    (msg->data_type == REQUEST_SIB_MSG)) {
+				goto unpack_error;
+			}
+
 			slurm_msg_t_init(&tmp_msg);
 			tmp_msg.msg_type = msg->data_type;
 			tmp_msg.protocol_version = msg->data_version;
