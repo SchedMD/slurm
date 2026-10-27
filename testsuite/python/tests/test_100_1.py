@@ -57,6 +57,19 @@ and hopefully remove them from the xfail list.
 """
 
 # TODO: Remove xfail_tests.append() once their issue is fixed.
+if atf.get_version() < (27, 5):
+    for test_case in (
+        "test_sibling_nesting",
+        "test_return_list_nesting",
+        "test_indirect_nesting",
+    ):
+        xfail_tests.append(
+            (
+                "common/test_slurm_protocol_pack.c",
+                test_case,
+                "Bug 6997556: RPC nesting protection introduced in Slurm 27.05",
+            )
+        )
 if atf.get_version() < (26, 11):
     skip_tests.append(
         (
