@@ -1471,6 +1471,7 @@ extern int slurm_unpack_msg_and_forward(slurm_msg_t *msg,
 {
 	header_t header;
 	int rc;
+	uint32_t forward_offset = 0;
 	void *auth_cred = NULL;
 	char *peer = NULL;
 
@@ -1532,33 +1533,8 @@ extern int slurm_unpack_msg_and_forward(slurm_msg_t *msg,
 		goto total_return;
 	}
 
-	/* Forward message to other nodes */
-	if (header.forward.cnt > 0) {
-		log_flag(NET, "%s: [%s] forwarding to %u nodes",
-			 __func__, peer, header.forward.cnt);
-		msg->forward_struct = xmalloc(sizeof(forward_struct_t));
-		slurm_mutex_init(&msg->forward_struct->forward_mutex);
-		slurm_cond_init(&msg->forward_struct->notify, NULL);
-
-		msg->forward_struct->buf_len = remaining_buf(buffer);
-		msg->forward_struct->buf =
-			xmalloc(msg->forward_struct->buf_len);
-		memcpy(msg->forward_struct->buf,
-		       &buffer->head[buffer->processed],
-		       msg->forward_struct->buf_len);
-
-		msg->forward_struct->ret_list = msg->ret_list;
-		msg->forward_struct->fwd_cnt = header.forward.cnt;
-
-		if (forward_msg(msg->forward_struct, &header) == SLURM_ERROR) {
-			/* peer may have not been resolved already */
-			if (!peer)
-				peer = fd_resolve_peer(fd);
-
-			error("%s: [%s] problem with forward msg",
-			      __func__, peer);
-		}
-	}
+	/* Preserve the credential as well as the body for downstream nodes. */
+	forward_offset = get_buf_offset(buffer);
 
 	if (!(auth_cred = auth_g_unpack(buffer, header.version))) {
 		/* peer may have not been resolved already */
@@ -1591,6 +1567,34 @@ extern int slurm_unpack_msg_and_forward(slurm_msg_t *msg,
 
 	auth_g_get_ids(auth_cred, &msg->auth_uid, &msg->auth_gid);
 	msg->auth_ids_set = true;
+
+	/* Forward message to other nodes once the sender is authenticated */
+	if (header.forward.cnt > 0) {
+		log_flag(NET, "%s: [%s] forwarding to %u nodes",
+			 __func__, peer, header.forward.cnt);
+		msg->forward_struct = xmalloc(sizeof(forward_struct_t));
+		slurm_mutex_init(&msg->forward_struct->forward_mutex);
+		slurm_cond_init(&msg->forward_struct->notify, NULL);
+
+		msg->forward_struct->buf_len =
+			size_buf(buffer) - forward_offset;
+		msg->forward_struct->buf =
+			xmalloc(msg->forward_struct->buf_len);
+		memcpy(msg->forward_struct->buf, &buffer->head[forward_offset],
+		       msg->forward_struct->buf_len);
+
+		msg->forward_struct->ret_list = msg->ret_list;
+		msg->forward_struct->fwd_cnt = header.forward.cnt;
+
+		if (forward_msg(msg->forward_struct, &header) == SLURM_ERROR) {
+			/* peer may have not been resolved already */
+			if (!peer)
+				peer = fd_resolve_peer(fd);
+
+			error("%s: [%s] problem with forward msg",
+			      __func__, peer);
+		}
+	}
 
 	/* Unpack message body */
 	msg->msg_type = header.msg_type;
