@@ -62,6 +62,7 @@ if atf.get_version() < (27, 5):
         "test_sibling_nesting",
         "test_return_list_nesting",
         "test_indirect_nesting",
+        "test_persist_init_cleanup",
     ):
         xfail_tests.append(
             (

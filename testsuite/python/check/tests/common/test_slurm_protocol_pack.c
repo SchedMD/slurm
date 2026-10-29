@@ -45,6 +45,7 @@
 #include "src/common/persist_conn.h"
 #include "src/common/slurm_protocol_api.h"
 #include "src/common/slurm_protocol_pack.h"
+#include "src/common/slurmdbd_pack.h"
 
 /* Older libraries have no RPC nesting limit. */
 #ifndef MAX_UNPACK_MSG_DEPTH
@@ -398,6 +399,31 @@ START_TEST(test_indirect_nesting)
 
 END_TEST
 
+START_TEST(test_persist_init_cleanup)
+{
+	const uint16_t protocol_version = protocol_versions[_i];
+#if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(26, 11, 0)
+	slurmdbd_msg_t message = { 0 };
+#else
+	persist_msg_t message = { 0 };
+#endif
+	buf_t *buffer = init_buf(0);
+
+	_pack_relays(buffer, protocol_version, MAX_UNPACK_MSG_DEPTH + 1, false,
+		     NULL);
+	_rewind_buffer(buffer);
+	/* Skip the relay type to decode its DBD payload directly. */
+	set_buf_offset(buffer, sizeof(uint16_t));
+
+	ck_assert_int_ne(unpack_slurmdbd_msg(&message, protocol_version,
+					     buffer),
+			 SLURM_SUCCESS);
+	ck_assert_ptr_null(message.data);
+	free_buf(buffer);
+}
+
+END_TEST
+
 START_TEST(test_sibling_without_body)
 {
 	slurm_msg_t message = { { 0 } };
@@ -449,6 +475,8 @@ int main(void)
 				    ARRAY_SIZE(sibling_types));
 	tcase_add_loop_test(test_case, test_indirect_nesting, 0,
 			    ARRAY_SIZE(protocol_versions) * 3);
+	tcase_add_loop_test(test_case, test_persist_init_cleanup, 0,
+			    ARRAY_SIZE(protocol_versions));
 	tcase_add_loop_test(test_case, test_sibling_without_body, 0,
 			    ARRAY_SIZE(protocol_versions) *
 				    ARRAY_SIZE(sibling_types));
