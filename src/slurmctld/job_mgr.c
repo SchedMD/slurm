@@ -176,6 +176,11 @@ typedef struct {
 } array_task_filter_t;
 
 typedef struct {
+	int error_code;
+	job_record_t *leader;
+} signalled_het_leader_t;
+
+typedef struct {
 	list_t *array_leader_list; /* list of job_record_t */
 	list_t *pending_array_task_list; /* list of array_task_filter_t */
 	bool filter_specific_job_ids;
@@ -185,6 +190,7 @@ typedef struct {
 	time_t now;
 	list_t *other_job_list; /* list of job_record_t */
 	list_t *responses; /* list of kill_jobs_resp_job_t */
+	list_t *signalled_het_leaders; /* list of signalled_het_leader_t */
 } signal_jobs_args_t;
 
 typedef struct {
@@ -5095,18 +5101,14 @@ static bool _signal_job_matches_filter(job_record_t *job_ptr,
 
 		/*
 		 * Het job components may not be signalled individually if they
-		 * are pending or if whole_hetjob is set.
+		 * are pending. If whole_hetjob is set, the component is
+		 * signalled through its leader.
 		 */
-		if (IS_JOB_PENDING(job_ptr)) {
+		if (!_get_whole_hetjob() && IS_JOB_PENDING(job_ptr)) {
 			error_code = ESLURM_NOT_WHOLE_HET_JOB;
 			if (signal_args->filter_specific_job_ids)
 				filter_err_msg = xstrdup("Het job component cannot be signalled while pending");
-			goto fini;
-		}
-		if (_get_whole_hetjob()) {
-			error_code = ESLURM_NOT_WHOLE_HET_JOB;
-			if (signal_args->filter_specific_job_ids)
-				filter_err_msg = xstrdup("slurm.conf whole_hetjob is set");
+			matches_filter = false;
 			goto fini;
 		}
 	}
@@ -5225,10 +5227,18 @@ static int _foreach_filter_job_list(void *x, void *arg)
 	return SLURM_SUCCESS;
 }
 
+static int _match_signalled_het_leader(void *x, void *key)
+{
+	signalled_het_leader_t *rec = x;
+
+	return (rec->leader == key);
+}
+
 static int _foreach_signal_job(void *x, void *arg)
 {
 	int error_code;
 	job_record_t *job_ptr = x;
+	job_record_t *sig_ptr = job_ptr;
 	signal_jobs_args_t *signal_args = arg;
 	kill_jobs_msg_t *kill_msg = signal_args->kill_msg;
 
@@ -5237,13 +5247,42 @@ static int _foreach_signal_job(void *x, void *arg)
 		job_ptr->admin_comment = xstrdup(kill_msg->admin_comment);
 	}
 
-	if (job_ptr->het_job_list)
-		error_code =
-			het_job_signal(signal_args->msg, job_ptr,
-				       kill_msg->signal, kill_msg->flags, 0);
-	else
-		error_code = job_signal(signal_args->msg, job_ptr,
+	if (job_ptr->het_job_offset && _get_whole_hetjob()) {
+		job_record_t *leader = find_job_record(job_ptr->het_job_id);
+
+		if (leader && leader->het_job_list)
+			sig_ptr = leader;
+	}
+
+	if (sig_ptr->het_job_list) {
+		signalled_het_leader_t *signalled = NULL;
+
+		if (signal_args->signalled_het_leaders)
+			signalled = list_find_first(
+				signal_args->signalled_het_leaders,
+				_match_signalled_het_leader, sig_ptr);
+
+		if (signalled) {
+			error_code = signalled->error_code;
+		} else {
+			error_code = het_job_signal(signal_args->msg, sig_ptr,
+						    kill_msg->signal,
+						    kill_msg->flags, 0);
+			if (_get_whole_hetjob()) {
+				signalled = xmalloc(sizeof(*signalled));
+				signalled->leader = sig_ptr;
+				signalled->error_code = error_code;
+				if (!signal_args->signalled_het_leaders)
+					signal_args->signalled_het_leaders =
+						list_create(xfree_ptr);
+				list_append(signal_args->signalled_het_leaders,
+					    signalled);
+			}
+		}
+	} else {
+		error_code = job_signal(signal_args->msg, sig_ptr,
 					kill_msg->signal, kill_msg->flags, 0);
+	}
 
 	if (error_code || (kill_msg->flags & KILL_JOBS_VERBOSE)) {
 		slurm_selected_step_t id;
@@ -6231,6 +6270,7 @@ cleanup:
 	FREE_NULL_LIST(signal_args.pending_array_task_list);
 	FREE_NULL_LIST(signal_args.other_job_list);
 	FREE_NULL_LIST(signal_args.responses);
+	FREE_NULL_LIST(signal_args.signalled_het_leaders);
 
 	return rc;
 }
