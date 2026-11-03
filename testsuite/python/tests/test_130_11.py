@@ -4,9 +4,9 @@
 """test_130_11.py - accrue limits on pending jobs.
 
 An accrue limit caps how many pending jobs accrue age priority at once. Jobs
-over the limit stay pending and can still run. Held, dependent and future
-begin time jobs do not accrue. test_130_12 covers ACCRUE_ALWAYS and
-test_130_13 covers ResetAccrueTime and controller restarts.
+over the limit stay pending and can still run. Held, dependent, future begin
+time and BadConstraints jobs do not accrue. test_130_12 covers ACCRUE_ALWAYS
+and test_130_13 covers ResetAccrueTime and controller restarts.
 
 A job accrues when squeue shows its AccrueTime. The scontrol show assoc_mgr
 count is also checked where possible.
@@ -114,6 +114,8 @@ INELIGIBLE = [
     ),
 ]
 INELIGIBLE_IDS = ["held", "dependent", "begin"]
+# Long enough that an AccrueTime kept from before an update would predate it.
+UNRUNNABLE_WINDOW = 5
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -509,6 +511,50 @@ def test_ineligible_job(blocker, option, make_eligible, make_ineligible):
     )
     assert_accrue_count(*GRP_ASSOC_COUNT)
     assert_accrue_count(*GRP_QOS_COUNT)
+
+
+@pytest.mark.skipif(
+    atf.get_version("sbin/slurmctld") < (26, 11, 1),
+    reason="Ticket 26088: a released BadConstraints job kept its AccrueTime "
+    "before 26.11.1",
+)
+def test_unrunnable_job(blocker):
+    """Verify a job pending with BadConstraints does not accrue.
+
+    A request no node can satisfy is only queued with --hold. Once released,
+    the controller holds it with BadConstraints. Updated to a request that can
+    run, it accrues from then.
+    """
+    _, node = blocker
+    su = atf.properties["slurm-user"]
+    memory = int(atf.get_node_parameter(node, "real_memory")) + 1
+    job = submit(node, acct_free, qos_free, f"--mem={memory} --hold")
+    atf.run_command(f"scontrol release {job}", user=su, fatal=True)
+
+    reason = state = None
+    for _ in atf.timer():
+        reason = atf.get_job_parameter(job, "Reason", quiet=True, fatal=True)
+        state = atf.get_job_parameter(job, "JobState", quiet=True, fatal=True)
+        if reason == "BadConstraints":
+            break
+    assert reason == "BadConstraints" and state == "PENDING", (
+        f"Job {job} asks for more memory than {node} has, so it should be "
+        f"pending with Reason=BadConstraints, but it is {state} with "
+        f"Reason={reason}"
+    )
+
+    time.sleep(UNRUNNABLE_WINDOW)
+
+    updated_at = int(time.time())
+    atf.run_command(f"scontrol update jobid={job} MinMemoryNode=1", user=su, fatal=True)
+    wait_for_marker(node)
+
+    accrued = accruing([job]).get(str(job))
+    assert accrued is not None, f"Job {job} can run now, so it should accrue"
+    assert accrue_epoch(accrued) >= updated_at - 1, (
+        f"Job {job} could only run from {updated_at}, when it was updated, but "
+        f"its AccrueTime is {accrued}"
+    )
 
 
 @pytest.mark.parametrize("field", ["Account", "QOS"], ids=["account", "qos"])
