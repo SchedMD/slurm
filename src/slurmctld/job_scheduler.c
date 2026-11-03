@@ -2019,8 +2019,18 @@ skip_start:
 			last_job_update = now;
 			job_state_set(job_ptr, JOB_PENDING);
 			job_ptr->start_time = job_ptr->end_time = now;
+			/*
+			 * now is from the start of this pass, and the job may
+			 * have become eligible later in it.
+			 */
+			if (job_ptr->details &&
+			    (job_ptr->details->begin_time <= time(NULL)))
+				job_ptr->details->begin_time = 0;
 			job_mgr_hold_set(job_ptr, FAIL_BAD_CONSTRAINTS, NULL,
 					 JOBCOMP_EVENT_JOB_HOLD);
+			/* Update job with new begin_time. */
+			jobacct_storage_g_job_start(acct_db_conn, job_ptr);
+			acct_policy_remove_accrue_time(job_ptr, false);
 			debug2("%s: setting %pJ to \"%s\" (%s)",
 			       __func__, job_ptr,
 			       job_state_reason_string(job_ptr->state_reason),
