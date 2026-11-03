@@ -5022,16 +5022,18 @@ extern void acct_policy_remove_accrue_time(job_record_t *job_ptr,
 	if (slurm_conf.priority_flags & PRIORITY_FLAGS_ACCRUE_ALWAYS)
 		return;
 
-	/* check to see if we are enforcing limits */
-	if (!(accounting_enforce & ACCOUNTING_ENFORCE_LIMITS))
-		return;
-
 	if (!job_ptr->details || !job_ptr->details->accrue_time)
 		return;
 
 	/* Job has to be pending to accrue time. */
 	if (!IS_JOB_PENDING(job_ptr))
 		return;
+
+	/* Without limits there are no accrue counts to update. */
+	if (!(accounting_enforce & ACCOUNTING_ENFORCE_LIMITS)) {
+		job_ptr->details->accrue_time = 0;
+		return;
+	}
 
 	if (!assoc_mgr_locked)
 		assoc_mgr_lock(&locks);
