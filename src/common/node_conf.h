@@ -512,17 +512,22 @@ extern void add_nodes_with_feature_to_bitmap(bitstr_t *bitmap, char *feature);
 extern int parse_hostlist_functions(hostlist_t **hostlist);
 
 /*
- * node_name2bitmap - given a node name regular expression, build a bitmap
- *	representation
- * IN node_names  - list of nodes
- * IN best_effort - if set don't return an error on invalid node name entries
+ * node_name2bitmap - given a hostlist string expression, build a
+ *      bitmap representation
+ * IN node_names  - hostlist expression
+ * IN test_alias  - if set, also test NodeHostName value
  * OUT bitmap     - set to bitmap, may not have all bits set on error
- * IN/OUT invalid_hostlist - hostlist of invalid host names, initialize to NULL
+ * IN/OUT invalid_hostlist - if this pointer is non-NULL, names (or hostlist
+ *	functions) that do not resolve to a node are added to
+ *	*invalid_hostlist instead of causing EINVAL. Initialize
+ *	*invalid_hostlist to NULL; it is created when needed. A malformed
+ *	hostlist expression still returns EINVAL. Caller must
+ *	FREE_NULL_HOSTLIST() *invalid_hostlist.
  * RET 0 if no error, otherwise EINVAL
- * NOTE: the caller must bit_free() memory at bitmap when no longer required
+ * NOTE: call FREE_NULL_BITMAP() to free bitmap memory when no longer required
  */
-extern int node_name2bitmap (char *node_names, bool best_effort,
-			     bitstr_t **bitmap, hostlist_t **invalid_hostlist);
+extern int node_name2bitmap(char *node_names, bool test_alias,
+			    bitstr_t **bitmap, hostlist_t **invalid_hostlist);
 
 /*
  * node_conf_overrides - true when config_overrides applies to this node.
