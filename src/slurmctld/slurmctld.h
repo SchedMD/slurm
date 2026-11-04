@@ -2059,11 +2059,12 @@ extern void update_logging(void);
  * IN update_node_msg - update node request
  * OUT user_msg - when non-NULL, a sentence naming an absent GRES a
  *	State=RESUME left drained. Caller must xfree. NULL if there is none.
+ * OUT modified - set to true when any node_ptr field is updated
  * RET 0 or error code
  * global: node_record_table_ptr - pointer to global node table
  */
 extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
-		       char **user_msg);
+		       char **user_msg, bool *modified);
 
 /*
  * node_mgr_update_tres_drain - drain or resume individual TRES on nodes
@@ -2091,9 +2092,10 @@ extern int update_node_record_acct_gather_data(
 /*
  * Keep an explicit DRAIN from being cleared by a pending power down asap
  * IN node_ptr - node to update
+ * RET true if next_state was updated
  * NOTE: Caller must hold a write lock on nodes
  */
-extern void cancel_power_down_undrain(node_record_t *node_ptr);
+extern bool cancel_power_down_undrain(node_record_t *node_ptr);
 
 /*
  * Create nodes from scontrol using slurm.conf nodeline syntax.
