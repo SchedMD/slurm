@@ -870,7 +870,7 @@ static void _do_power_work(time_t now, bool auto_power_save_enabled)
 			info("node %s not resumed by ResumeTimeout(%u), setting DOWN and POWERED_DOWN",
 			     node_ptr->name, node_ptr->resume_timeout);
 			/* Drop the undrain of a cancelled power down asap */
-			cancel_power_down_undrain(node_ptr);
+			(void) cancel_power_down_undrain(node_ptr);
 			node_ptr->node_state &= (~NODE_STATE_DRAIN);
 			node_ptr->node_state &= (~NODE_STATE_POWER_DOWN);
 			node_ptr->node_state &= (~NODE_STATE_POWERING_UP);

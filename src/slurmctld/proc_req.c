@@ -4638,6 +4638,7 @@ static void _slurm_rpc_update_node(slurm_msg_t *msg)
 {
 	int error_code = SLURM_SUCCESS;
 	char *user_msg = NULL;
+	bool modified = false;
 	DEF_TIMERS;
 	update_node_msg_t *update_node_msg_ptr = msg->data;
 	slurmctld_lock_t node_write_lock = {
@@ -4650,7 +4651,8 @@ static void _slurm_rpc_update_node(slurm_msg_t *msg)
 
 	START_TIMER;
 	lock_slurmctld(node_write_lock);
-	error_code = update_node(msg, update_node_msg_ptr, &user_msg);
+	error_code =
+		update_node(msg, update_node_msg_ptr, &user_msg, &modified);
 	/*
 	 * HRES updates will invalidate the current backfill plan. Force
 	 * backfill to break.
@@ -4682,10 +4684,12 @@ static void _slurm_rpc_update_node(slurm_msg_t *msg)
 	xfree(user_msg);
 
 	/* Below functions provide their own locks */
-	schedule_node_save();
-	validate_all_reservations(false, false);
-	queue_job_scheduler();
-	trigger_reconfig();
+	if (modified) {
+		schedule_node_save();
+		validate_all_reservations(false, false);
+		queue_job_scheduler();
+		trigger_reconfig();
+	}
 }
 
 static void _slurm_rpc_delete_node(slurm_msg_t *msg)
