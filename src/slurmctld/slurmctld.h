@@ -2344,4 +2344,10 @@ extern bool slurmctld_listeners_in_standby(void);
 extern int node_mgr_set_node_topology(node_record_t *node_ptr,
 				      char *new_topology_str);
 
+/*
+ * Setup topology from node's existing topology_str; intended
+ * to be called only from read_config.c for recovering from state.
+ */
+extern int node_mgr_set_nodes_topo(void);
+
 #endif /* !_HAVE_SLURMCTLD_H */
