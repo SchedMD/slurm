@@ -817,6 +817,7 @@ test_108_30  Test clearing a pending job's GRES to zero via scontrol update
 test_108_31  Test scontrol write config keeps InteractiveStepOptions,
              ResumeFailProgram and SlurmctldHost whole
 test_108_32  Test job updates validate partition access for the whole QOS list
+test_108_33  Test a no-op node update leaves the node update time unchanged
 
 test_109_#   Testing of sdiag options.
 ======================================
