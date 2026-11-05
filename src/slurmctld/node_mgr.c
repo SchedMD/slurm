@@ -3758,8 +3758,6 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 	/* Write/clear log */
 	(void)update_node_active_features(NULL, NULL, FEATURE_MODE_PEND);
 
-	last_node_update = now;
-
 	if ((error_code == SLURM_SUCCESS) && (update_node_msg->features)) {
 		/* modified set earlier */
 		error_code = update_node_avail_features(
@@ -3814,6 +3812,9 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 
 	if ((error_code == SLURM_SUCCESS) && update_node_msg->features)
 		_update_parts();
+
+	if (*modified)
+		last_node_update = now;
 
 end:
 	FREE_NULL_HOSTLIST(host_list);
@@ -7059,7 +7060,7 @@ extern void check_node_timers(void)
 
 	if (resume_hostlist) {
 		char *host_str;
-		bool modified;
+		bool modified = false;
 		update_node_msg_t *resume_msg = NULL;
 		slurm_msg_t msg = {
 			.auth = SLURM_MSG_AUTH_INIT_AS_INTERNAL,
@@ -7076,6 +7077,10 @@ extern void check_node_timers(void)
 		resume_msg->node_names = host_str;
 
 		update_node(&msg, resume_msg, NULL, &modified);
+
+		/* update_node() skips last_node_update for a noop update */
+		if (!modified)
+			last_node_update = time(NULL);
 
 		slurm_free_update_node_msg(resume_msg);
 
