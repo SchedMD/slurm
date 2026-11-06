@@ -1461,6 +1461,8 @@ test_166_1   Test RPC listeners reject non-TLS and accept TLS connections
 test_166_2   Test slurmctld rejects non-TLS RPCs with HTTP listening disabled
 test_166_3   Test swait's listener rejects non-TLS connections
 test_166_4   Test slurmdbd closes connections that are not TLS wrapped
+test_166_5   Test a TLS RPC larger than the connection input buffer completes
+             when its record arrives in two reads
 
 test_167_#   Testing of HealthCheckProgram.
 ===========================================
