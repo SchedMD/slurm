@@ -1381,6 +1381,61 @@ def sql_statement_repeat(module_setup):
     return mysql_command_base
 
 
+def pytest_generate_tests(metafunc):
+    """Parametrizes the data_parser fixture, see data_parser().
+
+    The data_parsers that are older than the min_data_parser mark of the test
+    get a skip mark. So they skip before any fixture is set up, e.g. without
+    the job cleanup of function_setup().
+    """
+    if "data_parser" not in metafunc.fixturenames:
+        return
+
+    marker = metafunc.definition.get_closest_marker("min_data_parser")
+    params = []
+    for name in atf.get_supported_data_parsers():
+        marks = []
+        if marker and int(name.split(".")[-1]) < marker.args[0]:
+            reason = marker.kwargs.get("reason", marker.args[-1])
+            marks.append(pytest.mark.skip(reason=reason))
+        params.append(pytest.param(name, marks=marks, id=name))
+    metafunc.parametrize("data_parser", params, indirect=True)
+
+
+@pytest.fixture
+def data_parser(request):
+    """Returns the atf.OpenapiDataParser of one data_parser version.
+
+    A test that requests it runs once for each data_parser that slurmrestd
+    supports, see atf.get_supported_data_parsers(), with the data_parser name
+    as its test id. The module setup must start slurmrestd with all of them,
+    and run atf.require_openapi_generator() to use the generated OpenAPI
+    client.
+
+    Mark a test with min_data_parser(number, reason) to skip it for the
+    data_parsers older than v0.0.<number>. These skip before any fixture is
+    set up, see pytest_generate_tests().
+
+    The OpenAPI client is generated for all the data_parsers at once, and the
+    generator reuses the models of identical nested objects that the specs
+    don't name (e.g. the "partition" of a partition_info) across data_parsers.
+    So pass these nested objects as dicts, and only use the named schemas
+    through data_parser.models. Pass the NO_VAL structs as dicts too to test
+    v0.0.40, as it names them without the "Struct" suffix.
+    """
+    parser = atf.openapi_data_parser(request.param)
+
+    # Testing all the data_parsers takes longer than the lifespan of the
+    # auth/jwt token, so get a new one for each test
+    atf.setup_slurmrestd_headers()
+    if "openapi_config" in atf.properties:
+        atf.properties["openapi_config"].access_token = atf.properties[
+            "slurmrestd-headers"
+        ]["X-SLURM-USER-TOKEN"]
+
+    return parser
+
+
 @pytest.fixture(scope="module")
 def openapi_spec(request, module_setup):
     """

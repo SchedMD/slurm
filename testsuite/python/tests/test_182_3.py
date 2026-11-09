@@ -7,16 +7,86 @@ import json
 import shlex
 
 import pytest
-import tests.test_112_46 as rest
 
 import atf
 
 pytestmark = pytest.mark.slow
 
-setup = rest.setup
-slurm = rest.slurm
-slurmdb = rest.slurmdb
-non_admin = rest.non_admin
+
+@pytest.fixture(scope="module", autouse=True)
+def setup():
+    global local_cluster_name
+
+    atf.require_version(
+        (26, 11),
+        "sbin/slurmrestd",
+        reason="Issue 51034: The job KV was added in v0.0.46 (26.11)",
+    )
+    atf.require_slurmrestd("slurmctld,slurmdbd", "v0.0.46")
+
+    atf.require_accounting(modify=True)
+    atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt")
+    atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt", source="slurmdbd")
+    atf.require_slurm_running()
+
+    # Setup OpenAPI client with OpenAPI-Generator once Slurm(restd) is running
+    atf.require_openapi_generator("7.3.0")
+
+    # Conf reliant variables (put here to avert --auto-config errors)
+    local_cluster_name = atf.get_config_parameter("ClusterName")
+
+
+@pytest.fixture(scope="function")
+def slurm(setup):
+    yield atf.openapi_slurm()
+
+
+@pytest.fixture(scope="function")
+def slurmdb(setup):
+    yield atf.openapi_slurmdb()
+
+
+def _delete_user(delete_args):
+    """Delete a user once slurmdbd no longer accounts active jobs for it.
+
+    Cancelled jobs are done for slurmctld before slurmdbd receives their end
+    records, and sacctmgr refuses to delete a user with active jobs.
+    """
+    for t in atf.timer(poll_interval=0.2, fatal=True):
+        result = atf.run_command(
+            f"sacctmgr -i delete user {delete_args}",
+            user=atf.properties["slurm-user"],
+        )
+        if "Job(s) active" not in result["stderr"]:
+            break
+
+
+def _wait_for_assoc_mgr_account(user, account):
+    """Wait until slurmctld's association cache reflects a sacctmgr change.
+
+    sacctmgr modifies slurmdbd directly; slurmctld's in-memory assoc_mgr
+    cache is updated asynchronously, so job submissions right after a
+    sacctmgr add/delete can otherwise race a stale cache.
+    """
+    for t in atf.timer(fatal=True):
+        output = atf.run_command_output(
+            f"scontrol show assoc_mgr users={user} flags=assoc", fatal=True
+        )
+        if f"Account={account}" in output:
+            break
+
+
+@pytest.fixture(scope="function")
+def non_admin(setup):
+    atf.run_command(
+        f"sacctmgr -i add user {local_cluster_name} defaultaccount=root",
+        user=atf.properties["slurm-user"],
+        fatal=True,
+    )
+    _wait_for_assoc_mgr_account(local_cluster_name, "root")
+    yield
+    atf.cancel_all_jobs()
+    _delete_user(local_cluster_name)
 
 
 def test_job_kv(slurm, non_admin):
