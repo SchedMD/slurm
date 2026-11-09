@@ -9,7 +9,9 @@ import dataclasses
 import datetime
 import enum
 import errno
+import functools
 import glob
+import inspect
 import json
 
 # import glob
@@ -3681,6 +3683,183 @@ def openapi_slurmdb():
     )
 
 
+def get_supported_data_parsers():
+    """Returns the data_parser plugins of slurmrestd.
+
+    They are the plugins that "slurmrestd -d list" prints. Each release
+    supports 4 of them (see the data_parser lifecycle in
+    doc/html/rest_clients.shtml), so it fails if slurmrestd lists less, as a
+    broken list would silently skip the tests of the missing plugins. It
+    skips if slurmrestd isn't installed.
+
+    Returns:
+        A list of the data_parser names, oldest first.
+
+    Example:
+        >>> get_supported_data_parsers()  # with Slurm 26.11
+        ['v0.0.43', 'v0.0.44', 'v0.0.45', 'v0.0.46']
+    """
+    slurmrestd = f"{properties['slurm-sbin-dir']}/slurmrestd"
+    if not os.path.exists(slurmrestd):
+        pytest.skip(f"{slurmrestd} isn't installed", allow_module_level=True)
+
+    data_parsers = _list_data_parsers(slurmrestd)
+    if len(data_parsers) < 4:
+        pytest.fail(f"slurmrestd -d list has {data_parsers} instead of 4 data_parsers")
+
+    return list(data_parsers)
+
+
+@functools.cache
+def _list_data_parsers(slurmrestd):
+    """Returns the data_parser plugins that slurmrestd lists, oldest first."""
+    output = run_command_output(f"{slurmrestd} -d list", quiet=True, fatal=True)
+    return tuple(
+        sorted(
+            (
+                line.removeprefix("data_parser/")
+                for line in output.splitlines()
+                if line.startswith("data_parser/")
+            ),
+            key=lambda name: int(name.split(".")[-1]),
+        )
+    )
+
+
+class _OpenapiDataParserApi:
+    """One generated OpenAPI client API restricted to a data_parser version.
+
+    Methods are resolved without their version, so get_job() calls
+    slurm_v0046_get_job() for v0.0.46. Keyword arguments that the generated
+    method names with the version prefix can also be given without it, so
+    job_desc_msg= is passed as v0046_job_desc_msg=. Real attributes of the
+    API, such as api_client, are returned as they are.
+    """
+
+    def __init__(self, api, api_name, tag):
+        self._api = api
+        self._method_prefix = f"{api_name}_{tag}_"
+        self._tag = tag
+
+    def __getattr__(self, name):
+        if hasattr(self._api, name):
+            return getattr(self._api, name)
+
+        method = getattr(self._api, self._method_prefix + name)
+        params = inspect.signature(method).parameters
+
+        def _call(*args, **kwargs):
+            kwargs = {
+                (
+                    f"{self._tag}_{key}"
+                    if key not in params and f"{self._tag}_{key}" in params
+                    else key
+                ): value
+                for key, value in kwargs.items()
+            }
+            return method(*args, **kwargs)
+
+        return _call
+
+
+class _OpenapiDataParserModels:
+    """The generated OpenAPI client models of a data_parser version.
+
+    Models are resolved without their version, so JobDescMsg returns
+    V0046JobDescMsg for v0.0.46.
+    """
+
+    def __init__(self, tag, prefix):
+        self._tag = tag
+        self._prefix = prefix
+
+    def __getattr__(self, name):
+        module_name = re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+        try:
+            module = importlib.import_module(
+                f"openapi_client.models.{self._tag}_{module_name}"
+            )
+        except ImportError:
+            raise AttributeError(f"No model {self._prefix}{name}") from None
+        return getattr(module, self._prefix + name)
+
+
+class OpenapiDataParser:
+    """The generated OpenAPI client of a data_parser version.
+
+    It lets tests use the same code for every data_parser version, see
+    openapi_data_parser().
+
+    Attributes:
+        name (string): The data_parser name. E.g. "v0.0.46".
+        number (integer): The data_parser number. E.g. 46.
+        tag (string): The data_parser in method names. E.g. "v0046".
+        prefix (string): The data_parser in model names. E.g. "V0046".
+        slurm: The SlurmApi client, see _OpenapiDataParserApi.
+        slurmdb: The SlurmdbApi client, see _OpenapiDataParserApi.
+        util: The UtilApi client, see _OpenapiDataParserApi.
+        models: The models, see _OpenapiDataParserModels.
+    """
+
+    def __init__(self, data_parser, api_client=None):
+        self.name = data_parser
+        self.number = int(data_parser.split(".")[-1])
+        self.tag = data_parser.replace(".", "")
+        self.prefix = self.tag.capitalize()
+        self.models = _OpenapiDataParserModels(self.tag, self.prefix)
+        self._api_client = api_client
+
+    def _api(self, api_name):
+        # Create the client when it's first used, as the tests that send
+        # their own requests don't generate it
+        if self._api_client is None:
+            self._api_client = openapi_client.ApiClient(properties["openapi_config"])
+        api_class = getattr(openapi_client, f"{api_name.capitalize()}Api")
+        return _OpenapiDataParserApi(api_class(self._api_client), api_name, self.tag)
+
+    @property
+    def slurm(self):
+        return self._api("slurm")
+
+    @property
+    def slurmdb(self):
+        return self._api("slurmdb")
+
+    @property
+    def util(self):
+        # UtilApi only exists if slurmrestd loaded openapi/util (25.11+)
+        return self._api("util")
+
+    def model_name(self, name):
+        """Returns the versioned name of a model. E.g. "V0046JobDescMsg"."""
+        return self.prefix + name
+
+    def __repr__(self):
+        return self.name
+
+
+def openapi_data_parser(data_parser, api_client=None):
+    """Returns the generated OpenAPI client of a data_parser version.
+
+    Its slurm, slurmdb and util clients need require_openapi_generator() to be
+    run first, with slurmrestd loading the data_parser.
+
+    Args:
+        data_parser (string): The data_parser name. E.g. "v0.0.46".
+        api_client: An openapi_client.ApiClient to use instead of the default
+            one, e.g. to send requests as another user.
+
+    Returns:
+        An OpenapiDataParser.
+
+    Example:
+        >>> parser = openapi_data_parser("v0.0.46")
+        >>> job = parser.models.JobDescMsg(name="test")  # V0046JobDescMsg
+        >>> resp = parser.slurm.get_jobs()  # slurm_v0046_get_jobs()
+    """
+    return OpenapiDataParser(data_parser, api_client)
+
+
 def get_config(live=True, source="slurm", quiet=True, delimiter="="):
     """Returns the Slurm configuration as a dictionary.
 
@@ -4917,7 +5096,23 @@ def require_accounting(modify=False, enabled=True):
     )
 
 
+# Without +prefer_refs, the OpenAPI spec of v0.0.41 inlines the schemas that
+# are referenced once, e.g. Account or Qos, so its generated client lacks their
+# models. The saved specs of v0.0.41 and v0.0.42 were generated with it.
+DATA_PARSER_FLAGS = {"v0.0.41": "+prefer_refs", "v0.0.42": "+prefer_refs"}
+
+
 def require_slurmrestd(openapi_plugins, data_parsers):
+    """Requires slurmrestd with the given openapi and data_parser plugins.
+
+    Args:
+        openapi_plugins (string): The -s argument of slurmrestd.
+        data_parsers (string or list): The -d argument of slurmrestd, or a list
+            of data_parsers to load with their DATA_PARSER_FLAGS.
+    """
+    if isinstance(data_parsers, list):
+        data_parsers = ",".join(p + DATA_PARSER_FLAGS.get(p, "") for p in data_parsers)
+
     properties["openapi_plugins"] = openapi_plugins
     properties["data_parsers"] = data_parsers
 
