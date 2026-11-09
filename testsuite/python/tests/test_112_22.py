@@ -1,7 +1,8 @@
 ############################################################################
-# Copyright (C) SchedMD LLC.
 # Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 ############################################################################
+"""Test slurmrestd topology requests of all data_parser versions."""
+
 import json
 
 import pytest
@@ -11,14 +12,11 @@ import atf
 
 pytestmark = pytest.mark.slow
 
-
 req_node_count = 10
 
 # The data_parser versions to test, all loaded by the same slurmrestd
 data_parsers = atf.get_supported_data_parsers()
 
-# The saved OpenAPI specs of these data_parsers were generated with flags
-data_parser_flags = {"v0.0.41": "+prefer_refs", "v0.0.42": "+prefer_refs"}
 
 topology_names = [
     "tree",
@@ -105,14 +103,17 @@ topology_yaml = """
 
 @pytest.fixture(scope="module", autouse=True)
 def setup():
-    openapi_plugins = "slurmctld,slurmdbd"
-    if atf.get_version("sbin/slurmrestd") >= (25, 11):
-        # openapi/util was added in 25.11
-        openapi_plugins += ",util"
-    atf.require_slurmrestd(
-        openapi_plugins,
-        ",".join(p + data_parser_flags.get(p, "") for p in data_parsers),
+    atf.require_version(
+        (26, 11),
+        "sbin/slurmrestd",
+        reason="Issue 50235: The topology endpoints were added in v0.0.46 (26.11)",
     )
+    atf.require_version(
+        (26, 5),
+        "sbin/slurmd",
+        reason="topology_yaml needs the ring and torus3d plugins of 26.05+",
+    )
+    atf.require_slurmrestd("slurmctld,slurmdbd,util", data_parsers)
 
     atf.require_accounting(modify=True)
     atf.require_nodes(req_node_count)
@@ -121,11 +122,7 @@ def setup():
     atf.require_config_parameter("TrackWCKey", "Yes")
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt")
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt", source="slurmdbd")
-    # The topology endpoints were added in v0.0.46 (26.11), and topology_yaml
-    # needs the ring and torus3d plugins of 26.05+
-    slurmrestd_version = atf.get_version("sbin/slurmrestd")
-    if slurmrestd_version >= (26, 11) and atf.get_version("sbin/slurmd") >= (26, 5):
-        atf.require_config_file("topology.yaml", topology_yaml)
+    atf.require_config_file("topology.yaml", topology_yaml)
     atf.require_slurm_running()
 
     # Setup OpenAPI client with OpenAPI-Generator once Slurm(restd) is running
@@ -326,9 +323,7 @@ def test_topology_unknown_name(data_parser, slurm):
     try:
         # This should throw an exception
         slurm.get_topology_with_http_info("non_existent_topology")
-        assert (
-            False
-        ), "slurm_v0046_get_topology_with_http_info should have raised an exception"
+        assert False, "get_topology_with_http_info should have raised an exception"
     except ApiException as e:
         response = slurm.api_client.deserialize(
             response=ApiResponse(data=e.body),
