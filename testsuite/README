@@ -850,6 +850,7 @@ test_112_7   Test slurmrestd keeps endpoint connections alive
 test_112_8   Test SLURM_JOB_NAME in the batch environment of slurmrestd jobs
 test_112_9   Test external and mixed hetjobs submitted through slurmrestd
 test_112_10   Test signaling jobs through the slurmrestd DELETE endpoints
+test_112_11  Test the OpenAPI specs of all supported data_parser versions
 test_112_46  Test slurmrestd requests of all supported data_parser versions
 
 test_113_#   Testing of sprio options.
