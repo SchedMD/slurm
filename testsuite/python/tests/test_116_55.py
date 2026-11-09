@@ -1462,13 +1462,22 @@ def _hog_and_queue_async(held, async_ran):
     $asyncid set for the caller.
 
     Bails loudly if the submit produced no id: several callers below key off a
-    *negated* grep for $asyncid, which an empty id would satisfy vacuously.
+    *negated* grep for $asyncid, which an empty id would satisfy vacuously. The
+    bail-out also reports srun's exit status and output, which say whether the
+    step create or an earlier request failed.
     """
+    srun_log = f"{async_ran}.srun"
     return f"""{_hold_node_snippet(held, "sleep infinity")}
-asyncid=$(srun --async -n{HOG_TASKS} bash -c 'touch "{async_ran}"' 2>&1 \
-          | sed -n 's/^Submitted step //p')
+srun --async -n{HOG_TASKS} bash -c 'touch "{async_ran}"' >'{srun_log}' 2>&1
+srun_rc=$?
+asyncid=$(sed -n 's/^Submitted step //p' '{srun_log}')
 echo "ASYNCID=$asyncid"
-[ -n "$asyncid" ] || {{ echo NO_ASYNCID; exit 1; }}
+if [ -z "$asyncid" ]; then
+    echo NO_ASYNCID
+    echo "SRUN_RC=$srun_rc"
+    sed 's/^/SRUN_OUTPUT: /' '{srun_log}'
+    exit 1
+fi
 for k in $(seq 1 50); do
     scontrol -o show step $SLURM_JOB_ID 2>/dev/null \
         | grep -qE "StepId=$asyncid( |$)" && break
