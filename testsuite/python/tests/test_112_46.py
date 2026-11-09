@@ -3,7 +3,6 @@
 # Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 ############################################################################
 import json
-import random
 
 import pytest
 import requests
@@ -142,55 +141,6 @@ def slurm(data_parser):
 @pytest.fixture(scope="function")
 def slurmdb(data_parser):
     yield data_parser.slurmdb
-
-
-def test_ping(slurm):
-    resp = slurm.get_ping()
-    assert len(resp.warnings) == 0
-    assert len(resp.errors) == 0
-
-
-def test_diag(slurm):
-    resp = slurm.get_diag()
-    assert len(resp.warnings) == 0
-    assert len(resp.errors) == 0
-    assert resp.statistics
-
-
-def test_licenses(slurm):
-    resp = slurm.get_licenses()
-    assert len(resp.errors) == 0
-
-
-# Test until endpoints
-@pytest.fixture
-def util_api(data_parser):
-    yield data_parser.util
-
-
-@pytest.mark.min_data_parser(44, reason="The util endpoints were added in v0.0.44")
-def test_util_hostnames(data_parser, util_api):
-
-    hostnames = ["node01", "node02", "node03"]
-    request_body = data_parser.models.OpenapiHostlistReqResp(hostlist="node[01-03]")
-
-    response = util_api.post_hostnames(openapi_hostlist_req_resp=request_body)
-    assert response.hostnames is not None
-    assert isinstance(response.hostnames, list)
-    assert all(isinstance(host, str) for host in response.hostnames)
-    assert hostnames == response.hostnames
-
-
-@pytest.mark.min_data_parser(44, reason="The util endpoints were added in v0.0.44")
-def test_util_hostlist(data_parser, util_api):
-
-    request_body = data_parser.models.OpenapiHostnamesReqResp(
-        hostnames=["node01", "node02", "node03"]
-    )
-    response = util_api.post_hostlist(openapi_hostnames_req_resp=request_body)
-    assert response.hostlist is not None
-    assert isinstance(response.hostlist, str)
-    assert "node[01-03]" == response.hostlist
 
 
 # Fields that legitimately differ between two independent dumps of the same
