@@ -860,6 +860,7 @@ test_112_17  Test slurmrestd QOS, TRES, cluster and other slurmdbd requests
 test_112_18  Test slurmrestd partition requests of all data_parser versions
 test_112_19  Test slurmrestd reservation requests of all data_parser versions
 test_112_20  Test slurmrestd ping, diag, licenses and util requests
+test_112_21  Test slurmrestd slurm.conf and slurmdbd.conf requests
 test_112_46  Test slurmrestd requests of all supported data_parser versions
 
 test_113_#   Testing of sprio options.
