@@ -364,15 +364,9 @@ def test_jobs_post_no_change_returns_200(data_parser, slurmdb, admin_level, case
     ), f"POST jobs ({case}): expected a 'found nothing' warning: {resp.data.warnings}"
 
 
-def test_jobs(request, data_parser, slurm, slurmdb, non_admin):
-    if data_parser.number < 43:
-        # Not strict, as these steps changed since this was found
-        request.applymarker(
-            pytest.mark.xfail(
-                strict=False,
-                reason="Ticket 20394 about jobs without associations, fixed for v43+",
-            )
-        )
+def test_jobs(data_parser, slurm, slurmdb, non_admin):
+    # Ticket 20394: v0.0.40 to v0.0.42 fail to dump a job whose user has no
+    # association, so the jobs need the one non_admin gives their user
 
     # Jobs of the other data_parsers are also in slurmctld and slurmdbd
     run_job_name = f"runjob-{data_parser.tag}"
