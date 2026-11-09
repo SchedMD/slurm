@@ -857,6 +857,7 @@ test_112_14  Test slurmrestd node requests of all supported data_parser versions
 test_112_15  Test slurmrestd accounts, users and WCKeys of all data_parsers
 test_112_16  Test slurmrestd association requests of all data_parser versions
 test_112_17  Test slurmrestd QOS, TRES, cluster and other slurmdbd requests
+test_112_18  Test slurmrestd partition requests of all data_parser versions
 test_112_46  Test slurmrestd requests of all supported data_parser versions
 
 test_113_#   Testing of sprio options.
