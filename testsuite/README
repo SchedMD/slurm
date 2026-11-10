@@ -842,7 +842,6 @@ test_112_#   Testing of slurmrestd options.
 ===========================================
 test_112_1   /commands/slurmrestd/test_options.py
 test_112_2   Test slurmrestd's http_parser plugin
-test_112_3   Test the implicit max_nodes rollback on a rejected update
 test_112_4   Test slurmrestd query flags whose names contain spaces
 test_112_5   Test slurmrestd's http status codes for rejected job submissions
 test_112_6   Test slurmrestd's http status codes for slurmdbd rejections

@@ -32,6 +32,14 @@ data_parsers = atf.get_supported_data_parsers()
 
 
 NONEXISTENT_JOB_ID = "999999999"
+
+# A job of 8 tasks has an implicit max_nodes of 8, rederived as
+# ROUNDUP(8, 4)=2 once its ntasks_per_node is set to 4
+MAX_NODES_TASKS = 8
+IMPLICIT_MAX_NODES = 8
+MAX_NODES_MIN_NODES = 2
+MAX_NODES_TASKS_PER_NODE = 4
+REDERIVED_MAX_NODES = 2
 runtime_hook_marker = "REST_RUNTIME_JOB_DESC_HOOK"
 runtime_lua_script = """
 function slurm_runtime_setup(id) return slurm.SUCCESS end
@@ -51,7 +59,9 @@ def setup():
     atf.require_slurmrestd(openapi_plugins, data_parsers)
 
     atf.require_accounting(modify=True)
-    atf.require_nodes(req_node_count)
+    # 8 tasks on the minimum of 2 nodes need 4 CPUs on each, see
+    # test_rejected_max_nodes_update_keeps_implicit_bound()
+    atf.require_nodes(req_node_count, [("CPUs", 8), ("RealMemory", 1024)])
     atf.require_config_parameter("AllowNoDefAcct", "Yes", source="slurmdbd")
     atf.require_config_parameter("TrackWCKey", "Yes", source="slurmdbd")
     atf.require_config_parameter("TrackWCKey", "Yes")
@@ -1251,3 +1261,64 @@ def test_job_stdio_expanded(slurmdb, create_local_user_assoc):
     # The account and association can't be removed while the job is active.
     atf.run_command(f"scancel {job_id}", fatal=True)
     atf.wait_for_job_accounted(job_id, "End", r"^\d", fatal=True)
+
+
+@pytest.mark.skipif(
+    atf.get_version("sbin/slurmrestd") < (26, 5, 3),
+    reason="Ticket 25443: the implicit max_nodes rederive was fixed in 26.05.3",
+)
+def test_rejected_max_nodes_update_keeps_implicit_bound(data_parser, non_admin):
+    """Verify a rejected node count update leaves the implicit max_nodes intact"""
+
+    job_id = atf.submit_job_sbatch(
+        f'--hold -n{MAX_NODES_TASKS} -t 1 --wrap "hostname" -o /dev/null',
+        fatal=True,
+    )
+    max_nodes = atf.get_jobs(job_id, use_json=True, fatal=True)[job_id]["max_nodes"][
+        "number"
+    ]
+    assert (
+        max_nodes == IMPLICIT_MAX_NODES
+    ), f"max_nodes should start implicitly derived as {IMPLICIT_MAX_NODES}"
+
+    # Raising only the minimum leaves max_nodes implicitly derived, which is
+    # what lets the next update be rejected by slurmctld
+    response = requests.post(
+        f"{atf.properties['slurmrestd_url']}/slurm/{data_parser.name}/job/{job_id}",
+        headers=atf.properties["slurmrestd-headers"],
+        json={"minimum_nodes": MAX_NODES_MIN_NODES},
+    )
+    assert (
+        response.status_code == 200
+    ), f"Raising minimum_nodes should return HTTP 200, got {response.status_code}"
+    errors = response.json().get("errors")
+    assert not errors, f"Raising minimum_nodes should succeed: {errors}"
+
+    # slurmrestd can set maximum_nodes without minimum_nodes, which scontrol
+    # cannot, so this is the only way to have slurmctld reject the update
+    response = requests.post(
+        f"{atf.properties['slurmrestd_url']}/slurm/{data_parser.name}/job/{job_id}",
+        headers=atf.properties["slurmrestd-headers"],
+        json={"maximum_nodes": MAX_NODES_MIN_NODES - 1},
+    )
+    assert response.headers.get("content-type", "").startswith(
+        "application/json"
+    ), f"Expected a JSON response, got {response.headers.get('content-type')}"
+    assert response.json().get(
+        "errors"
+    ), "A maximum_nodes below the minimum should be rejected"
+
+    atf.run_command(
+        f"scontrol update jobid={job_id} TasksPerNode={MAX_NODES_TASKS_PER_NODE}",
+        user=atf.properties["slurm-user"],
+        fatal=True,
+    )
+
+    max_nodes = atf.get_jobs(job_id, use_json=True, fatal=True)[job_id]["max_nodes"][
+        "number"
+    ]
+    assert max_nodes == REDERIVED_MAX_NODES, (
+        f"max_nodes should be rederived as "
+        f"ROUNDUP({MAX_NODES_TASKS}, {MAX_NODES_TASKS_PER_NODE})="
+        f"{REDERIVED_MAX_NODES}, but is {max_nodes}"
+    )
