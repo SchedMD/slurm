@@ -40,6 +40,35 @@ IMPLICIT_MAX_NODES = 8
 MAX_NODES_MIN_NODES = 2
 MAX_NODES_TASKS_PER_NODE = 4
 REDERIVED_MAX_NODES = 2
+
+# The size of the job arrays that the HTTP 422 tests signal
+array_size = 3
+
+# "array" values the slurmctld refuses, as they violate the documented --array
+# syntax: a range whose end precedes its start, a zero step, a non-numeric
+# index and a separator carrying no index at all
+INVALID_ARRAY_FIELDS = [
+    pytest.param({"array": "3-2"}, id="array-range"),
+    pytest.param({"array": "0-10:0"}, id="array-step"),
+    pytest.param({"array": "abc"}, id="array-non-numeric"),
+    pytest.param({"array": ","}, id="array-empty"),
+]
+
+# Array task id suffixes a signal request refuses: a range whose end precedes
+# its start, a zero step, a negative index, a non-numeric index, an empty index
+# list, an empty index, a range with no end, and an index above the maximum in
+# both the plain and the bracketed form. "{max}" is replaced with MaxArraySize.
+INVALID_ARRAY_IDS = [
+    pytest.param("_[3-2]", id="range"),
+    pytest.param("_[0-10:0]", id="step"),
+    pytest.param("_-1", id="negative"),
+    pytest.param("_abc", id="non-numeric"),
+    pytest.param("_[]", id="empty-list"),
+    pytest.param("_", id="empty"),
+    pytest.param("_[0-]", id="open-range"),
+    pytest.param("_{max}", id="too-large"),
+    pytest.param("_[{max}]", id="bracketed-too-large"),
+]
 runtime_hook_marker = "REST_RUNTIME_JOB_DESC_HOOK"
 runtime_lua_script = """
 function slurm_runtime_setup(id) return slurm.SUCCESS end
@@ -63,6 +92,7 @@ def setup():
     # test_rejected_max_nodes_update_keeps_implicit_bound()
     atf.require_nodes(req_node_count, [("CPUs", 8), ("RealMemory", 1024)])
     atf.require_config_parameter("AllowNoDefAcct", "Yes", source="slurmdbd")
+    atf.require_config_parameter("MaxArraySize", array_size, ">=")
     atf.require_config_parameter("TrackWCKey", "Yes", source="slurmdbd")
     atf.require_config_parameter("TrackWCKey", "Yes")
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt")
@@ -1322,3 +1352,140 @@ def test_rejected_max_nodes_update_keeps_implicit_bound(data_parser, non_admin):
         f"ROUNDUP({MAX_NODES_TASKS}, {MAX_NODES_TASKS_PER_NODE})="
         f"{REDERIVED_MAX_NODES}, but is {max_nodes}"
     )
+
+
+def _job_submit_request(data_parser, **fields):
+    """Returns a minimal batch job submission with the given job fields."""
+    return data_parser.models.JobSubmitReq(
+        script="#!/bin/bash\ndate\n",
+        job=data_parser.models.JobDescMsg(
+            environment=["PATH=/bin"],
+            current_working_directory="/tmp",
+            standard_output="/dev/null",
+            **fields,
+        ),
+    )
+
+
+def _kill_jobs_request(data_parser, job_id_str):
+    """Returns a request to cancel the job named by job_id_str."""
+    return data_parser.models.KillJobsMsg(jobs=[job_id_str])
+
+
+# slurmrestd answered HTTP 500 for these rejections before 26.11
+job_422_fixed = pytest.mark.skipif(
+    atf.get_version("sbin/slurmrestd") < (26, 11),
+    reason="Ticket 25423: slurmrestd answered HTTP 500 instead of 422 for the job array error codes added in 26.11",
+)
+
+
+@pytest.fixture
+def array_job_id(non_admin):
+    """Submits a held job array and returns its job id.
+
+    non_admin cancels it.
+    """
+    yield atf.submit_job_sbatch(
+        f"-a 0-{array_size - 1} -t5 --hold --wrap 'sleep infinity'",
+        fatal=True,
+    )
+
+
+def _array_task_ids(job_id):
+    """Returns the sorted task ids of a job array that were not cancelled."""
+    return sorted(
+        atf.run_command_output(
+            f"squeue --noheader --jobs={job_id} --array --Format=ArrayTaskId",
+            fatal=True,
+        ).split()
+    )
+
+
+def _assert_rejected_422(slurm, request, response_type, what):
+    """Asserts that request answers 422 with one error that says why."""
+    from openapi_client.api_response import ApiResponse
+    from openapi_client.exceptions import ApiException
+
+    try:
+        request()
+        pytest.fail(f"{what} should have been rejected")
+    except ApiException as e:
+        assert e.status == 422, f"{what} answered {e.status}: {e.body}"
+        response = slurm.api_client.deserialize(
+            response=ApiResponse(data=e.body), response_type=response_type
+        )
+        assert len(response.errors) == 1, f"{what} should report one error"
+        assert response.errors[0].error, f"{what} should describe its error"
+        assert not response.warnings, f"{what} should warn about nothing"
+
+
+@job_422_fixed
+@pytest.mark.parametrize("fields", INVALID_ARRAY_FIELDS)
+def test_invalid_job_returns_422(data_parser, slurm, non_admin, fields):
+    """Verify a job rejected for its array answers 422, and says why."""
+    _assert_rejected_422(
+        slurm,
+        lambda: slurm.post_job_submit_with_http_info(
+            _job_submit_request(data_parser, **fields)
+        ),
+        data_parser.model_name("OpenapiJobSubmitResponse"),
+        fields,
+    )
+
+
+@job_422_fixed
+@pytest.mark.min_data_parser(46, reason="max_pids was added in v0.0.46")
+def test_invalid_max_pids_returns_422(data_parser, slurm, non_admin):
+    """Verify a job with a max_pids of 0, which would let no process start,
+    answers 422, and says why."""
+    fields = {"max_pids": {"set": True, "infinite": False, "number": 0}}
+    _assert_rejected_422(
+        slurm,
+        lambda: slurm.post_job_submit_with_http_info(
+            _job_submit_request(data_parser, **fields)
+        ),
+        data_parser.model_name("OpenapiJobSubmitResponse"),
+        fields,
+    )
+
+
+@job_422_fixed
+def test_valid_array_returns_200(data_parser, slurm, non_admin):
+    """Verify an accepted job still answers 200."""
+    response = slurm.post_job_submit(
+        _job_submit_request(data_parser, array=f"0-{array_size - 1}")
+    )
+    assert len(response.errors) == 0, f"submission reported {response.errors}"
+    assert response.job_id, "submission should return a job id"
+
+
+@job_422_fixed
+@pytest.mark.parametrize("expr", INVALID_ARRAY_IDS)
+def test_invalid_array_id_signal_returns_422(data_parser, slurm, array_job_id, expr):
+    """Verify signalling an invalid array task id answers 422 and cancels nothing."""
+    max_array_size = atf.get_config_parameter("MaxArraySize")
+    job_id_str = f"{array_job_id}{expr.format(max=max_array_size)}"
+    _assert_rejected_422(
+        slurm,
+        lambda: slurm.delete_jobs_with_http_info(
+            _kill_jobs_request(data_parser, job_id_str)
+        ),
+        data_parser.model_name("OpenapiKillJobsResp"),
+        job_id_str,
+    )
+    assert _array_task_ids(array_job_id) == [
+        str(task_id) for task_id in range(array_size)
+    ], f"Signalling {job_id_str} should leave every task of {array_job_id}"
+
+
+@job_422_fixed
+def test_valid_array_id_signal_returns_200(data_parser, slurm, array_job_id):
+    """Verify signalling a valid array task id answers 200 and cancels it."""
+    cancelled = array_size - 1
+    response = slurm.delete_jobs(
+        _kill_jobs_request(data_parser, f"{array_job_id}_{cancelled}")
+    )
+    assert len(response.errors) == 0, f"signal reported {response.errors}"
+    assert _array_task_ids(array_job_id) == [
+        str(task_id) for task_id in range(cancelled)
+    ], f"Only task {cancelled} of {array_job_id} should have been cancelled"

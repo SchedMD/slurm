@@ -842,7 +842,6 @@ test_112_#   Testing of slurmrestd options.
 ===========================================
 test_112_1   /commands/slurmrestd/test_options.py
 test_112_2   Test slurmrestd's http_parser plugin
-test_112_5   Test slurmrestd's http status codes for rejected job submissions
 test_112_6   Test slurmrestd's http status codes for slurmdbd rejections
 test_112_7   Test slurmrestd keeps endpoint connections alive
 test_112_8   Test SLURM_JOB_NAME in the batch environment of slurmrestd jobs
