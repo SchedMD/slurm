@@ -844,7 +844,6 @@ test_112_1   /commands/slurmrestd/test_options.py
 test_112_2   Test slurmrestd's http_parser plugin
 test_112_6   Test slurmrestd's http status codes for slurmdbd rejections
 test_112_7   Test slurmrestd keeps endpoint connections alive
-test_112_8   Test SLURM_JOB_NAME in the batch environment of slurmrestd jobs
 test_112_9   Test external and mixed hetjobs submitted through slurmrestd
 test_112_10   Test signaling jobs through the slurmrestd DELETE endpoints
 test_112_11  Test the OpenAPI specs of all supported data_parser versions

@@ -69,6 +69,15 @@ INVALID_ARRAY_IDS = [
     pytest.param("_{max}", id="too-large"),
     pytest.param("_[{max}]", id="bracketed-too-large"),
 ]
+
+# Ticket 20333: jobs submitted through slurmrestd lost SLURM_JOB_NAME from
+# their batch script environment. Print it and its per-component variants,
+# one per line
+PRINT_JOB_NAMES = (
+    "printenv | grep -E '^SLURM_JOB_NAME(_HET_GROUP_[0-9]+)?=' | LC_ALL=C sort"
+)
+# The job name must override any SLURM_JOB_NAME given by the client
+JOB_NAME_ENV = ["PATH=/bin:/usr/bin", "SLURM_JOB_NAME=client_name"]
 runtime_hook_marker = "REST_RUNTIME_JOB_DESC_HOOK"
 runtime_lua_script = """
 function slurm_runtime_setup(id) return slurm.SUCCESS end
@@ -93,6 +102,9 @@ def setup():
     atf.require_nodes(req_node_count, [("CPUs", 8), ("RealMemory", 1024)])
     atf.require_config_parameter("AllowNoDefAcct", "Yes", source="slurmdbd")
     atf.require_config_parameter("MaxArraySize", array_size, ">=")
+    # Het jobs are only started by backfill; don't wait for its full cycle
+    atf.require_config_parameter("SchedulerType", "sched/backfill")
+    atf.require_config_parameter_includes("SchedulerParameters", ("bf_interval", 1))
     atf.require_config_parameter("TrackWCKey", "Yes", source="slurmdbd")
     atf.require_config_parameter("TrackWCKey", "Yes")
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt")
@@ -1489,3 +1501,67 @@ def test_valid_array_id_signal_returns_200(data_parser, slurm, array_job_id):
     assert _array_task_ids(array_job_id) == [
         str(task_id) for task_id in range(cancelled)
     ], f"Only task {cancelled} of {array_job_id} should have been cancelled"
+
+
+def _job_name_desc(data_parser, name, environment=JOB_NAME_ENV):
+    return data_parser.models.JobDescMsg(
+        name=name,
+        environment=environment,
+        current_working_directory=os.getcwd(),
+        standard_output="job.out",
+    )
+
+
+def _submit_job_name_job(data_parser, slurm, **job):
+    """Submits a batch job running PRINT_JOB_NAMES and waits for it to end."""
+    resp = slurm.post_job_submit(
+        data_parser.models.JobSubmitReq(
+            script=f"#!/bin/bash\n{PRINT_JOB_NAMES}\n", **job
+        )
+    )
+    assert not resp.errors, f"Job submission should succeed: {resp.errors}"
+    job_id = int(resp.job_id)
+    atf.properties["submitted-jobs"].append(job_id)
+    atf.wait_for_job_state(job_id, "COMPLETED", fatal=True)
+
+
+@pytest.mark.parametrize("name", ["job_name", "job name with spaces"])
+def test_job_name(data_parser, slurm, non_admin, name):
+    """Verify SLURM_JOB_NAME is the job name, not the client's value"""
+    _submit_job_name_job(data_parser, slurm, job=_job_name_desc(data_parser, name))
+    atf.assert_file_contents("job.out", f"SLURM_JOB_NAME={name}")
+
+
+def test_het_job_name(data_parser, slurm, non_admin):
+    """Verify SLURM_JOB_NAME and its per-component variants for het jobs"""
+    _submit_job_name_job(
+        data_parser,
+        slurm,
+        jobs=[
+            _job_name_desc(data_parser, "het0_name"),
+            _job_name_desc(data_parser, "het1_name"),
+        ],
+    )
+
+    # The batch script gets the name of the first component
+    atf.assert_file_contents(
+        "job.out",
+        "SLURM_JOB_NAME=het0_name\n"
+        "SLURM_JOB_NAME_HET_GROUP_0=het0_name\n"
+        "SLURM_JOB_NAME_HET_GROUP_1=het1_name",
+    )
+
+
+@pytest.mark.parametrize(
+    "environment,expected",
+    [(JOB_NAME_ENV, "SLURM_JOB_NAME=client_name"), (["PATH=/bin:/usr/bin"], "")],
+    ids=["client_env", "no_client_env"],
+)
+def test_no_job_name(data_parser, slurm, non_admin, environment, expected):
+    """Verify Slurm does not set SLURM_JOB_NAME when the job has no name"""
+    _submit_job_name_job(
+        data_parser,
+        slurm,
+        job=_job_name_desc(data_parser, None, environment=environment),
+    )
+    atf.assert_file_contents("job.out", expected)
