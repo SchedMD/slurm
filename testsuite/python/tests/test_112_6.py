@@ -15,9 +15,8 @@ import requests
 
 import atf
 
-# Any data_parser works: the status code is chosen before the response is
-# serialized. Pinned to the newest so it survives version removals longest.
-data_parser = "v0.0.46"
+# The data_parser versions to test, all loaded by the same slurmrestd
+data_parsers = atf.get_supported_data_parsers()
 
 test_name = os.path.splitext(os.path.basename(__file__))[0]
 account_name = f"{test_name}_acct"
@@ -30,9 +29,9 @@ def setup():
     atf.require_version(
         (26, 11),
         "sbin/slurmrestd",
-        reason="Ticket 25423: data_parser v0.0.46 was added in 26.11",
+        reason="Ticket 25423: slurmrestd answered HTTP 500 instead of 422 for slurmdbd errors before 26.11",
     )
-    atf.require_slurmrestd("slurmctld,slurmdbd,util", data_parser)
+    atf.require_slurmrestd("slurmctld,slurmdbd,util", ",".join(data_parsers))
     atf.require_accounting(modify=True)
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt")
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt", source="slurmdbd")
@@ -133,10 +132,10 @@ def default_account(setup):
     )
 
 
-def test_default_account_removal_returns_422(default_account, admin_level):
+def test_default_account_removal_returns_422(data_parser, default_account, admin_level):
     """Verify an account the slurmdbd refuses to remove answers 422."""
     r = requests.delete(
-        f"{atf.properties['slurmrestd_url']}/slurmdb/{data_parser}/account/{default_account}",
+        f"{atf.properties['slurmrestd_url']}/slurmdb/{data_parser.name}/account/{default_account}",
         headers=atf.properties["slurmrestd-headers"],
         timeout=30,
     )
