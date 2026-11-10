@@ -415,7 +415,7 @@ def test_illegal_node_creation(
     # Validate the node doesn't exist
     atf.run_command(
         f"scontrol show NodeName={dynamic_node}",
-        user="slurm",
+        user=atf.properties["slurm-user"],
         xfail=True,
         fatal=True,
     )
