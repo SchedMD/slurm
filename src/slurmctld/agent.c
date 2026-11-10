@@ -2521,6 +2521,18 @@ extern void mail_job_info(job_record_t *job_ptr, uint16_t mail_type)
 	if (job_ptr->het_job_id && (job_ptr->het_job_offset != 0))
 		return;
 
+	if (!job_ptr->mail_user) {
+		debug("%s: No MailUser, not sending %s mail for %pJ",
+		      __func__, _mail_type_str(mail_type), job_ptr);
+		return;
+	}
+
+	if (!mail_user_valid(job_ptr->mail_user)) {
+		error("%s: Invalid MailUser, not sending %s mail for %pJ",
+		      __func__, _mail_type_str(mail_type), job_ptr);
+		return;
+	}
+
 	mi = _mail_alloc();
 	mi->user_name = xstrdup(job_ptr->mail_user);
 
