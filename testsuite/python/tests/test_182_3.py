@@ -12,11 +12,11 @@ import atf
 
 pytestmark = pytest.mark.slow
 
+local_user_name = atf.get_user_name()
+
 
 @pytest.fixture(scope="module", autouse=True)
 def setup():
-    global local_cluster_name
-
     atf.require_version(
         (26, 11),
         "sbin/slurmrestd",
@@ -31,9 +31,6 @@ def setup():
 
     # Setup OpenAPI client with OpenAPI-Generator once Slurm(restd) is running
     atf.require_openapi_generator("7.3.0")
-
-    # Conf reliant variables (put here to avert --auto-config errors)
-    local_cluster_name = atf.get_config_parameter("ClusterName")
 
 
 @pytest.fixture(scope="function")
@@ -79,14 +76,14 @@ def _wait_for_assoc_mgr_account(user, account):
 @pytest.fixture(scope="function")
 def non_admin(setup):
     atf.run_command(
-        f"sacctmgr -i add user {local_cluster_name} defaultaccount=root",
+        f"sacctmgr -i add user {local_user_name} defaultaccount=root",
         user=atf.properties["slurm-user"],
         fatal=True,
     )
-    _wait_for_assoc_mgr_account(local_cluster_name, "root")
+    _wait_for_assoc_mgr_account(local_user_name, "root")
     yield
     atf.cancel_all_jobs()
-    _delete_user(local_cluster_name)
+    _delete_user(local_user_name)
 
 
 def test_job_kv(slurm, non_admin):

@@ -3,7 +3,6 @@
 ############################################################################
 """Test slurmrestd job requests of all supported data_parser versions."""
 
-import getpass
 import json
 import logging
 import os
@@ -20,7 +19,7 @@ pytestmark = pytest.mark.slow
 
 random.seed()
 
-local_user_name = getpass.getuser()
+local_user_name = atf.get_user_name()
 account_name = f"test-account-{random.randrange(0, 99999999999)}"
 account2_name = f"{account_name}-2"
 # Not the pytest uid. slurmrestd and the default JWT use that uid.
@@ -99,29 +98,29 @@ def _delete_user(delete_args):
 @pytest.fixture(scope="function")
 def admin_level(setup):
     atf.run_command(
-        f"sacctmgr -i add user {local_cluster_name} defaultaccount=root AdminLevel=Admin",
+        f"sacctmgr -i add user {local_user_name} defaultaccount=root AdminLevel=Admin",
         user=atf.properties["slurm-user"],
         fatal=True,
     )
-    _wait_for_assoc_mgr_user(local_cluster_name, "AdminLevel=Administrator")
+    _wait_for_assoc_mgr_user(local_user_name, "AdminLevel=Administrator")
     yield
     atf.cancel_all_jobs()
-    _delete_user(local_cluster_name)
-    _wait_for_assoc_mgr_user(local_cluster_name, None)
+    _delete_user(local_user_name)
+    _wait_for_assoc_mgr_user(local_user_name, None)
 
 
 @pytest.fixture(scope="function")
 def non_admin(setup):
     atf.run_command(
-        f"sacctmgr -i add user {local_cluster_name} defaultaccount=root",
+        f"sacctmgr -i add user {local_user_name} defaultaccount=root",
         user=atf.properties["slurm-user"],
         fatal=True,
     )
-    _wait_for_assoc_mgr_account(local_cluster_name, "root")
+    _wait_for_assoc_mgr_account(local_user_name, "root")
     yield
     atf.cancel_all_jobs()
-    _delete_user(local_cluster_name)
-    _wait_for_assoc_mgr_user(local_cluster_name, None)
+    _delete_user(local_user_name)
+    _wait_for_assoc_mgr_user(local_user_name, None)
 
 
 @pytest.fixture(scope="function")
@@ -562,7 +561,7 @@ def test_jobs(data_parser, slurm, slurmdb, non_admin):
         assert resp.jobs[0].layout == layout, f"slurmdbd should return layout {layout}"
 
     atf.run_command(
-        f"sacctmgr -i mod user {local_cluster_name} set AdminLevel=Admin",
+        f"sacctmgr -i mod user {local_user_name} set AdminLevel=Admin",
         user=atf.properties["slurm-user"],
         fatal=True,
     )

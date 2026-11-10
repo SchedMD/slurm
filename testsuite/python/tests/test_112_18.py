@@ -9,6 +9,8 @@ import atf
 
 pytestmark = pytest.mark.slow
 
+local_user_name = atf.get_user_name()
+
 req_node_count = 10
 
 # The data_parser versions to test, all loaded by the same slurmrestd
@@ -17,7 +19,7 @@ data_parsers = atf.get_supported_data_parsers()
 
 @pytest.fixture(scope="module", autouse=True)
 def setup():
-    global local_cluster_name, partition_name
+    global partition_name
 
     openapi_plugins = "slurmctld,slurmdbd"
     if atf.get_version("sbin/slurmrestd") >= (25, 11):
@@ -36,9 +38,6 @@ def setup():
 
     # Setup OpenAPI client with OpenAPI-Generator once Slurm(restd) is running
     atf.require_openapi_generator("7.3.0")
-
-    # Conf reliant variables (put here to avert --auto-config errors)
-    local_cluster_name = atf.get_config_parameter("ClusterName")
 
     partition_name = atf.default_partition()
     if not partition_name:
@@ -68,15 +67,15 @@ def _delete_user(delete_args):
 @pytest.fixture(scope="function")
 def admin_level(setup):
     atf.run_command(
-        f"sacctmgr -i add user {local_cluster_name} defaultaccount=root AdminLevel=Admin",
+        f"sacctmgr -i add user {local_user_name} defaultaccount=root AdminLevel=Admin",
         user=atf.properties["slurm-user"],
         fatal=True,
     )
-    _wait_for_assoc_mgr_user(local_cluster_name, "AdminLevel=Administrator")
+    _wait_for_assoc_mgr_user(local_user_name, "AdminLevel=Administrator")
     yield
     atf.cancel_all_jobs()
-    _delete_user(local_cluster_name)
-    _wait_for_assoc_mgr_user(local_cluster_name, None)
+    _delete_user(local_user_name)
+    _wait_for_assoc_mgr_user(local_user_name, None)
 
 
 def _wait_for_assoc_mgr_user(user, field):

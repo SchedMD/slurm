@@ -12,6 +12,8 @@ import atf
 
 pytestmark = pytest.mark.slow
 
+local_user_name = atf.get_user_name()
+
 random.seed()
 
 user_name = f"test-user-{random.randrange(0, 99999999999)}"
@@ -82,15 +84,15 @@ def _delete_user(delete_args):
 @pytest.fixture(scope="function")
 def admin_level(setup):
     atf.run_command(
-        f"sacctmgr -i add user {local_cluster_name} defaultaccount=root AdminLevel=Admin",
+        f"sacctmgr -i add user {local_user_name} defaultaccount=root AdminLevel=Admin",
         user=atf.properties["slurm-user"],
         fatal=True,
     )
-    _wait_for_assoc_mgr_user(local_cluster_name, "AdminLevel=Administrator")
+    _wait_for_assoc_mgr_user(local_user_name, "AdminLevel=Administrator")
     yield
     atf.cancel_all_jobs()
-    _delete_user(local_cluster_name)
-    _wait_for_assoc_mgr_user(local_cluster_name, None)
+    _delete_user(local_user_name)
+    _wait_for_assoc_mgr_user(local_user_name, None)
 
 
 @pytest.fixture(scope="function")
