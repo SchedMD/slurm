@@ -101,6 +101,14 @@ extern int get_agent_thread_count(void);
 extern void agent_pack_pending_rpc_stats(buf_t *buffer);
 
 /*
+ * Check that a MailUser value is safe to pass to MailProg as a recipient.
+ * IN mail_user - comma-separated list of addresses or user names, or NULL
+ * RET true if every character is allowed and no recipient starts with
+ *     '-' or '+'
+ */
+extern bool mail_user_valid(const char *mail_user);
+
+/*
  * mail_job_info - Send e-mail notice of job state change
  * IN job_ptr - job identification
  * IN state_type - job transition type, see MAIL_JOB in slurm.h

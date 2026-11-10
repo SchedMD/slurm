@@ -64,6 +64,7 @@
 
 #include "config.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <pthread.h>
 #include <pwd.h>
@@ -108,6 +109,11 @@
 #define RPC_PACK_MAX_AGE	1	/* Rebuild data over 1 seconds old */
 #define DUMP_RPC_COUNT 		25
 #define MAIL_PROG_TIMEOUT 120 /* Timeout in seconds */
+/*
+ * The punctuation cron accepts in MAILTO. It leaves out shell metacharacters,
+ * and '|' and '/', which some mail programs treat as a pipe or a file.
+ */
+#define MAIL_USER_PUNCT "!%+-.:@_"
 #define AGENT_SHUTDOWN_WAIT 3
 
 typedef enum {
@@ -2467,6 +2473,29 @@ static void _set_job_term_info(job_record_t *job_ptr, uint16_t mail_type,
 	} else if (buf_len > 0) {
 		buf[0] = '\0';
 	}
+}
+
+extern bool mail_user_valid(const char *mail_user)
+{
+	bool start = true;
+
+	if (!mail_user)
+		return true;
+
+	for (const char *p = mail_user; *p; p++) {
+		if (*p == ',') {
+			start = true;
+			continue;
+		}
+
+		/* A leading '-' is a mailer option, a leading '+' a folder */
+		if (!isalnum((unsigned char) *p) &&
+		    (start || !xstrchr(MAIL_USER_PUNCT, *p)))
+			return false;
+		start = false;
+	}
+
+	return true;
 }
 
 /*
