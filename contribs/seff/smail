@@ -59,7 +59,7 @@ if [ -n "$status" ]; then
     # Remove the trailing "_*" until seff supports array jobs fully
     jobid=${jobid%"_*"}
     sleep $JOB_COMPLETION_TIME
-    $SEFF $jobid | $MAIL -s "$subject" $recipient
+    $SEFF $jobid | $MAIL -s "$subject" "$recipient"
 else
-    $MAIL -s "$subject" $recipient
+    $MAIL -s "$subject" "$recipient"
 fi
