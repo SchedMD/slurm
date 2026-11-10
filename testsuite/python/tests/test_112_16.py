@@ -24,6 +24,9 @@ account3_name = f"{account_name}-3"
 coord_name = f"{user_name}-commander"
 qos_name = f"test-qos-{random.randrange(0, 99999999999)}"
 qos2_name = f"{qos_name}-2"
+flags_user_name = f"{user_name}-flags"
+flags_account_name = f"{account_name}-flags"
+flags_account2_name = f"{flags_account_name}-2"
 
 req_node_count = 10
 
@@ -933,3 +936,59 @@ def test_shares_render_parent(data_parser, slurm, create_users, admin_level):
     assert account_entry.shares.set, "numeric assoc must report set"
     assert not account_entry.shares.parent, "numeric assoc must not render parent"
     assert account_entry.shares.number == 7, "numeric assoc must report its shares"
+
+
+@pytest.fixture(scope="function")
+def flag_assocs():
+    """Gives flags_user_name two accounts, flags_account_name as default."""
+    atf.run_command(
+        f"sacctmgr -i add account {flags_account_name},{flags_account2_name}",
+        user=atf.properties["slurm-user"],
+        fatal=True,
+    )
+    atf.run_command(
+        f"sacctmgr -i add user {flags_user_name} "
+        f"account={flags_account_name},{flags_account2_name} "
+        f"defaultaccount={flags_account_name}",
+        user=atf.properties["slurm-user"],
+        fatal=True,
+    )
+
+    yield
+
+    _delete_user(flags_user_name)
+    atf.run_command(
+        f"sacctmgr -i delete account {flags_account_name},{flags_account2_name}",
+        user=atf.properties["slurm-user"],
+    )
+
+
+def _flag_assoc_accounts(data_parser, params):
+    """Returns the sorted accounts of the associations of flags_user_name."""
+    response = requests.get(
+        f"{atf.properties['slurmrestd_url']}/slurmdb/{data_parser.name}/associations",
+        headers=atf.properties["slurmrestd-headers"],
+        params={"user": flags_user_name, **params},
+    )
+    assert (
+        response.status_code == 200
+    ), f"Query should return HTTP 200, got {response.status_code}"
+    resp = response.json()
+    assert not resp["errors"], f"Unexpected errors: {resp['errors']}"
+    return sorted(assoc["account"] for assoc in resp["associations"])
+
+
+@pytest.mark.skipif(
+    atf.get_version("sbin/slurmrestd") < (26, 5, 5),
+    reason="Ticket 25876: query flags with spaces were fixed in 26.05.5",
+)
+def test_db_assoc_flag_with_spaces(data_parser, flag_assocs):
+    """Verify a query flag whose name contains spaces is applied"""
+
+    assert _flag_assoc_accounts(data_parser, {}) == sorted(
+        [flags_account_name, flags_account2_name]
+    ), f"User {flags_user_name} should have associations with both accounts"
+
+    assert _flag_assoc_accounts(data_parser, {"Filter to only defaults": "true"}) == [
+        flags_account_name
+    ], f"Only the default account {flags_account_name} should be returned with the flag"
