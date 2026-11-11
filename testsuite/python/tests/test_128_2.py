@@ -298,6 +298,17 @@ def test_preempt_exempt_time(preempt_type, preempt_mode, preempted_state):
         job_id2, "RUNNING", timeout=10
     ), f"High-priority job ({job_id2}) did not start after preemption"
 
+    # The checks above only look at the start of the exempt window, and an
+    # early preemption would still pass them. Check that the high-priority job
+    # did not start before the window ended.
+    real_start_str = atf.get_job_parameter(job_id2, "StartTime", fatal=True)
+    real_start_dt = _parse_time(real_start_str)
+    earliest_start = eligible_dt - timedelta(seconds=1)
+    assert real_start_dt is not None and real_start_dt >= earliest_start, (
+        f"High-priority job ({job_id2}) started at {real_start_str}, before "
+        f"low-priority job ({job_id1}) PreemptEligibleTime ({eligible_str})"
+    )
+
     atf.cancel_jobs([job_id1, job_id2], fatal=True)
 
 
