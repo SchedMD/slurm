@@ -357,6 +357,15 @@ static void _on_close_output_fd(conmgr_fd_t *con)
 				  ((void *) (uint64_t) con->output_fd));
 
 	con_set_flag(con, FLAG_WRITE_EOF);
+
+	/*
+	 * Shared fd: the queued _close_output_fd() owns the close. Close the
+	 * input half now, while input_fd == output_fd, so close_con() only
+	 * shuts down reads and input_fd never holds the freed number.
+	 */
+	if (con->input_fd == con->output_fd)
+		close_con(true, con);
+
 	con->output_fd = -1;
 }
 
