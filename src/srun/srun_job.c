@@ -351,6 +351,7 @@ extern srun_job_t *job_step_create_allocation(
 			xfree(node_name);
 		}
 		hostlist_destroy(exc_hl);
+		FREE_NULL_HOSTLIST(inc_hl);
 
 		/* we need to set this here so if there are more nodes
 		 * available than we requested we can set it
@@ -380,30 +381,6 @@ extern srun_job_t *job_step_create_allocation(
 			error("Hostlist is empty!  Can't run job.");
 			hostlist_destroy(hl);
 			goto error;
-		}
-		if (inc_hl) {
-			count = hostlist_count(inc_hl);
-			if (count < ai->nnodes) {
-				/* add more nodes to get correct number for
-				   allocation */
-				hostlist_t *tmp_hl = hostlist_copy(hl);
-				int i = 0;
-				int diff = ai->nnodes - count;
-				buf = hostlist_ranged_string_xmalloc(inc_hl);
-				hostlist_delete(tmp_hl, buf);
-				xfree(buf);
-				while ((i < diff) &&
-				       (node_name = hostlist_shift(tmp_hl))) {
-					hostlist_push_host(inc_hl, node_name);
-					xfree(node_name);
-					i++;
-				}
-				hostlist_destroy(tmp_hl);
-			}
-			buf = hostlist_ranged_string_xmalloc(inc_hl);
-			hostlist_destroy(inc_hl);
-			xfree(opt_local->nodelist);
-			opt_local->nodelist = buf;
 		}
 
 		hostlist_destroy(hl);
