@@ -11472,8 +11472,8 @@ static const parser_t PARSER_ARRAY(OPENAPI_JOB_INFO_PARAM)[] = {
 #define add_parse(mtype, field, path, desc)				\
 	add_parser(openapi_job_info_delete_query_t, mtype, false, field, 0, path, desc)
 static const parser_t PARSER_ARRAY(OPENAPI_JOB_INFO_DELETE_QUERY)[] = {
-	add_parse(SIGNAL, signal, "signal", "Signal to send to Job"),
-	add_parse(WARN_FLAGS, flags, "flags", "Signalling flags"),
+	add_parse(SIGNAL, signal, "signal", "Signal to send to Job. For signals other than SIGKILL, set flags to FULL_STEPS_ONLY to match plain scancel --signal behavior."),
+	add_parse(WARN_FLAGS, flags, "flags", "Signaling flags. Defaults to FULL_JOB if omitted, which is equivalent to scancel's --full option."),
 };
 #undef add_parse
 
@@ -11999,7 +11999,7 @@ static const parser_t PARSER_ARRAY(OPENAPI_JOB_STATE_QUERY)[] = {
 	add_complex_parser(kill_jobs_msg_t, mtype, false, path, desc)
 static const parser_t PARSER_ARRAY(KILL_JOBS_MSG)[] = {
 	add_parse(STRING, account, "account", "Filter jobs to a specific account"),
-	add_parse(WARN_FLAGS, flags, "flags", "Filter jobs according to flags"),
+	add_parse(WARN_FLAGS, flags, "flags", "Signaling flags. No flag set by default, which is equivalent to the behavior of scancel without --batch or --full."),
 	add_parse(STRING, job_name, "job_name", "Filter jobs to a specific name"),
 	add_skip(jobs_array),
 	add_skip(jobs_cnt),
