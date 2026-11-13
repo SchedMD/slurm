@@ -853,7 +853,7 @@ again:
 		 * No established stream accepts stdin now. Mark the input at
 		 * EOF so the file is not read and discarded unthrottled, and
 		 * recycle the buffer. A node that connects after this point
-		 * (marked down, then checked in) gets no stdin.
+		 * (marked down, then checked in) gets only stdin EOF.
 		 */
 		info->eof = true;
 		list_enqueue(info->cio->free_incoming, msg);
@@ -863,6 +863,52 @@ again:
 	return SLURM_SUCCESS;
 }
 
+/*
+ * Send stdin EOF to a server that connects after the input reached EOF. Its
+ * node was marked down, so it missed the EOF message, and its tasks would wait
+ * for stdin forever. Call from the IO thread with ioservers_lock locked.
+ */
+static void _send_late_stdin_eof(client_io_t *cio, uint32_t node_id)
+{
+	struct file_read_info *info;
+	struct server_io_info *server;
+	struct io_buf *msg;
+	io_hdr_t header;
+	buf_t *packbuf;
+
+	if (!cio->stdin_obj)
+		return;
+	info = cio->stdin_obj->arg;
+	if (!info->eof)
+		return;
+	if ((info->header.type == SLURM_IO_STDIN) && (info->nodeid != node_id))
+		return;
+	if (!(server = _stdin_server(cio, node_id)))
+		return;
+
+	/*
+	 * The pool can be empty, so allocate past its limit rather than lose
+	 * the only EOF this node gets. The buffer joins the pool when freed.
+	 */
+	if (_incoming_buf_free(cio)) {
+		msg = list_dequeue(cio->free_incoming);
+	} else {
+		msg = _alloc_io_buf();
+		cio->incoming_count++;
+	}
+	header = info->header;
+	header.length = 0;
+	packbuf = create_buf(msg->data, IO_HDR_PACKET_BYTES);
+	io_hdr_pack(&header, packbuf);
+	/* free the packbuf, but not the memory to which it points */
+	packbuf->head = NULL;
+	FREE_NULL_BUFFER(packbuf);
+	msg->length = IO_HDR_PACKET_BYTES;
+	msg->ref_count = 1;
+	list_enqueue(server->msg_queue, msg);
+	debug2("Sent stdin EOF to node %u, which connected after stdin EOF",
+	       node_id);
+}
 
 /**********************************************************************
  * General functions
@@ -957,6 +1003,7 @@ static int _read_io_init_msg(int fd, conn_t *conn, client_io_t *cio,
 	 * inside of the eio mainloop there should be no problem.
 	 */
 	eio_new_initial_obj(cio->eio, cio->ioserver[msg.nodeid]);
+	_send_late_stdin_eof(cio, msg.nodeid);
 	slurm_mutex_unlock(&cio->ioservers_lock);
 
 	if (cio->sls)
