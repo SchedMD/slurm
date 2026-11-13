@@ -271,10 +271,15 @@ static int _eio_wakeup_handler(eio_handle_t *eio)
 	int rc = 0;
 	bool shutdown = false;
 
-	while ((rc = (read(eio->fds[0], &c, 1)) > 0)) {
+	while ((rc = read(eio->fds[0], &c, 1)) > 0) {
 		if (c == 1)
 			shutdown = true;
 	}
+
+	if ((rc < 0) && (errno != EAGAIN))
+		rc = error("%s: read: %m", __func__);
+	else
+		rc = SLURM_SUCCESS;
 
 	/*
 	 * A full pipe can drop the byte eio_signal_shutdown() writes, so the
@@ -298,10 +303,7 @@ static int _eio_wakeup_handler(eio_handle_t *eio)
 	/* move new eio objects from the new_objs to the obj_list */
 	list_transfer(eio->obj_list, eio->new_objs);
 
-	if (rc < 0)
-		return error("%s: read: %m", __func__);
-
-	return 0;
+	return rc;
 }
 
 static int _close_eio_socket(void *x, void *key)
