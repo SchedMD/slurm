@@ -42,6 +42,14 @@
  *                            [rc=<rc>]
  *                          Inert if unset.
  *
+ *  RESTART COUNT LOGGING
+ *    SPANK_HOOK_LOG_RESTART_COUNT -- boolean (any non-empty value enables).
+ *                          Logs S_SLURM_RESTART_COUNT for each task to
+ *                          SPANK_TMP_DIR/spank_restart_count.log:
+ *                            caller=<func> self_job_id=<id> \
+ *                            self_step_id=<id> restart_count=<count> rc=<rc>
+ *                          Inert if unset.
+ *
  *  EXTERN STEP HOLD
  *    SPANK_TMP_DIR/hold_extern -- if this file exists, slurm_spank_init() in
  *                          remote context of the extern step creates
@@ -248,6 +256,31 @@ static void _log_job_info(spank_t sp, const char *path, const char *caller)
 }
 
 /*
+ * Log S_SLURM_RESTART_COUNT with the job and step ids, from
+ * slurm_spank_task_init() only.
+ * IN sp - SPANK handle of the calling hook
+ * IN path - log file to append the line to
+ * IN caller - name of the calling hook
+ */
+static void _log_restart_count(spank_t sp, const char *path, const char *caller)
+{
+	uint32_t job_id = NO_VAL, restart_count = NO_VAL, step_id = NO_VAL;
+	int rc = ESPANK_ERROR;
+
+	if (strcmp(caller, "slurm_spank_task_init"))
+		return;
+
+	if (!(rc = spank_get_item(sp, S_JOB_STEPID, &step_id)) &&
+	    !(rc = spank_get_item(sp, S_JOB_ID, &job_id)))
+		rc = spank_get_item(sp, S_SLURM_RESTART_COUNT, &restart_count);
+
+	_log_line(
+		path,
+		"caller=%s self_job_id=%u self_step_id=%u restart_count=%u rc=%d\n",
+		caller, job_id, step_id, restart_count, rc);
+}
+
+/*
  * Hold the extern step in slurm_spank_init() while SPANK_TMP_DIR/hold_extern
  * exists, until SPANK_TMP_DIR/release.<job_id> is created.
  */
@@ -304,35 +337,42 @@ static int _fail_if_targeted(spank_t sp, const char *func)
 	return -ESPANK_ERROR;
 }
 
-#define ENTRYPOINT(FUNC)                                                      \
-	extern int FUNC(spank_t sp, int ac, char **av)                        \
-	{                                                                     \
-		/* Get the desired rc */                                      \
-		int _rc = _fail_if_targeted(sp, __func__);                    \
-		                                                              \
-		/* Create the log file with the desired rc if configured */   \
-		char _enabled[4] = {0};                                       \
-		if (_get_env(sp, "SPANK_HOOK_CREATE_FILE",                    \
-			     _enabled, sizeof(_enabled)) == 0)                \
-			_write_hook_marker(sp, __func__, _rc);                \
-		                                                              \
-		/* Log job info in the log file if configured */              \
-		if (spank_context() == S_CTX_REMOTE) {                        \
-			char _ji[4] = {0};                                    \
-			if (_get_env(sp, "SPANK_HOOK_LOG_JOB_INFO", _ji,      \
-				     sizeof(_ji)) == 0)                       \
-				_log_job_info(sp,                             \
-					      SPANK_TMP_DIR                   \
-					      "/spank_job_info.log",          \
-					      __func__);                      \
-		}                                                             \
-		                                                              \
-		/* Hold the extern step in init if configured */              \
-		if (!strcmp(__func__, "slurm_spank_init"))                    \
-			_hold_extern_step(sp);                                \
-		                                                              \
-		/* Return failure if configured */                            \
-		return _rc;                                                   \
+#define ENTRYPOINT(FUNC) \
+	extern int FUNC(spank_t sp, int ac, char **av) \
+	{ \
+		/* Get the desired rc */ \
+		int _rc = _fail_if_targeted(sp, __func__); \
+\
+		/* Create the log file with the desired rc if configured */ \
+		char _enabled[4] = { 0 }; \
+		if (_get_env(sp, "SPANK_HOOK_CREATE_FILE", _enabled, \
+			     sizeof(_enabled)) == 0) \
+			_write_hook_marker(sp, __func__, _rc); \
+\
+		/* Log job info in the log file if configured */ \
+		if (spank_context() == S_CTX_REMOTE) { \
+			char _ji[4] = { 0 }; \
+			char _restart[4] = { 0 }; \
+			if (_get_env(sp, "SPANK_HOOK_LOG_JOB_INFO", _ji, \
+				     sizeof(_ji)) == 0) \
+				_log_job_info(sp, \
+					      SPANK_TMP_DIR \
+					      "/spank_job_info.log", \
+					      __func__); \
+			if (!_get_env(sp, "SPANK_HOOK_LOG_RESTART_COUNT", \
+				      _restart, sizeof(_restart))) \
+				_log_restart_count(sp, \
+						   SPANK_TMP_DIR \
+						   "/spank_restart_count.log", \
+						   __func__); \
+		} \
+\
+		/* Hold the extern step in init if configured */ \
+		if (!strcmp(__func__, "slurm_spank_init")) \
+			_hold_extern_step(sp); \
+\
+		/* Return failure if configured */ \
+		return _rc; \
 	}
 
 ENTRYPOINT(slurm_spank_init)

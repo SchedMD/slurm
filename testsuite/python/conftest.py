@@ -1081,6 +1081,9 @@ def spank_plugin(module_setup, spank_tmp):
       SPANK_HOOK_LOG_JOB_INFO
         -- boolean; slurm_spank_task_init logs spank_get_item() and
            slurm_load_job() output to SPANK_TMP_DIR/spank_job_info.log (see test_147_4)
+      SPANK_HOOK_LOG_RESTART_COUNT
+        -- boolean; slurm_spank_task_init logs S_SLURM_RESTART_COUNT to
+           SPANK_TMP_DIR/spank_restart_count.log (see test_147_6)
 
     Returns the bin path of the compiled .so.
     """
