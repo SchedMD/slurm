@@ -730,7 +730,7 @@ static int _as_mysql_acct_check_tables(mysql_conn_t *mysql_conn)
 		"set @mwpj = 0; "
 		"set @prio = 0; "
 		"set @def_qos_id = 0; "
-		"set @qos = 1; "
+		"set @qos = '1'; "
 		"end if; "
 		"REPEAT "
 		"set @s = 'select '; "
