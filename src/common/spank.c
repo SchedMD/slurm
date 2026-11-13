@@ -2218,7 +2218,7 @@ spank_err_t spank_get_item(spank_t spank, spank_item_t item, ...)
 	case S_SLURM_RESTART_COUNT:
 		p2uint32 = va_arg(vargs, uint32_t *);
 		if (slurmd_job)
-			*p2uint32 = slurmd_job->restart_cnt;
+			*p2uint32 = slurmd_job->job_restart_cnt;
 		else
 			*p2uint32 = 0;
 		break;
