@@ -376,8 +376,7 @@ extern srun_job_t *job_step_create_allocation(
 		    (opt_local->max_nodes < ai->nnodes))
 			ai->nnodes = opt_local->max_nodes;
 
-		count = hostlist_count(hl);
-		if (!count) {
+		if (!hostlist_count(hl)) {
 			error("Hostlist is empty!  Can't run job.");
 			hostlist_destroy(hl);
 			goto error;
@@ -435,6 +434,19 @@ extern srun_job_t *job_step_create_allocation(
 		if ((opt_local->distribution & SLURM_DIST_STATE_BASE) !=
 		    SLURM_DIST_ARBITRARY)
 			hostlist_uniq(hl);
+		/*
+		 * SLURM_ARBITRARY_NODELIST is the allocation's task layout, so
+		 * drop every entry of the nodes this step excludes from it.
+		 */
+		if (!opt_local->nodelist && !local_het_step &&
+		    opt_local->exclude) {
+			int removed;
+
+			do {
+				removed =
+					hostlist_delete(hl, opt_local->exclude);
+			} while (removed > 0);
+		}
 		if (!hostlist_count(hl)) {
 			error("Hostlist is empty!  Can not run job.");
 			hostlist_destroy(hl);
