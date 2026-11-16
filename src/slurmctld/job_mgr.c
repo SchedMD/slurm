@@ -20015,8 +20015,15 @@ static void _set_job_requeue_exit_value(job_record_t *job_ptr)
 	else
 		exit_code = WEXITSTATUS(job_ptr->job_exit_rc.exit_code);
 
-	/* Only requeue on failure; success (exit 0) completes the job. */
-	if ((job_ptr->bit_flags & EXPEDITED_REQUEUE) && exit_code) {
+	/*
+	 * Only requeue on failure.
+	 *
+	 * With expedited_requeue_node_fail_only, a non-zero exit status of the
+	 * job itself is not expedited. Only a failure on the Slurm side
+	 * (job_exit_rc.rc) is.
+	 */
+	if ((job_ptr->bit_flags & EXPEDITED_REQUEUE) && exit_code &&
+	    (job_ptr->job_exit_rc.rc || !expedited_requeue_node_fail_only)) {
 		verbose("%s: %pJ starting expedited requeue",
 			__func__, job_ptr);
 		job_state_set_flag(job_ptr, JOB_REQUEUE | JOB_EXPEDITING);

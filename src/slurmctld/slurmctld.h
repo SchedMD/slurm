@@ -277,6 +277,7 @@ extern bool cloud_dns;
 extern uint32_t   cluster_cpus;
 extern bool disable_remote_singleton;
 extern bool dynamic_node_dns;
+extern bool expedited_requeue_node_fail_only;
 extern int listen_nports;
 extern int max_depend_depth;
 extern uint32_t max_powered_nodes;
