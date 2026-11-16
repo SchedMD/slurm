@@ -6401,9 +6401,19 @@ Only supported by cred/slurm.
 
 .TP
 \fBenable_expedited_requeue\fR
-Allow jobs to request an expedited requeue on certain events. An expedited
-requeue ensures that the job is immediately eligible to run and gets placed at
-the top of the queue.
+Allow jobs to request an expedited requeue on certain events.
+An expedited requeue makes the job immediately eligible to run again and places
+it at the top of the queue.
+This happens when a node running the job fails, unless the job keeps running on
+its remaining nodes (see \fB\-\-no\-kill\fR in \fBsbatch\fR(1)).
+By default, a batch job that exits with a non\-zero status, or that fails with
+an error recorded by Slurm (see \fBSlurmRC\fR in \fBscontrol\fR(1)), is also
+requeued.
+It gets an expedited requeue only if an \fBEpilog\fR failed for it.
+Otherwise it is requeued in a held state (REQUEUE_HOLD) and does not run again
+until it is released with \fBscontrol release\fR.
+See \fBexpedited_requeue_node_fail_only\fR to not requeue a job that exits with
+a non\-zero status.
 .IP
 
 .TP
@@ -6415,6 +6425,23 @@ This is beneficial for jobs that submit many steps inside their allocations.
 Heterogeneous jobs do not use a step manager when \fBSwitchType\fR is
 \fBswitch/hpe_slingshot\fR.
 The setting is ignored for them without an error.
+.IP
+
+.TP
+\fBexpedited_requeue_node_fail_only\fR
+Do not requeue a job that requested an expedited requeue when the job exits
+with a non\-zero status.
+The job completes as failed, as it would without the request.
+\fBRequeueExit\fR and \fBRequeueExitHold\fR still apply to it.
+Node failures, and failures with an error recorded by Slurm (see \fBSlurmRC\fR
+in \fBscontrol\fR(1)), are still requeued.
+This option has no effect unless \fBenable_expedited_requeue\fR is also set.
+
+\fBNOTE\fR: This option does not treat an \fBEpilog\fR failure as a node
+failure.
+A job that exits with a non\-zero status is not requeued even if its
+\fBEpilog\fR fails.
+The node is still drained.
 .IP
 
 .TP
