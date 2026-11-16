@@ -298,9 +298,6 @@ def cleanup_created_account3():
 
 
 def test_db_accounts(data_parser, slurm, slurmdb, create_wckeys, admin_level):
-    from openapi_client import ApiClient as Client
-    from openapi_client import Configuration as Config
-
     # make sure account doesn't already exist
     resp = slurmdb.get_account_with_http_info(account_name)
     assert resp.status_code == 200
@@ -664,7 +661,7 @@ def test_accounts_association_idempotent(
     data_parser, slurmdb, admin_level, assoc_account
 ):
     """POST /slurmdb/<data_parser>/accounts_association/ returns 200 with warnings (not 304) when account/association already exists."""
-    from openapi_client.exceptions import ApiException
+    ApiException = data_parser.openapi_client.ApiException
 
     acct = assoc_account
     req = data_parser.models.OpenapiAccountsAddCondResp(
@@ -746,7 +743,7 @@ def test_users_association_idempotent(
     data_parser, slurmdb, admin_level, assoc_user_account
 ):
     """POST /slurmdb/<data_parser>/users_association/ returns 200 with warnings (not 304) when user/association already exists."""
-    from openapi_client.exceptions import ApiException
+    ApiException = data_parser.openapi_client.ApiException
 
     user, acct = assoc_user_account
     req = data_parser.models.OpenapiUsersAddCondResp(

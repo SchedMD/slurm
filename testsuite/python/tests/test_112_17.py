@@ -386,9 +386,11 @@ def test_db_config(slurmdb, admin_level):
         ("associations", "removed_associations"),
     ],
 )
-def test_delete_nonexistent_returns_200(slurmdb, admin_level, entity, removed_field):
+def test_delete_nonexistent_returns_200(
+    data_parser, slurmdb, admin_level, entity, removed_field
+):
     """DELETE of a nonexistent entity returns HTTP 200 with a warning, not HTTP 304."""
-    from openapi_client.exceptions import ApiException
+    ApiException = data_parser.openapi_client.ApiException
 
     bad = f"nonexistent-{random.randrange(0, 99999999999)}"
 

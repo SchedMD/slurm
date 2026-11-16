@@ -317,8 +317,8 @@ def test_topology_by_name(data_parser, slurm, name):
 @pytest.mark.min_data_parser(46, reason="The topology endpoints were added in v0.0.46")
 def test_topology_unknown_name(data_parser, slurm):
     """An unconfigured topology name is rejected rather than returning data."""
-    from openapi_client.api_response import ApiResponse
-    from openapi_client.exceptions import ApiException
+    ApiResponse = data_parser.openapi_client.ApiResponse
+    ApiException = data_parser.openapi_client.ApiException
 
     try:
         # This should throw an exception
@@ -327,7 +327,7 @@ def test_topology_unknown_name(data_parser, slurm):
     except ApiException as e:
         response = slurm.api_client.deserialize(
             response=ApiResponse(data=e.body),
-            response_type=data_parser.model_name("OpenapiTopoInfoResp"),
+            response_type="OpenapiTopoInfoResp",
         )
         # Validate there is an error and no warnings
         assert e.status == 404, f"expected HTTP 404, got {e.status}"

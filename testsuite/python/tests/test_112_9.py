@@ -297,7 +297,7 @@ def test_scriptless_regular_leader_rejected(data_parser, slurm, trailer):
     whatever component follows it.
     """
 
-    from openapi_client.exceptions import ApiException
+    ApiException = data_parser.openapi_client.ApiException
 
     components = [
         regular_component(data_parser, name="scriptless_leader"),
@@ -333,7 +333,7 @@ def test_external_leader_with_regular_component_rejected(data_parser, slurm):
     submission path's handling of that controller rule.
     """
 
-    from openapi_client.exceptions import ApiException
+    ApiException = data_parser.openapi_client.ApiException
 
     components = [
         external_component(data_parser),

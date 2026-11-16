@@ -88,8 +88,6 @@ def resv_crash(setup):
 
     if not atf.is_slurmrestd_running():
         atf.start_slurmrestd()
-        # We have a new port
-        atf.properties["openapi_config"].host = atf.properties["slurmrestd_url"]
 
     atf.run_command(f"scontrol delete reservationname={resv_name}", user="root")
 

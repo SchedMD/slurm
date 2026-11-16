@@ -32,15 +32,9 @@ def setup():
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt", source="slurmdbd")
     atf.require_slurm_running()
 
-    # Setup OpenAPI client with OpenAPI-Generator once Slurm(restd) is running
-    atf.require_openapi_generator("7.3.0")
-
-    # Uncomment the following two lines to generate a new openapi_spec.json
-    # file, then it could be moved to the testsuite_data_dir if we really
-    # want to change the OpenAPI specs after .0. Load only the data_parser
-    # of the spec, as the saved specs are generated with only one.
-    # with open("openapi_spec.json", "w") as f:
-    #     json.dump(atf.properties["openapi_spec"], f, indent=2)
+    # To change a saved OpenAPI spec after .0, if we really want to, save the
+    # "openapi/v3" response of a slurmrestd that loads only its data_parser in
+    # the testsuite_data_dir, as the saved specs are generated with only one.
 
 
 def test_loaded_versions():
@@ -213,10 +207,12 @@ def test_specification(data_parser):
 
     _patch_spec(saved_spec, data_parser.number)
 
+    r = atf.request_slurmrestd("openapi/v3")
+    assert r.status_code == 200, f"Unable to get the OpenAPI spec: {r.text}"
+
     plugins = {path.split("/")[1] for path in saved_spec["paths"]}
     atf.assert_openapi_spec_eq(
-        saved_spec,
-        _spec_subset(atf.properties["openapi_spec"], data_parser.name, plugins),
+        saved_spec, _spec_subset(r.json(), data_parser.name, plugins)
     )
 
 

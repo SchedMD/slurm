@@ -390,8 +390,8 @@ def test_legal_node_creation(
 def test_illegal_node_creation(
     data_parser, slurm, admin_level, illegal_state, dynamic_node
 ):
-    from openapi_client.api_response import ApiResponse
-    from openapi_client.exceptions import ApiException
+    ApiResponse = data_parser.openapi_client.ApiResponse
+    ApiException = data_parser.openapi_client.ApiException
 
     request_body = data_parser.models.OpenapiCreateNodeReq(
         node_conf=f"nodename={dynamic_node} State={illegal_state}"
@@ -404,7 +404,7 @@ def test_illegal_node_creation(
     except ApiException as e:
         response = slurm.api_client.deserialize(
             response=ApiResponse(data=e.body),
-            response_type=data_parser.model_name("OpenapiResp"),
+            response_type="OpenapiResp",
         )
         # Validate there is an error and no warnings
         assert e.status != 200

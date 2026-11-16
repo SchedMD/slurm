@@ -11,7 +11,7 @@ import enum
 import errno
 import functools
 import glob
-import inspect
+import importlib
 import json
 
 # import glob
@@ -29,8 +29,10 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
+import types
 
 import jsondiff
 import jsonpatch
@@ -40,11 +42,6 @@ import pytest
 # slurmrestd
 import requests
 import yaml
-
-# This module will be (un)imported in require_openapi_generator()
-openapi_client = None
-import importlib
-import threading
 
 ##############################################################################
 # ATF module functions
@@ -3518,10 +3515,9 @@ def assert_openapi_spec_eq(spec_a, spec_b):
     Asserts that two OpenAPI specifications are equal, ignoring some info and
     description fields.
 
-    Note that atf.properties["openapi_spec"] saves the specs used to generate
-    the python openapi_client from slurmrestd and we have some json specs in
-    the openapi_specs directory of the testsuite_data_dir.
-    Usually we want to assert both are equal.
+    Note that we have some json specs in the openapi_specs directory of the
+    testsuite_data_dir. Usually we want to assert that the spec of slurmrestd
+    is still equal to them.
 
     Args:
         spec_a: one loaded json spec
@@ -3574,10 +3570,17 @@ def assert_openapi_spec_eq(spec_a, spec_b):
 
 
 def require_openapi_generator(version="7.3.0"):
-    """Generates an OpenAPI client using OpenAPI-Generator, or skips if not available (even in auto-config).
+    """Generates an OpenAPI client for each data_parser of slurmrestd using
+    OpenAPI-Generator, or skips if not available (even in auto-config).
     It needs slurmrestd to be running (see require_slurmrestd()).
     It also sets the necessary OPENAPI_GENERATOR_VERSION and JAVA_OPTS
     environment variables.
+
+    Each client is a package named after its data_parser, e.g.
+    openapi_client_v0046 for v0.0.46. Its names don't have the data_parser,
+    e.g. SlurmApi.get_job() and models.JobDescMsg, so the same test code works
+    for every data_parser, see openapi_data_parser().
+
     Args:
         version (string): the required version.
 
@@ -3607,80 +3610,52 @@ def require_openapi_generator(version="7.3.0"):
     if "SLURM_TESTSUITE_OPENAPI_CLIENT" in os.environ:
         opath = os.environ["SLURM_TESTSUITE_OPENAPI_CLIENT"]
 
-    pyapi_path = f"{opath}/pyapi/"
-    spec_path = f"{opath}/openapi.json"
-
     # Always create path if needed
     os.makedirs(opath, exist_ok=True)
 
-    if not os.path.exists(spec_path):
-        r = request_slurmrestd("openapi/v3")
-        if r.status_code != 200:
-            pytest.fail(f"Error requesting openapi specs from slurmrestd: {r}")
+    data_parsers = properties["data_parsers"]
+    data_parsers = (
+        data_parsers.split(",") if data_parsers else get_supported_data_parsers()
+    )
+    packages = {}
+    generate = ""
+    for data_parser in data_parsers:
+        # Without its flags, e.g. "+prefer_refs"
+        name = data_parser.split("+")[0]
+        package = f"openapi_client_{name.replace('.', '')}"
+        pyapi_path = f"{opath}/{package}"
+        spec_path = f"{pyapi_path}.json"
+        packages[package] = pyapi_path
 
-        properties["openapi_spec"] = json.loads(r.text)
-        if properties["openapi_spec"] is None:
-            pytest.fail(f"Error parsing OpenAPI specs from slurmrestd: {r.text}")
+        # Get the spec of only this data_parser, without it in the schema
+        # names. Then remove it from the operationIds, e.g. slurm_v0046_
+        if not os.path.exists(pyapi_path):
+            generate += (
+                f"{{ {properties['slurm-sbin-dir']}/slurmrestd --generate-openapi-spec"
+                f" -s {properties['openapi_plugins']} -d {data_parser} > '{spec_path}'"
+                f" && sed -i 's/{re.escape(name)}_//g' '{spec_path}'"
+                f" && openapi-generator-cli generate -i '{spec_path}'"
+                f" -g python-pydantic-v1 --strict-spec=true -o '{pyapi_path}'"
+                f" --package-name {package} --remove-operation-id-prefix"
+                " -p removeOperationIdPrefixDelimiter=_"
+                " -p removeOperationIdPrefixCount=2; } & pids+=($!)\n"
+            )
 
-        with open(spec_path, "w") as f:
-            f.write(r.text)
-            f.close()
-
-    if not os.path.exists(pyapi_path):
+    # Generate the clients in parallel, as each one takes seconds
+    if generate:
         run_command(
-            f"openapi-generator-cli generate -i '{spec_path}' -g python-pydantic-v1 --strict-spec=true -o '{pyapi_path}'",
+            f"pids=()\n{generate}for pid in ${{pids[@]}}; do wait $pid || exit 1; done",
             fatal=True,
             timeout=60,
         )
 
-    sys.path.insert(0, pyapi_path)
-
-    # Re-import openapi_client
-    # Regular import doesn't work if was already imported by another test.
-    global openapi_client
-    module_name = "openapi_client"
-    module_prefix = module_name + "."
-    for mod in list(sys.modules):
-        if mod == module_name or mod.startswith(module_prefix):
-            del sys.modules[mod]
-    openapi_client = importlib.import_module(module_name)
-    importlib.reload(openapi_client)
-
-    properties["openapi_config"] = openapi_client.Configuration()
-    properties["openapi_config"].host = properties["slurmrestd_url"]
-    properties["openapi_config"].access_token = properties["slurmrestd-headers"][
-        "X-SLURM-USER-TOKEN"
-    ]
-
-
-def openapi_util():
-    """
-    Returns a UtilApi client from OpenAPI.
-    It needs require_openapi_generator() to be run first.
-    """
-    return openapi_client.UtilApi(
-        openapi_client.ApiClient(properties["openapi_config"])
-    )
-
-
-def openapi_slurm():
-    """
-    Returns a SlurmApi client from OpenAPI.
-    It needs require_openapi_generator() to be run first.
-    """
-    return openapi_client.SlurmApi(
-        openapi_client.ApiClient(properties["openapi_config"])
-    )
-
-
-def openapi_slurmdb():
-    """
-    Returns a SlurmdbApi client from OpenAPI.
-    It needs require_openapi_generator() to be run first.
-    """
-    return openapi_client.SlurmdbApi(
-        openapi_client.ApiClient(properties["openapi_config"])
-    )
+    for package, pyapi_path in packages.items():
+        # Re-import the package, as another test may have imported its own
+        sys.path.insert(0, pyapi_path)
+        for module in list(sys.modules):
+            if module == package or module.startswith(package + "."):
+                del sys.modules[module]
+        importlib.import_module(package)
 
 
 def get_supported_data_parsers():
@@ -3726,138 +3701,51 @@ def _list_data_parsers(slurmrestd):
     )
 
 
-class _OpenapiDataParserApi:
-    """One generated OpenAPI client API restricted to a data_parser version.
-
-    Methods are resolved without their version, so get_job() calls
-    slurm_v0046_get_job() for v0.0.46. Keyword arguments that the generated
-    method names with the version prefix can also be given without it, so
-    job_desc_msg= is passed as v0046_job_desc_msg=. Real attributes of the
-    API, such as api_client, are returned as they are.
-    """
-
-    def __init__(self, api, api_name, tag):
-        self._api = api
-        self._method_prefix = f"{api_name}_{tag}_"
-        self._tag = tag
-
-    def __getattr__(self, name):
-        if hasattr(self._api, name):
-            return getattr(self._api, name)
-
-        method = getattr(self._api, self._method_prefix + name)
-        params = inspect.signature(method).parameters
-
-        def _call(*args, **kwargs):
-            kwargs = {
-                (
-                    f"{self._tag}_{key}"
-                    if key not in params and f"{self._tag}_{key}" in params
-                    else key
-                ): value
-                for key, value in kwargs.items()
-            }
-            return method(*args, **kwargs)
-
-        return _call
-
-
-class _OpenapiDataParserModels:
-    """The generated OpenAPI client models of a data_parser version.
-
-    Models are resolved without their version, so JobDescMsg returns
-    V0046JobDescMsg for v0.0.46.
-    """
-
-    def __init__(self, tag, prefix):
-        self._tag = tag
-        self._prefix = prefix
-
-    def __getattr__(self, name):
-        module_name = re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
-        try:
-            module = importlib.import_module(
-                f"openapi_client.models.{self._tag}_{module_name}"
-            )
-        except ImportError:
-            raise AttributeError(f"No model {self._prefix}{name}") from None
-        return getattr(module, self._prefix + name)
-
-
-class OpenapiDataParser:
-    """The generated OpenAPI client of a data_parser version.
-
-    It lets tests use the same code for every data_parser version, see
-    openapi_data_parser().
-
-    Attributes:
-        name (string): The data_parser name. E.g. "v0.0.46".
-        number (integer): The data_parser number. E.g. 46.
-        tag (string): The data_parser in method names. E.g. "v0046".
-        prefix (string): The data_parser in model names. E.g. "V0046".
-        slurm: The SlurmApi client, see _OpenapiDataParserApi.
-        slurmdb: The SlurmdbApi client, see _OpenapiDataParserApi.
-        util: The UtilApi client, see _OpenapiDataParserApi.
-        models: The models, see _OpenapiDataParserModels.
-    """
-
-    def __init__(self, data_parser, api_client=None):
-        self.name = data_parser
-        self.number = int(data_parser.split(".")[-1])
-        self.tag = data_parser.replace(".", "")
-        self.prefix = self.tag.capitalize()
-        self.models = _OpenapiDataParserModels(self.tag, self.prefix)
-        self._api_client = api_client
-
-    def _api(self, api_name):
-        # Create the client when it's first used, as the tests that send
-        # their own requests don't generate it
-        if self._api_client is None:
-            self._api_client = openapi_client.ApiClient(properties["openapi_config"])
-        api_class = getattr(openapi_client, f"{api_name.capitalize()}Api")
-        return _OpenapiDataParserApi(api_class(self._api_client), api_name, self.tag)
-
-    @property
-    def slurm(self):
-        return self._api("slurm")
-
-    @property
-    def slurmdb(self):
-        return self._api("slurmdb")
-
-    @property
-    def util(self):
-        # UtilApi only exists if slurmrestd loaded openapi/util (25.11+)
-        return self._api("util")
-
-    def model_name(self, name):
-        """Returns the versioned name of a model. E.g. "V0046JobDescMsg"."""
-        return self.prefix + name
-
-    def __repr__(self):
-        return self.name
-
-
-def openapi_data_parser(data_parser, api_client=None):
+def openapi_data_parser(data_parser, token=None):
     """Returns the generated OpenAPI client of a data_parser version.
 
-    Its slurm, slurmdb and util clients need require_openapi_generator() to be
-    run first, with slurmrestd loading the data_parser.
+    Its client attributes are only set if require_openapi_generator()
+    generated the client of the data_parser.
 
     Args:
         data_parser (string): The data_parser name. E.g. "v0.0.46".
-        api_client: An openapi_client.ApiClient to use instead of the default
-            one, e.g. to send requests as another user.
+        token (string): The auth/jwt token to send the requests with, e.g. of
+            another user. Defaults to the one of setup_slurmrestd_headers().
 
     Returns:
-        An OpenapiDataParser.
+        A types.SimpleNamespace with:
+            name (string): The data_parser name. E.g. "v0.0.46".
+            number (integer): The data_parser number. E.g. 46.
+            openapi_client: The generated package. E.g. openapi_client_v0046.
+            models: The models of openapi_client.
+            slurm, slurmdb, util: The SlurmApi, SlurmdbApi and UtilApi of
+                openapi_client, or None if slurmrestd didn't load their
+                openapi plugin.
 
     Example:
         >>> parser = openapi_data_parser("v0.0.46")
-        >>> job = parser.models.JobDescMsg(name="test")  # V0046JobDescMsg
-        >>> resp = parser.slurm.get_jobs()  # slurm_v0046_get_jobs()
+        >>> job = parser.models.JobDescMsg(name="test")
+        >>> resp = parser.slurm.get_jobs()
     """
-    return OpenapiDataParser(data_parser, api_client)
+    parser = types.SimpleNamespace(
+        name=data_parser, number=int(data_parser.split(".")[-1])
+    )
+    client = sys.modules.get(f"openapi_client_{data_parser.replace('.', '')}")
+    if client:
+        api_client = client.ApiClient(
+            client.Configuration(
+                host=properties["slurmrestd_url"],
+                access_token=token
+                or properties["slurmrestd-headers"]["X-SLURM-USER-TOKEN"],
+            )
+        )
+        parser.openapi_client = client
+        parser.models = client.models
+        for api in ("slurm", "slurmdb", "util"):
+            api_class = getattr(client, f"{api.capitalize()}Api", None)
+            setattr(parser, api, api_class and api_class(api_client))
+
+    return parser
 
 
 def get_config(live=True, source="slurm", quiet=True, delimiter="="):

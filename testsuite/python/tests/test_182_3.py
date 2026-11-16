@@ -35,12 +35,12 @@ def setup():
 
 @pytest.fixture(scope="function")
 def slurm(setup):
-    yield atf.openapi_slurm()
+    yield atf.openapi_data_parser("v0.0.46").slurm
 
 
 @pytest.fixture(scope="function")
 def slurmdb(setup):
-    yield atf.openapi_slurmdb()
+    yield atf.openapi_data_parser("v0.0.46").slurmdb
 
 
 def _delete_user(delete_args):
@@ -100,7 +100,7 @@ def test_job_kv(slurm, non_admin):
         fatal=True,
     )
 
-    response = slurm.slurm_v0046_get_job(str(job_id))
+    response = slurm.get_job(str(job_id))
     assert not response.errors, f"Unexpected REST errors: {response.errors}"
     assert not response.warnings, f"Unexpected REST warnings: {response.warnings}"
     assert len(response.jobs) == 1, "Expected exactly the submitted job"
@@ -111,7 +111,7 @@ def test_job_kv(slurm, non_admin):
 def get_kv(slurmdb, job_id, show_kv=True):
     """Return the job's KV from slurmdbd, asking for it unless told not to."""
     flags = {"show_kv": "true"} if show_kv else {}
-    response = slurmdb.slurmdb_v0046_get_jobs(step=str(job_id), **flags)
+    response = slurmdb.get_jobs(step=str(job_id), **flags)
     assert not response.errors, f"Unexpected REST errors: {response.errors}"
     assert len(response.jobs) == 1, f"Expected job {job_id} in the database"
     return response.jobs[0].kv
@@ -119,13 +119,11 @@ def get_kv(slurmdb, job_id, show_kv=True):
 
 def post_kv(slurmdb, job_id, kv):
     """Set a job's KV through slurmdbd, and return the REST errors."""
-    from openapi_client.exceptions import ApiException
-    from openapi_client.models.v0046_job_modify import V0046JobModify
+    from openapi_client_v0046.exceptions import ApiException
+    from openapi_client_v0046.models.job_modify import JobModify
 
     try:
-        response = slurmdb.slurmdb_v0046_post_job(
-            str(job_id), v0046_job_modify=V0046JobModify(kv=kv)
-        )
+        response = slurmdb.post_job(str(job_id), job_modify=JobModify(kv=kv))
     except ApiException as e:
         return [e]
     return response.errors
@@ -171,7 +169,7 @@ def test_job_kv_modify_not_owner(slurmdb, non_admin):
 
     # Like the batch script, KV is private to the owner, a coordinator or an
     # admin, so this user cannot read it back
-    response = slurmdb.slurmdb_v0046_get_jobs(step=str(job_id), show_kv="true")
+    response = slurmdb.get_jobs(step=str(job_id), show_kv="true")
     assert not response.jobs, "slurmrestd should not return another user's job KV"
     output = atf.run_command_output(
         f"sacct -j {job_id} --kv", user=atf.properties["slurm-user"], fatal=True
@@ -183,7 +181,7 @@ def test_job_kv_modify_not_owner(slurmdb, non_admin):
 
 def test_job_modify_keeps_kv(slurmdb, non_admin):
     """Verify a REST update of another job field leaves KV alone."""
-    from openapi_client.models.v0046_job_modify import V0046JobModify
+    from openapi_client_v0046.models.job_modify import JobModify
 
     kv = {"a": 1}
     job_id = atf.submit_job_sbatch("--wrap true", fatal=True)
@@ -192,9 +190,7 @@ def test_job_modify_keeps_kv(slurmdb, non_admin):
     assert not errors, f"slurmrestd should set the KV of an ended job: {errors}"
     assert get_kv(slurmdb, job_id) == kv, "REST should return the KV just set"
 
-    response = slurmdb.slurmdb_v0046_post_job(
-        str(job_id), v0046_job_modify=V0046JobModify(extra="x")
-    )
+    response = slurmdb.post_job(str(job_id), job_modify=JobModify(extra="x"))
     assert not response.errors, f"Unexpected REST errors: {response.errors}"
     assert get_kv(slurmdb, job_id) == kv, "Updating extra should leave KV alone"
 
@@ -209,7 +205,7 @@ def test_job_kv_requires_job(slurmdb, non_admin):
 
     # slurmdbd refuses the query the way it refuses scripts and environments
     # without a job, and returns no jobs at all
-    response = slurmdb.slurmdb_v0046_get_jobs(show_kv="true")
+    response = slurmdb.get_jobs(show_kv="true")
     assert not [
         job.job_id for job in response.jobs if job.kv
     ], "slurmdbd should not return job KV for every job at once"

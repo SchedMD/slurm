@@ -289,8 +289,8 @@ def test_jobs_requeue_incomplete(data_parser, slurm, non_admin):
 @pytest.mark.min_data_parser(45, reason="The requeue endpoints were added in v0.0.45")
 def test_job_requeue_special_exit_requires_hold(data_parser, slurm, non_admin):
     """SpecialExit without Hold is rejected by both requeue endpoints"""
-    from openapi_client.api_response import ApiResponse
-    from openapi_client.exceptions import ApiException
+    ApiResponse = data_parser.openapi_client.ApiResponse
+    ApiException = data_parser.openapi_client.ApiException
 
     jobid = atf.submit_job_sbatch("--requeue --wrap='sleep infinity'", fatal=True)
     atf.wait_for_job_state(jobid, "RUNNING", fatal=True)
@@ -302,7 +302,7 @@ def test_job_requeue_special_exit_requires_hold(data_parser, slurm, non_admin):
     except ApiException as e:
         response = slurm.api_client.deserialize(
             response=ApiResponse(data=e.body),
-            response_type=data_parser.model_name("OpenapiResp"),
+            response_type="OpenapiResp",
         )
         assert e.status != 200, "Rejected request should not return HTTP 200"
         assert len(response.errors) == 1, "Rejected request should report one error"
@@ -318,7 +318,7 @@ def test_job_requeue_special_exit_requires_hold(data_parser, slurm, non_admin):
     except ApiException as e:
         response = slurm.api_client.deserialize(
             response=ApiResponse(data=e.body),
-            response_type=data_parser.model_name("OpenapiResp"),
+            response_type="OpenapiResp",
         )
         assert e.status != 200, "Rejected request should not return HTTP 200"
         assert len(response.errors) == 1, "Rejected request should report one error"
@@ -333,8 +333,8 @@ def test_job_requeue_special_exit_requires_hold(data_parser, slurm, non_admin):
 @pytest.mark.min_data_parser(45, reason="The requeue endpoints were added in v0.0.45")
 def test_job_requeue_invalid_job(data_parser, slurm):
     """Requeuing a nonexistent job reports an error"""
-    from openapi_client.api_response import ApiResponse
-    from openapi_client.exceptions import ApiException
+    ApiResponse = data_parser.openapi_client.ApiResponse
+    ApiException = data_parser.openapi_client.ApiException
 
     # A job id above MaxJobId is never assigned, so it cannot exist
     bad_jobid = int(atf.get_config_parameter("MaxJobId")) + 1
@@ -344,7 +344,7 @@ def test_job_requeue_invalid_job(data_parser, slurm):
     except ApiException as e:
         response = slurm.api_client.deserialize(
             response=ApiResponse(data=e.body),
-            response_type=data_parser.model_name("OpenapiResp"),
+            response_type="OpenapiResp",
         )
         assert e.status != 200, "Nonexistent job requeue should not return HTTP 200"
         assert response.errors, "Nonexistent job requeue should report an error"
@@ -356,7 +356,7 @@ def test_job_requeue_invalid_job(data_parser, slurm):
     except ApiException as e:
         response = slurm.api_client.deserialize(
             response=ApiResponse(data=e.body),
-            response_type=data_parser.model_name("OpenapiResp"),
+            response_type="OpenapiResp",
         )
         assert e.status != 200, "Nonexistent job requeue should not return HTTP 200"
         assert response.errors, "Nonexistent job requeue should report an error"
@@ -369,8 +369,6 @@ def test_job_requeue_invalid_job(data_parser, slurm):
 @pytest.mark.min_data_parser(45, reason="The requeue endpoints were added in v0.0.45")
 def test_job_requeue_permission_denied(data_parser, non_admin):
     """A denied requeue reports a per-job error in the status array"""
-    import openapi_client
-
     # Slurm reserves "nobody" and rejects its tokens outright
     non_owner = "daemon"
 
@@ -384,12 +382,7 @@ def test_job_requeue_permission_denied(data_parser, non_admin):
         fatal=True,
         quiet=True,
     )
-    config = openapi_client.Configuration()
-    config.host = atf.properties["slurmrestd_url"]
-    config.access_token = token
-    other = atf.openapi_data_parser(
-        data_parser.name, openapi_client.ApiClient(config)
-    ).slurm
+    other = atf.openapi_data_parser(data_parser.name, token).slurm
 
     # A user that does not own the job cannot requeue it, so the denial comes
     # back as a per-job error in the status array, not a top-level error

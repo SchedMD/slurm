@@ -357,20 +357,14 @@ def distinct_token_user_assoc(distinct_token_user, create_accounts):
 @pytest.fixture(scope="function")
 def slurm_distinct_token(data_parser, distinct_token_user):
     """Slurm API authenticated as distinct_token_user, not the slurmrestd process."""
-    import openapi_client
-
-    config = openapi_client.Configuration()
-    config.host = atf.properties["openapi_config"].host
-    config.access_token = atf.get_jwt_token(
+    token = atf.get_jwt_token(
         token_user=distinct_token_user,
         lifespan=600,
         fatal=True,
         quiet=True,
         user=atf.properties["slurm-user"],
     )
-    return atf.openapi_data_parser(
-        data_parser.name, openapi_client.ApiClient(config)
-    ).slurm
+    return atf.openapi_data_parser(data_parser.name, token).slurm
 
 
 @pytest.mark.skipif(
@@ -383,7 +377,7 @@ def slurm_distinct_token(data_parser, distinct_token_user):
 )
 def test_jobs_post_no_change_returns_200(data_parser, slurmdb, admin_level, case):
     """POST of a slurmdb job modify that matches no job returns HTTP 200 with a warning, not HTTP 304."""
-    from openapi_client.exceptions import ApiException
+    ApiException = data_parser.openapi_client.ApiException
 
     calls = {
         "nonexistent-job-list": lambda: slurmdb.post_jobs_with_http_info(
@@ -420,7 +414,7 @@ def test_jobs(data_parser, slurm, slurmdb, non_admin):
     # association, so the jobs need the one non_admin gives their user
 
     # Jobs of the other data_parsers are also in slurmctld and slurmdbd
-    run_job_name = f"runjob-{data_parser.tag}"
+    run_job_name = f"runjob-{data_parser.number}"
     script = "#!/bin/bash\n/bin/true"
     env = ["PATH=/bin/:/sbin/:/usr/bin/:/usr/sbin/"]
 
@@ -927,7 +921,7 @@ def test_jobs_invalid_account(
     submitting a job with an account that does not exist, or that exists
     but the user is not associated with, is properly rejected.
     """
-    from openapi_client.exceptions import ApiException
+    ApiException = data_parser.openapi_client.ApiException
 
     script = "#!/bin/bash\n/bin/true"
     env = ["PATH=/bin/:/sbin/:/usr/bin/:/usr/sbin/"]
@@ -957,7 +951,7 @@ def test_jobs_missing_user_association(
     Verifies that when AccountingStorageEnforce=associations is set,
     a user without any associations cannot submit jobs.
     """
-    from openapi_client.exceptions import ApiException
+    ApiException = data_parser.openapi_client.ApiException
 
     script = "#!/bin/bash\n/bin/true"
     env = ["PATH=/bin/:/sbin/:/usr/bin/:/usr/sbin/"]
@@ -990,7 +984,7 @@ def test_job_submit_token_user_without_association(
     omits user_id. Acceptance would mean the association check used the
     process uid. Rejection with an invalid account means it used the token.
     """
-    from openapi_client.exceptions import ApiException
+    ApiException = data_parser.openapi_client.ApiException
 
     job = data_parser.models.JobSubmitReq(
         script="#!/bin/bash\n/bin/true",
@@ -1015,7 +1009,7 @@ def test_job_submit_rejects_mismatched_user_id(data_parser, slurm_distinct_token
     other than the authenticated one.
     _valid_id() returns ESLURM_USER_ID_MISSING for an unprivileged caller.
     """
-    from openapi_client.exceptions import ApiException
+    ApiException = data_parser.openapi_client.ApiException
 
     job = data_parser.models.JobSubmitReq(
         script="#!/bin/bash\n/bin/true",
@@ -1236,7 +1230,7 @@ def test_jobs_duplicates(data_parser, non_admin):
 )
 def test_jobs_post_empty_modify_returns_200(data_parser, slurmdb, admin_level):
     """POST of a slurmdb job modify with no modifiable field returns HTTP 200 with a warning, not HTTP 304."""
-    from openapi_client.exceptions import ApiException
+    ApiException = data_parser.openapi_client.ApiException
 
     job_id = atf.submit_job_sbatch('--wrap "true"', fatal=True)
     for _ in atf.timer(fatal=True):
@@ -1413,17 +1407,17 @@ def _array_task_ids(job_id):
     )
 
 
-def _assert_rejected_422(slurm, request, response_type, what):
+def _assert_rejected_422(data_parser, request, response_type, what):
     """Asserts that request answers 422 with one error that says why."""
-    from openapi_client.api_response import ApiResponse
-    from openapi_client.exceptions import ApiException
+    ApiResponse = data_parser.openapi_client.ApiResponse
+    ApiException = data_parser.openapi_client.ApiException
 
     try:
         request()
         pytest.fail(f"{what} should have been rejected")
     except ApiException as e:
         assert e.status == 422, f"{what} answered {e.status}: {e.body}"
-        response = slurm.api_client.deserialize(
+        response = data_parser.slurm.api_client.deserialize(
             response=ApiResponse(data=e.body), response_type=response_type
         )
         assert len(response.errors) == 1, f"{what} should report one error"
@@ -1436,11 +1430,11 @@ def _assert_rejected_422(slurm, request, response_type, what):
 def test_invalid_job_returns_422(data_parser, slurm, non_admin, fields):
     """Verify a job rejected for its array answers 422, and says why."""
     _assert_rejected_422(
-        slurm,
+        data_parser,
         lambda: slurm.post_job_submit_with_http_info(
             _job_submit_request(data_parser, **fields)
         ),
-        data_parser.model_name("OpenapiJobSubmitResponse"),
+        "OpenapiJobSubmitResponse",
         fields,
     )
 
@@ -1452,11 +1446,11 @@ def test_invalid_max_pids_returns_422(data_parser, slurm, non_admin):
     answers 422, and says why."""
     fields = {"max_pids": {"set": True, "infinite": False, "number": 0}}
     _assert_rejected_422(
-        slurm,
+        data_parser,
         lambda: slurm.post_job_submit_with_http_info(
             _job_submit_request(data_parser, **fields)
         ),
-        data_parser.model_name("OpenapiJobSubmitResponse"),
+        "OpenapiJobSubmitResponse",
         fields,
     )
 
@@ -1478,11 +1472,11 @@ def test_invalid_array_id_signal_returns_422(data_parser, slurm, array_job_id, e
     max_array_size = atf.get_config_parameter("MaxArraySize")
     job_id_str = f"{array_job_id}{expr.format(max=max_array_size)}"
     _assert_rejected_422(
-        slurm,
+        data_parser,
         lambda: slurm.delete_jobs_with_http_info(
             _kill_jobs_request(data_parser, job_id_str)
         ),
-        data_parser.model_name("OpenapiKillJobsResp"),
+        "OpenapiKillJobsResp",
         job_id_str,
     )
     assert _array_task_ids(array_job_id) == [
