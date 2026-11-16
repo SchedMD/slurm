@@ -25,6 +25,10 @@ Tested in this file:
 - Job failure, at least one epilog fails: expedited requeue, node drained.
 - Job success, epilog fails: node drained; job completes (no requeue criteria set, so no requeue).
 - Node failure during job: expedited requeue, allocation cleared.
+- Job failure with expedited_requeue_node_fail_only: no requeue, job fails.
+- Node failure with expedited_requeue_node_fail_only: expedited requeue.
+- Job and epilog failure with expedited_requeue_node_fail_only: no requeue, job fails, node drained.
+- Prolog failure with expedited_requeue_node_fail_only: job requeued, node drained.
 
 Untested (not covered by this file):
 - Resources kept idle until epilog completes (SOW 2a); no assertion.
@@ -258,3 +262,122 @@ def test_expedited_requeue_node_failure(node):
     assert (
         int(restart_cnt) > 0
     ), f"Job should have Restarts > 0 after node failure, got {restart_cnt}"
+
+
+@pytest.fixture(scope="function")
+def node_fail_only():
+    """
+    Restrict expedited requeue to node failures
+    """
+    atf.require_version(
+        (26, 11, 2),
+        component="sbin/slurmctld",
+        reason="Ticket 25840: node_fail_only option added in 26.11.2",
+    )
+    params = atf.get_config_parameter("SlurmctldParameters")
+    atf.set_config_parameter(
+        "SlurmctldParameters", f"{params},expedited_requeue_node_fail_only"
+    )
+    yield
+    atf.set_config_parameter("SlurmctldParameters", params)
+
+
+def test_node_fail_only_job_failure(node_fail_only):
+    """Test that a failing job is not requeued with expedited_requeue_node_fail_only."""
+
+    job_id = atf.submit_job_sbatch(
+        '--requeue=expedite --wrap "exit 1"',
+        fatal=True,
+    )
+    assert atf.wait_for_job_state(
+        job_id, "FAILED"
+    ), "Job exiting non-zero must not be requeued with expedited_requeue_node_fail_only"
+
+    restart_cnt = atf.get_job_parameter(job_id, "Restarts", fatal=True)
+    assert (
+        int(restart_cnt) == 0
+    ), f"Job should not have been requeued, got Restarts={restart_cnt}"
+
+
+def test_node_fail_only_node_failure(node_fail_only, node):
+    """Test that node failure is still expedited with expedited_requeue_node_fail_only."""
+
+    job_id = atf.submit_job_sbatch(
+        f'--requeue=expedite -N1 -w {node} --wrap "sleep infinity"',
+        fatal=True,
+    )
+    atf.wait_for_job_state(job_id, "RUNNING", fatal=True)
+    atf.run_command(
+        f"scontrol update nodename={node} state=DOWN reason=test_node_failure",
+        user=atf.properties["slurm-user"],
+        fatal=True,
+    )
+    assert atf.wait_for_job_state(
+        job_id, "EXPEDITING"
+    ), "Job should be EXPEDITING when node goes down"
+    restart_cnt = atf.get_job_parameter(job_id, "Restarts", fatal=True)
+    assert (
+        int(restart_cnt) > 0
+    ), f"Job should have Restarts > 0 after node failure, got {restart_cnt}"
+
+
+def test_node_fail_only_job_and_epilog_failure(node_fail_only, epilog_failure, node):
+    """Test that a failing job is not requeued with expedited_requeue_node_fail_only
+    even if its Epilog also fails; the job ends FAILED and the node is drained."""
+
+    job_id = atf.submit_job_sbatch(
+        f'--requeue=expedite -w {node} --wrap "false"',
+        fatal=True,
+    )
+    assert atf.wait_for_job_state(
+        job_id, "FAILED"
+    ), "Job exiting non-zero must not be requeued with expedited_requeue_node_fail_only even if the Epilog fails"
+
+    restart_cnt = atf.get_job_parameter(job_id, "Restarts", fatal=True)
+    assert (
+        int(restart_cnt) == 0
+    ), f"Job should not have been requeued, got Restarts={restart_cnt}"
+
+    assert atf.wait_for_node_state(
+        node, "DRAIN"
+    ), f"Node {node} should be drained when epilog failed"
+
+
+@pytest.fixture(scope="function")
+def prolog_failure(tmp_path):
+    """
+    Set Prolog to a failing script
+    """
+    prev_prolog = atf.get_config_parameter("Prolog")
+
+    prolog = str(tmp_path / "prolog.sh")
+    atf.make_bash_script(
+        prolog,
+        """#!/bin/bash
+exit 1
+        """,
+    )
+    atf.set_config_parameter("Prolog", prolog)
+    yield
+    atf.set_config_parameter("Prolog", prev_prolog)
+
+
+def test_node_fail_only_prolog_failure(node_fail_only, prolog_failure, node):
+    """Test that a job whose Prolog fails is still requeued with
+    expedited_requeue_node_fail_only."""
+
+    job_id = atf.submit_job_sbatch(
+        f'--requeue=expedite -w {node} --wrap "true"',
+        fatal=True,
+    )
+    assert atf.wait_for_node_state(
+        node, "DRAIN"
+    ), f"Node {node} should be drained when its Prolog failed"
+
+    assert atf.repeat_until(
+        lambda: int(atf.get_job_parameter(job_id, "Restarts", fatal=True)),
+        lambda restart_cnt: restart_cnt > 0,
+    ), "Job whose Prolog failed must still be requeued with expedited_requeue_node_fail_only"
+
+    job_state = atf.get_job_parameter(job_id, "JobState")
+    assert job_state == "PENDING", f"Requeued job should be PENDING, got {job_state}"
