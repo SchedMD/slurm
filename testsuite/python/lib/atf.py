@@ -3520,7 +3520,7 @@ def assert_openapi_spec_eq(spec_a, spec_b):
 
     Note that atf.properties["openapi_spec"] saves the specs used to generate
     the python openapi_client from slurmrestd and we have some json specs in
-    the testsuite_data_dir that can be read with the openapi_spec feature.
+    the openapi_specs directory of the testsuite_data_dir.
     Usually we want to assert both are equal.
 
     Args:

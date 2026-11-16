@@ -2,6 +2,7 @@
 # Copyright (C) SchedMD LLC.
 # Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 ############################################################################
+import copy
 import getpass
 import json
 import logging
@@ -18,10 +19,7 @@ import yaml
 
 import atf
 
-pytestmark = [
-    pytest.mark.slow,
-    pytest.mark.min_data_parser(46, reason="Only v0.0.46 is tested for now"),
-]
+pytestmark = pytest.mark.slow
 
 random.seed()
 
@@ -44,7 +42,11 @@ resv_name = f"test-reservation-{random.randrange(0, 99999999999)}"
 req_node_count = 10
 
 # The data_parser versions to test, all loaded by the same slurmrestd
-data_parsers = ["v0.0.46"]
+data_parsers = atf.get_supported_data_parsers()
+
+# The saved OpenAPI specs of these data_parsers were generated with flags
+data_parser_flags = {"v0.0.41": "+prefer_refs", "v0.0.42": "+prefer_refs"}
+
 topology_names = [
     "tree",
     "block",
@@ -141,10 +143,14 @@ def setup():
     global slurmrestd_url, token, slurmrestd
     global local_cluster_name, partition_name
 
-    atf.require_version((26, 11), "sbin/slurmdbd")
-    atf.require_version((26, 11), "sbin/slurmctld")
-    atf.require_version((26, 11), "sbin/slurmrestd")
-    atf.require_slurmrestd("slurmctld,slurmdbd,util", ",".join(data_parsers))
+    openapi_plugins = "slurmctld,slurmdbd"
+    if atf.get_version("sbin/slurmrestd") >= (25, 11):
+        # openapi/util was added in 25.11
+        openapi_plugins += ",util"
+    atf.require_slurmrestd(
+        openapi_plugins,
+        ",".join(p + data_parser_flags.get(p, "") for p in data_parsers),
+    )
 
     atf.require_accounting(modify=True)
     atf.require_nodes(req_node_count)
@@ -153,7 +159,11 @@ def setup():
     atf.require_config_parameter("TrackWCKey", "Yes")
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt")
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt", source="slurmdbd")
-    atf.require_config_file("topology.yaml", topology_yaml)
+    # The topology endpoints were added in v0.0.46 (26.11), and topology_yaml
+    # needs the ring and torus3d plugins of 26.05+
+    slurmrestd_version = atf.get_version("sbin/slurmrestd")
+    if slurmrestd_version >= (26, 11) and atf.get_version("sbin/slurmd") >= (26, 5):
+        atf.require_config_file("topology.yaml", topology_yaml)
     atf.require_slurm_running()
 
     # Setup OpenAPI client with OpenAPI-Generator once Slurm(restd) is running
@@ -161,7 +171,8 @@ def setup():
 
     # Uncomment the following two lines to generate a new openapi_spec.json
     # file, then it could be moved to the testsuite_data_dir if we really
-    # want to change the OpenAPI specs after .0.
+    # want to change the OpenAPI specs after .0. Load only the data_parser
+    # of the spec, as the saved specs are generated with only one.
     # with open("openapi_spec.json", "w") as f:
     #     json.dump(atf.properties["openapi_spec"], f, indent=2)
 
@@ -205,9 +216,11 @@ def admin_level(setup):
         user=atf.properties["slurm-user"],
         fatal=True,
     )
+    _wait_for_assoc_mgr_user(local_cluster_name, "AdminLevel=Administrator")
     yield
     atf.cancel_all_jobs()
     _delete_user(local_cluster_name)
+    _wait_for_assoc_mgr_user(local_cluster_name, None)
 
 
 @pytest.fixture(scope="function")
@@ -221,6 +234,7 @@ def non_admin(setup):
     yield
     atf.cancel_all_jobs()
     _delete_user(local_cluster_name)
+    _wait_for_assoc_mgr_user(local_cluster_name, None)
 
 
 @pytest.fixture(scope="function")
@@ -302,6 +316,26 @@ def _wait_for_assoc_mgr_account(user, account):
             f"scontrol show assoc_mgr users={user} flags=assoc", fatal=True
         )
         if f"Account={account}" in output:
+            break
+
+
+def _wait_for_assoc_mgr_user(user, field):
+    """Wait until slurmctld's user cache has user with the given field, or
+    doesn't have user if field is None.
+
+    The tests run their requests right after the fixtures add or delete the
+    user, and the next test adds it again right after it was deleted.
+    """
+    for t in atf.timer(fatal=True):
+        output = atf.run_command_output(
+            f"scontrol show assoc_mgr users={user} flags=users", fatal=True
+        )
+        records = [
+            line for line in output.splitlines() if line.startswith(f"UserName={user}(")
+        ]
+        if field is None and not records:
+            break
+        if field is not None and any(field in r.split() for r in records):
             break
 
 
@@ -412,13 +446,11 @@ def distinct_token_user_assoc(distinct_token_user, create_accounts):
 
 
 @pytest.fixture(scope="function")
-def slurm_distinct_token(distinct_token_user):
-    """SlurmApi authenticated as distinct_token_user, not the slurmrestd process."""
-    from openapi_client import ApiClient as Client
-    from openapi_client import Configuration as Config
-    from openapi_client import SlurmApi
+def slurm_distinct_token(data_parser, distinct_token_user):
+    """Slurm API authenticated as distinct_token_user, not the slurmrestd process."""
+    import openapi_client
 
-    config = Config()
+    config = openapi_client.Configuration()
     config.host = atf.properties["openapi_config"].host
     config.access_token = atf.get_jwt_token(
         token_user=distinct_token_user,
@@ -427,7 +459,9 @@ def slurm_distinct_token(distinct_token_user):
         quiet=True,
         user=atf.properties["slurm-user"],
     )
-    return SlurmApi(Client(config))
+    return atf.openapi_data_parser(
+        data_parser.name, openapi_client.ApiClient(config)
+    ).slurm
 
 
 @pytest.fixture(scope="function")
@@ -589,19 +623,25 @@ def assoc_user(setup):
     ), f"cleanup failed: user {user} still exists"
 
 
-@pytest.fixture(scope="function")
-def dynamic_node(setup):
-    """
-    Sets the required MaxNodeCount + cons_tres, and returns a non-existing node.
-    """
-    nonexistent_node_name = "nonexistent_node"
-    config = atf.get_config()
+@pytest.fixture(scope="module")
+def dynamic_node_conf(setup):
+    """Sets the required MaxNodeCount + cons_tres for dynamic nodes
 
+    Restarting Slurm for each test of each data_parser takes too long, so the
+    configuration is kept until the end of the module. The tests using it are
+    the last ones, so that no other test runs with it.
+    """
     atf.stop_slurm()
     atf.require_config_parameter("SelectType", "select/cons_tres")
     atf.require_config_parameter("SelectTypeParameters", "CR_CPU")
     atf.require_config_parameter("MaxNodeCount", str(req_node_count + 1))
     atf.start_slurm()
+
+
+@pytest.fixture(scope="function")
+def dynamic_node(dynamic_node_conf):
+    """Returns a non-existing node"""
+    nonexistent_node_name = "nonexistent_node"
 
     atf.run_command(
         f"scontrol delete node {nonexistent_node_name}",
@@ -617,12 +657,6 @@ def dynamic_node(setup):
         user=atf.properties["slurm-user"],
         fatal=False,
     )
-
-    atf.stop_slurm()
-    atf.require_config_parameter("SelectType", config["SelectType"])
-    atf.require_config_parameter("SelectTypeParameters", config["SelectTypeParameters"])
-    atf.require_config_parameter("MaxNodeCount", None)
-    atf.start_slurm()
 
 
 @pytest.fixture(scope="function")
@@ -644,66 +678,214 @@ def cleanup_created_account3():
     )
 
 
-def test_loaded_versions(data_parser):
+def test_loaded_versions():
     r = atf.request_slurmrestd("openapi/v3")
-    assert r.status_code == 200
+    assert r.status_code == 200, f"Unable to get the OpenAPI spec: {r.text}"
 
-    spec = r.json()
+    paths = r.json()["paths"].keys()
+
+    # verify the supported plugins are loaded
+    for data_parser in data_parsers:
+        assert f"/slurm/{data_parser}/jobs/" in paths, f"{data_parser} isn't loaded"
+        assert f"/slurmdb/{data_parser}/jobs/" in paths, f"{data_parser} isn't loaded"
 
     # verify older plugins are not loaded
-    assert "/slurm/v0.0.45/jobs" not in spec["paths"].keys()
-    assert "/slurm/v0.0.44/jobs" not in spec["paths"].keys()
-    assert "/slurm/v0.0.43/jobs" not in spec["paths"].keys()
-    assert "/slurm/v0.0.42/jobs" not in spec["paths"].keys()
-    assert "/slurm/v0.0.41/jobs" not in spec["paths"].keys()
-    assert "/slurm/v0.0.40/jobs" not in spec["paths"].keys()
-    assert "/slurm/v0.0.39/jobs" not in spec["paths"].keys()
-    assert "/slurm/v0.0.38/jobs" not in spec["paths"].keys()
-    assert "/slurmdb/v0.0.38/jobs" not in spec["paths"].keys()
-    assert "/slurm/v0.0.37/jobs" not in spec["paths"].keys()
-    assert "/slurmdb/v0.0.37/jobs" not in spec["paths"].keys()
-    assert "/slurm/v0.0.36/jobs" not in spec["paths"].keys()
-    assert "/slurmdb/v0.0.36/jobs" not in spec["paths"].keys()
-    assert "/slurm/v0.0.35/jobs" not in spec["paths"].keys()
-
-    # verify current plugins are loaded
-    assert f"/slurm/{data_parser.name}/jobs/" in spec["paths"].keys()
-    assert f"/slurmdb/{data_parser.name}/jobs/" in spec["paths"].keys()
+    oldest = int(data_parsers[0].split(".")[-1])
+    for number in range(35, oldest):
+        assert (
+            f"/slurm/v0.0.{number}/jobs/" not in paths
+        ), f"v0.0.{number} shouldn't be loaded"
+        assert (
+            f"/slurmdb/v0.0.{number}/jobs/" not in paths
+        ), f"v0.0.{number} shouldn't be loaded"
 
 
-@pytest.mark.skipif(
-    atf.get_version() <= (26, 11, 0), reason="Specs may change until .0 is released"
-)
-@pytest.mark.parametrize("openapi_spec", ["46"], indirect=True)
-def test_specification(openapi_spec):
-    base_path = "/components/schemas/v0.0.46_"
+def _release_of(number):
+    """Returns the Slurm release that added the given data_parser number."""
+    releases_since_23_11 = number - 40
+    return (
+        23 + (releases_since_23_11 + 1) // 2,
+        11 if releases_since_23_11 % 2 == 0 else 5,
+    )
 
-    if atf.get_version("sbin/slurmrestd") >= (26, 11, 1):
-        # NODE.parameters was added to v0.0.46 in 26.11.1
-        path = base_path + "node/properties/parameters"
-        patch = jsonpatch.JsonPatch(
-            [
-                {
-                    "op": "add",
-                    "path": path,
-                    "value": {
-                        "$ref": "#/components/schemas/v0.0.46_csv_string",
-                        "description": "Node-specific additions to SlurmdParameters",
-                    },
-                }
-            ]
+
+def _spec_subset(spec, data_parser, plugins):
+    """Returns the part of an OpenAPI spec of one data_parser.
+
+    slurmrestd loads all the data_parsers at once, but the saved specs were
+    generated loading one data_parser and maybe less openapi plugins. Keep
+    only the paths of the data_parser and plugins and the schemas they use.
+    """
+    subset = copy.deepcopy(spec)
+    subset["paths"] = {
+        path: value
+        for path, value in spec["paths"].items()
+        if path.split("/")[1] in plugins and path.split("/")[2] == data_parser
+    }
+
+    schemas = spec["components"]["schemas"]
+    used = set()
+    pending = [subset["paths"]]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            ref = value.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/components/schemas/"):
+                name = ref.split("/")[-1]
+                if name not in used:
+                    used.add(name)
+                    pending.append(schemas[name])
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+    subset["components"]["schemas"] = {
+        name: value for name, value in schemas.items() if name in used
+    }
+
+    return subset
+
+
+def _patch_spec(spec, number):
+    """Patch a saved spec with the changes done after it was generated."""
+    version = atf.get_version("sbin/slurmrestd")
+    schemas = f"/components/schemas/v0.0.{number}_"
+    paths = f"/paths/~1slurm~1v0.0.{number}"
+    db_paths = f"/paths/~1slurmdb~1v0.0.{number}"
+    ops = []
+
+    # The specs of v0.0.41 and v0.0.42 were generated by 25.11 instead of
+    # their original versions, so revert changes done since then.
+    if number <= 42 and version < (25, 5):
+        # Issue 50233: In 25.05 we added the delete reservation endpoint
+        ops.append(
+            {
+                "op": "remove",
+                "path": f"{paths}~1reservation~1{{reservation_name}}/delete",
+            }
         )
-        patch.apply(openapi_spec, in_place=True)
 
-    if atf.get_version("sbin/slurmrestd") >= (28, 5):
-        # This is expected to be deprecated in 28.05+
-        patch = atf.get_deprecated_openapi_spec_patch(openapi_spec)
-        patch.apply(openapi_spec, in_place=True)
+        # In 25.05 we removed frontend code
+        for path in (
+            f"{db_paths}~1cluster~1{{cluster_name}}/delete/parameters/4/schema/enum/2",
+            f"{db_paths}~1cluster~1{{cluster_name}}/get/parameters/4/schema/enum/2",
+            f"{schemas}cluster_rec_flags/items/enum/2",
+        ):
+            ops.append({"op": "add", "path": path, "value": "FRONT_END"})
 
-    atf.assert_openapi_spec_eq(openapi_spec, atf.properties["openapi_spec"])
+        # In 25.05 we remove node_record_t->alloc_tres_weighted (!881), and
+        # deprecated it in the REST API
+        ops.append(
+            {
+                "op": "remove",
+                "path": f"{schemas}node/properties/tres_weighted/deprecated",
+            }
+        )
+
+    if number <= 44 and version >= (25, 5):
+        # Ticket 2450: We finally decided to revert deprecating job_submit_req script field
+        ops.append(
+            {
+                "op": "remove",
+                "path": f"{schemas}job_submit_req/properties/script/deprecated",
+            }
+        )
+
+    if number <= 43 and version >= (25, 11):
+        # Ticket 23874: In 25.11 we deprecated parts_packed
+        ops.append(
+            {
+                "op": "add",
+                "path": f"{schemas}stats_msg/properties/parts_packed/deprecated",
+                "value": True,
+            }
+        )
+
+        # Ticket 23874: In 25.11 we converted schedule_cycle_sum to int64
+        ops.append(
+            {
+                "op": "replace",
+                "path": f"{schemas}stats_msg/properties/schedule_cycle_sum/format",
+                "value": "int64",
+            }
+        )
+
+    if number <= 44 and version >= (26, 5):
+        # Issue 50774: reason_uid removed
+        ops.append(
+            {
+                "op": "add",
+                "path": f"{schemas}update_node_msg/properties/reason_uid/deprecated",
+                "value": True,
+            }
+        )
+
+    if number <= 45 and version >= (26, 11):
+        # Ticket 25180: In 26.11 we removed gres_drained
+        ops.append(
+            {
+                "op": "add",
+                "path": f"{schemas}node/properties/gres_drained/deprecated",
+                "value": True,
+            }
+        )
+
+    if number == 46 and version >= (26, 11, 1):
+        # NODE.parameters was added to v0.0.46 in 26.11.1. The description
+        # is needed, as the comparison only sets descriptions to None.
+        ops.append(
+            {
+                "op": "add",
+                "path": f"{schemas}node/properties/parameters",
+                "value": {
+                    "$ref": "#/components/schemas/v0.0.46_csv_string",
+                    "description": "Node-specific additions to SlurmdParameters",
+                },
+            }
+        )
+
+    jsonpatch.JsonPatch(ops).apply(spec, in_place=True)
+
+    # Each data_parser is deprecated in the release where it is the oldest
+    # one supported. The spec of v0.0.41 was generated by 25.11, when it was
+    # already deprecated.
+    deprecated_in = _release_of(number + 3)
+    if number == 41 and version < deprecated_in:
+        patch = atf.get_deprecated_openapi_spec_patch(spec, undeprecate=True)
+        patch.apply(spec, in_place=True)
+    elif number != 41 and version >= deprecated_in:
+        patch = atf.get_deprecated_openapi_spec_patch(spec)
+        patch.apply(spec, in_place=True)
 
 
-def test_specification_no_empty_required():
+def test_specification(data_parser):
+    if data_parser.number == 41 and atf.get_version("sbin/slurmrestd") < (24, 11):
+        pytest.skip(
+            "Ticket 24276: It fails in mixed versions with too old ones (!2726)"
+        )
+
+    if atf.get_version("sbin/slurmrestd") <= _release_of(data_parser.number) + (0,):
+        pytest.skip("Specs may change until .0 is released")
+
+    spec_file = f"{atf.properties['testsuite_data_dir']}/openapi_specs/openapi_spec_v{data_parser.number}.json"
+    if data_parser.number < 41:
+        pytest.skip(f"There is no saved OpenAPI spec for {data_parser.name}")
+    assert os.path.exists(
+        spec_file
+    ), f"Save the OpenAPI spec of {data_parser.name} as {spec_file}, see setup()"
+    with open(spec_file) as f:
+        saved_spec = json.load(f)
+
+    _patch_spec(saved_spec, data_parser.number)
+
+    plugins = {path.split("/")[1] for path in saved_spec["paths"]}
+    atf.assert_openapi_spec_eq(
+        saved_spec,
+        _spec_subset(atf.properties["openapi_spec"], data_parser.name, plugins),
+    )
+
+
+@pytest.mark.min_data_parser(46, reason="Empty required lists were removed in v0.0.46")
+def test_specification_no_empty_required(data_parser):
     """No schema in the spec has an empty "required" list
 
     The spec declares OpenAPI 3.0.3, which takes "required" from JSON Schema
@@ -714,7 +896,9 @@ def test_specification_no_empty_required():
     r = atf.request_slurmrestd("openapi/v3")
     assert r.status_code == 200, f"Unable to get the OpenAPI spec: {r.text}"
 
-    spec = r.json()
+    # Only the part of the spec of this data_parser
+    plugins = {path.split("/")[1] for path in r.json()["paths"]}
+    spec = _spec_subset(r.json(), data_parser.name, plugins)
 
     def _find_empty_required(oas, path):
         """Returns the paths of every object in oas with "required": []"""
@@ -824,7 +1008,10 @@ def test_db_accounts(data_parser, slurm, slurmdb, create_wckeys, admin_level):
         assert account.name == account_name
 
     # check full listing works
-    resp = slurmdb.get_accounts(deleted="true")
+    if data_parser.number >= 41:
+        resp = slurmdb.get_accounts(deleted="true")
+    else:
+        resp = slurmdb.get_accounts(with_deleted="true")
     assert resp.accounts
     resp = slurmdb.get_accounts()
     assert resp.accounts
@@ -859,6 +1046,9 @@ def test_db_accounts(data_parser, slurm, slurmdb, create_wckeys, admin_level):
     assert not resp.accounts
 
 
+@pytest.mark.min_data_parser(
+    46, reason="Issue 51205: A null meta is accepted since v0.0.46"
+)
 def test_db_accounts_null_meta(
     data_parser, slurmdb, admin_level, cleanup_created_account3
 ):
@@ -1041,7 +1231,7 @@ def test_db_users(data_parser, slurmdb, admin_level):
                         user=coord_name,
                     ),
                 ],
-                default=data_parser.models.UserDefault(
+                default=dict(
                     wckey=wckey2_name,
                 ),
                 name=coord_name,
@@ -1139,6 +1329,19 @@ def test_db_users(data_parser, slurmdb, admin_level):
 
 
 def test_db_assoc(data_parser, slurmdb, create_coords, create_qos, admin_level):
+    # shares_raw changed from an integer to a struct in v0.0.46
+    def shares(number):
+        if data_parser.number >= 46:
+            return data_parser.models.SharesStruct(set=True, number=number)
+        return number
+
+    def assert_shares(assoc, number):
+        if data_parser.number >= 46:
+            assert assoc.shares_raw.set
+            assert not assoc.shares_raw.parent
+            assert assoc.shares_raw.number == number
+        else:
+            assert assoc.shares_raw == number
 
     associations = data_parser.models.OpenapiAssocsResp(
         associations=[
@@ -1152,7 +1355,7 @@ def test_db_assoc(data_parser, slurmdb, create_coords, create_qos, admin_level):
                 max=dict(
                     jobs=dict(
                         per=dict(
-                            wall_clock=data_parser.models.Uint32NoValStruct(
+                            wall_clock=dict(
                                 set=True,
                                 number=150,
                             )
@@ -1160,15 +1363,15 @@ def test_db_assoc(data_parser, slurmdb, create_coords, create_qos, admin_level):
                     ),
                 ),
                 min=dict(
-                    priority_threshold=data_parser.models.Uint32NoValStruct(
+                    priority_threshold=dict(
                         set=True,
                         number=10,
                     )
                 ),
                 partition=partition_name,
-                priority=data_parser.models.Uint32NoValStruct(number=9, set=True),
+                priority=dict(number=9, set=True),
                 qos=[qos_name, qos2_name],
-                shares_raw=data_parser.models.SharesStruct(set=True, number=23),
+                shares_raw=shares(23),
                 user=user_name,
             ),
             data_parser.models.Assoc(
@@ -1181,7 +1384,7 @@ def test_db_assoc(data_parser, slurmdb, create_coords, create_qos, admin_level):
                 max=dict(
                     jobs=dict(
                         per=dict(
-                            wall_clock=data_parser.models.Uint32NoValStruct(
+                            wall_clock=dict(
                                 set=True,
                                 number=150,
                             )
@@ -1189,14 +1392,14 @@ def test_db_assoc(data_parser, slurmdb, create_coords, create_qos, admin_level):
                     ),
                 ),
                 min=dict(
-                    priority_threshold=data_parser.models.Uint32NoValStruct(
+                    priority_threshold=dict(
                         set=True,
                         number=10,
                     )
                 ),
-                priority=data_parser.models.Uint32NoValStruct(number=9, set=True),
+                priority=dict(number=9, set=True),
                 qos=[qos_name, qos2_name],
-                shares_raw=data_parser.models.SharesStruct(set=True, number=23),
+                shares_raw=shares(23),
                 user=user_name,
             ),
             data_parser.models.Assoc(
@@ -1209,7 +1412,7 @@ def test_db_assoc(data_parser, slurmdb, create_coords, create_qos, admin_level):
                 max=dict(
                     jobs=dict(
                         per=dict(
-                            wall_clock=data_parser.models.Uint32NoValStruct(
+                            wall_clock=dict(
                                 set=True,
                                 number=50,
                             )
@@ -1217,15 +1420,15 @@ def test_db_assoc(data_parser, slurmdb, create_coords, create_qos, admin_level):
                     ),
                 ),
                 min=dict(
-                    priority_threshold=data_parser.models.Uint32NoValStruct(
+                    priority_threshold=dict(
                         set=True,
                         number=4,
                     )
                 ),
                 partition=partition_name,
-                priority=data_parser.models.Uint32NoValStruct(number=90, set=True),
+                priority=dict(number=90, set=True),
                 qos=[qos2_name],
-                shares_raw=data_parser.models.SharesStruct(set=True, number=1012),
+                shares_raw=shares(1012),
                 user=user_name,
             ),
         ]
@@ -1264,9 +1467,7 @@ def test_db_assoc(data_parser, slurmdb, create_coords, create_qos, admin_level):
         assert assoc.priority.number == 9
         for qos in assoc.qos:
             assert qos == qos_name or qos == qos2_name
-        assert assoc.shares_raw.set
-        assert not assoc.shares_raw.parent
-        assert assoc.shares_raw.number == 23
+        assert_shares(assoc, 23)
 
     associations = data_parser.models.OpenapiAssocsResp(
         associations=[
@@ -1281,20 +1482,14 @@ def test_db_assoc(data_parser, slurmdb, create_coords, create_qos, admin_level):
                 qos=[qos2_name],
                 max=dict(
                     jobs=dict(
-                        per=dict(
-                            wall_clock=data_parser.models.Uint32NoValStruct(
-                                set=True, number=250
-                            )
-                        ),
+                        per=dict(wall_clock=dict(set=True, number=250)),
                     ),
                 ),
                 min=dict(
-                    priority_threshold=data_parser.models.Uint32NoValStruct(
-                        set=True, number=100
-                    ),
+                    priority_threshold=dict(set=True, number=100),
                 ),
-                priority=data_parser.models.Uint32NoValStruct(number=848, set=True),
-                shares_raw=data_parser.models.SharesStruct(set=True, number=230),
+                priority=dict(number=848, set=True),
+                shares_raw=shares(230),
             )
         ]
     )
@@ -1327,53 +1522,52 @@ def test_db_assoc(data_parser, slurmdb, create_coords, create_qos, admin_level):
         assert assoc.priority.number == 848
         for qos in assoc.qos:
             assert qos == qos2_name
-        assert assoc.shares_raw.set
-        assert not assoc.shares_raw.parent
-        assert assoc.shares_raw.number == 230
+        assert_shares(assoc, 230)
 
-    # fairshare=parent (SLURMDB_FS_USE_PARENT) instead of a share count
-    associations = data_parser.models.OpenapiAssocsResp(
-        associations=[
-            data_parser.models.Assoc(
-                account=account_name,
-                cluster=local_cluster_name,
-                partition=partition_name,
-                user=user_name,
-                shares_raw=data_parser.models.SharesStruct(parent=True),
-            )
-        ]
-    )
+    if data_parser.number >= 46:
+        # fairshare=parent (SLURMDB_FS_USE_PARENT) instead of a share count
+        associations = data_parser.models.OpenapiAssocsResp(
+            associations=[
+                data_parser.models.Assoc(
+                    account=account_name,
+                    cluster=local_cluster_name,
+                    partition=partition_name,
+                    user=user_name,
+                    shares_raw=data_parser.models.SharesStruct(parent=True),
+                )
+            ]
+        )
 
-    resp = slurmdb.post_associations(openapi_assocs_resp=associations)
-    assert not resp.warnings
-    assert len(resp.errors) == 0
+        resp = slurmdb.post_associations(openapi_assocs_resp=associations)
+        assert not resp.warnings
+        assert len(resp.errors) == 0
 
-    resp = slurmdb.get_association(
-        cluster=local_cluster_name,
-        account=account_name,
-        user=user_name,
-        partition=partition_name,
-    )
-    assert not resp.warnings
-    assert len(resp.errors) == 0
-    assert resp.associations
-    for assoc in resp.associations:
-        assert assoc.shares_raw.parent
-        assert not assoc.shares_raw.set
-        # A fairshare-only POST must not clobber the other limits the previous
-        # modify set on this association (they survive because the parser leaves
-        # omitted fields at NO_VAL and slurmdbd skips NO_VAL).
-        assert assoc.cluster == local_cluster_name
-        assert assoc.account == account_name
-        assert assoc.user == user_name
-        assert assoc.partition == partition_name
-        assert assoc.default.qos == qos2_name
-        assert assoc.priority.set
-        assert assoc.priority.number == 848
-        assert assoc.max.jobs.per.wall_clock.set
-        assert assoc.max.jobs.per.wall_clock.number == 250
-        assert assoc.min.priority_threshold.set
-        assert assoc.min.priority_threshold.number == 100
+        resp = slurmdb.get_association(
+            cluster=local_cluster_name,
+            account=account_name,
+            user=user_name,
+            partition=partition_name,
+        )
+        assert not resp.warnings
+        assert len(resp.errors) == 0
+        assert resp.associations
+        for assoc in resp.associations:
+            assert assoc.shares_raw.parent
+            assert not assoc.shares_raw.set
+            # A fairshare-only POST must not clobber the other limits the previous
+            # modify set on this association (they survive because the parser leaves
+            # omitted fields at NO_VAL and slurmdbd skips NO_VAL).
+            assert assoc.cluster == local_cluster_name
+            assert assoc.account == account_name
+            assert assoc.user == user_name
+            assert assoc.partition == partition_name
+            assert assoc.default.qos == qos2_name
+            assert assoc.priority.set
+            assert assoc.priority.number == 848
+            assert assoc.max.jobs.per.wall_clock.set
+            assert assoc.max.jobs.per.wall_clock.number == 250
+            assert assoc.min.priority_threshold.set
+            assert assoc.min.priority_threshold.number == 100
 
     resp = slurmdb.delete_association(
         cluster=local_cluster_name,
@@ -1428,12 +1622,15 @@ def test_db_assoc(data_parser, slurmdb, create_coords, create_qos, admin_level):
     assert not resp.associations
 
 
+@pytest.mark.min_data_parser(
+    46, reason="Issue 50920: TresDecayHalfLife was added in v0.0.46"
+)
 def test_db_assoc_and_qos_tres_decay_half_life(
     data_parser, slurmdb, create_coords, create_qos, admin_level
 ):
     """TresDecayHalfLife round-trips through the assoc and QOS fields.
 
-    Ticket 50920: added tres/decay/half_life on the assoc and
+    Issue 50920: added tres/decay/half_life on the assoc and
     limits/tres/decay/half_life on the QOS. A bare number is stored and read
     back in seconds by both sacctmgr and the REST API
     (test_102_17.py:210-212 pins that agreement on the sacctmgr side); this
@@ -1537,6 +1734,9 @@ def _slurmrestd_post(path, body, expect_status=200, expect_error=False):
     return r.json()
 
 
+@pytest.mark.min_data_parser(
+    46, reason="shares_raw was changed to the SHARES struct in v0.0.46"
+)
 def test_db_assoc_create_user_fairshare_parent(
     data_parser, slurmdb, create_accounts, admin_level, cleanup_created_user2
 ):
@@ -1584,6 +1784,9 @@ def test_db_assoc_create_user_fairshare_parent(
     assert share == "parent", f"sacctmgr Share should be parent, got {share!r}"
 
 
+@pytest.mark.min_data_parser(
+    46, reason="shares_raw was changed to the SHARES struct in v0.0.46"
+)
 def test_db_assoc_create_user_fairshare_parent_string(
     data_parser, slurmdb, create_accounts, admin_level, cleanup_created_user2
 ):
@@ -1617,6 +1820,9 @@ def test_db_assoc_create_user_fairshare_parent_string(
         assert not assoc.shares_raw.set, "parent assoc must not set a share count"
 
 
+@pytest.mark.min_data_parser(
+    46, reason="shares_raw was changed to the SHARES struct in v0.0.46"
+)
 def test_db_assoc_create_account_fairshare_parent_string(
     data_parser, slurmdb, admin_level, cleanup_created_account3
 ):
@@ -1647,6 +1853,9 @@ def test_db_assoc_create_account_fairshare_parent_string(
         assert not assoc.shares_raw.set, "parent assoc must not set a share count"
 
 
+@pytest.mark.min_data_parser(
+    46, reason="shares_raw was changed to the SHARES struct in v0.0.46"
+)
 def test_db_assoc_shares_infinite_and_unset(
     data_parser, slurmdb, create_users, admin_level
 ):
@@ -1743,6 +1952,9 @@ def test_db_assoc_shares_infinite_and_unset(
     assert shares.set and shares.number == 1, "infinite must outrank set/number"
 
 
+@pytest.mark.min_data_parser(
+    46, reason="shares_raw was changed to the SHARES struct in v0.0.46"
+)
 def test_db_assoc_shares_rejects_invalid(
     data_parser, slurmdb, create_users, admin_level
 ):
@@ -1781,7 +1993,10 @@ def test_db_assoc_shares_rejects_invalid(
     assert shares.set and shares.number == 33, "rejected input must not change shares"
 
 
-def test_shares_render_parent(slurm, create_users, admin_level):
+@pytest.mark.min_data_parser(
+    46, reason="shares_raw was changed to the SHARES struct in v0.0.46"
+)
+def test_shares_render_parent(data_parser, slurm, create_users, admin_level):
     """GET /slurm/<data_parser>/shares renders an inherited shares value as "parent".
     This is the third SHARES use-site (ASSOC_SHARES_OBJ_WRAP.shares_raw, a
     parser instance distinct from the ASSOC and ASSOC_REC_SET write parsers),
@@ -1858,16 +2073,14 @@ def test_db_qos(data_parser, slurmdb, create_coords, admin_level):
                 ),
                 name=qos_name,
                 preempt=dict(
-                    exempt_time=data_parser.models.Uint32NoValStruct(
-                        set=True, number=199
-                    ),
+                    exempt_time=dict(set=True, number=199),
                 ),
-                priority=data_parser.models.Uint32NoValStruct(number=180, set=True),
-                usage_factor=data_parser.models.Float64NoValStruct(
+                priority=dict(number=180, set=True),
+                usage_factor=dict(
                     set=True,
                     number=82382.23823,
                 ),
-                usage_threshold=data_parser.models.Float64NoValStruct(
+                usage_threshold=dict(
                     set=True,
                     number=929392.33,
                 ),
@@ -1969,6 +2182,10 @@ def test_db_config(slurmdb, admin_level):
     assert len(resp.errors) == 0
 
 
+@pytest.mark.skipif(
+    atf.get_version("sbin/slurmrestd") < (26, 11),
+    reason="Ticket 25590: slurmdb requests that change nothing returned HTTP 304 before 26.11",
+)
 def test_accounts_association_idempotent(
     data_parser, slurmdb, admin_level, assoc_account
 ):
@@ -2047,6 +2264,10 @@ def test_accounts_association_idempotent(
     ), f"account changed: {after_acct.accounts}"
 
 
+@pytest.mark.skipif(
+    atf.get_version("sbin/slurmrestd") < (26, 11),
+    reason="Ticket 25590: slurmdb requests that change nothing returned HTTP 304 before 26.11",
+)
 def test_users_association_idempotent(
     data_parser, slurmdb, admin_level, assoc_user_account
 ):
@@ -2123,6 +2344,10 @@ def test_users_association_idempotent(
     assert after_user.users == before_user.users, f"user changed: {after_user.users}"
 
 
+@pytest.mark.skipif(
+    atf.get_version("sbin/slurmrestd") < (26, 11),
+    reason="Ticket 25590: slurmdb requests that change nothing returned HTTP 304 before 26.11",
+)
 def test_users_association_account_not_on_cluster(
     data_parser, slurmdb, admin_level, assoc_user_account, assoc_other_cluster
 ):
@@ -2167,6 +2392,10 @@ def test_users_association_account_not_on_cluster(
     ), f"user {user} created although nothing was added"
 
 
+@pytest.mark.skipif(
+    atf.get_version("sbin/slurmrestd") < (26, 11),
+    reason="Ticket 25590: slurmdb requests that change nothing returned HTTP 304 before 26.11",
+)
 def test_users_association_clusters_omitted(
     data_parser, slurmdb, admin_level, assoc_user_account, assoc_other_cluster
 ):
@@ -2206,6 +2435,10 @@ def test_users_association_clusters_omitted(
     ), f"association created on {other_cluster}: {assocs.associations}"
 
 
+@pytest.mark.skipif(
+    atf.get_version("sbin/slurmrestd") < (26, 11),
+    reason="Ticket 25590: slurmdb requests that change nothing returned HTTP 304 before 26.11",
+)
 def test_users_association_missing_account(
     data_parser, slurmdb, admin_level, assoc_user
 ):
@@ -2252,6 +2485,10 @@ def test_users_association_missing_account(
     ), f"user {user} created although nothing was added"
 
 
+@pytest.mark.skipif(
+    atf.get_version("sbin/slurmrestd") < (26, 11),
+    reason="Ticket 25590: slurmdb requests that change nothing returned HTTP 304 before 26.11",
+)
 def test_users_association_partial_invalid_account(
     data_parser, slurmdb, admin_level, assoc_user_account
 ):
@@ -2297,6 +2534,10 @@ def test_users_association_partial_invalid_account(
     ), f"association created for nonexistent account: {assocs.associations}"
 
 
+@pytest.mark.skipif(
+    atf.get_version("sbin/slurmrestd") < (26, 11),
+    reason="Ticket 25590: slurmdb requests that change nothing returned HTTP 304 before 26.11",
+)
 @pytest.mark.parametrize(
     "entity,removed_field",
     [
@@ -2352,7 +2593,14 @@ def test_delete_nonexistent_returns_200(slurmdb, admin_level, entity, removed_fi
         ), f"DELETE {entity}: expected an empty {removed_field}"
 
 
+@pytest.mark.skipif(
+    atf.get_version("sbin/slurmrestd") < (26, 11),
+    reason="Ticket 25590: slurmdb requests that change nothing returned HTTP 304 before 26.11",
+)
 @pytest.mark.parametrize("case", ["nonexistent-job-list", "nonexistent-job-single"])
+@pytest.mark.min_data_parser(
+    44, reason="The slurmdb job update endpoints were added in v0.0.44"
+)
 def test_jobs_post_no_change_returns_200(data_parser, slurmdb, admin_level, case):
     """POST of a slurmdb job modify that matches no job returns HTTP 200 with a warning, not HTTP 304."""
     from openapi_client.exceptions import ApiException
@@ -2387,20 +2635,36 @@ def test_jobs_post_no_change_returns_200(data_parser, slurmdb, admin_level, case
     ), f"POST jobs ({case}): expected a 'found nothing' warning: {resp.data.warnings}"
 
 
-def test_jobs(data_parser, slurm, slurmdb, non_admin):
+def test_jobs(request, data_parser, slurm, slurmdb, non_admin):
+    if data_parser.number < 43:
+        # Not strict, as these steps changed since this was found
+        request.applymarker(
+            pytest.mark.xfail(
+                strict=False,
+                reason="Ticket 20394 about jobs without associations, fixed for v43+",
+            )
+        )
 
+    # Jobs of the other data_parsers are also in slurmctld and slurmdbd
+    run_job_name = f"runjob-{data_parser.tag}"
     script = "#!/bin/bash\n/bin/true"
     env = ["PATH=/bin/:/sbin/:/usr/bin/:/usr/sbin/"]
-    layout = "tpu7x=4x4x4,foo=bar"
+
+    # The layout and slurm_rc fields were added in v0.0.46
+    layout = None
+    layout_args = {}
+    if data_parser.number >= 46:
+        layout = "tpu7x=4x4x4,foo=bar"
+        layout_args["layout"] = layout
 
     job = data_parser.models.JobSubmitReq(
         script=script,
         job=data_parser.models.JobDescMsg(
             partition=partition_name,
-            name="runjob",
+            name=run_job_name,
             environment=env,
             current_working_directory="/tmp/",
-            layout=layout,
+            **layout_args,
         ),
     )
 
@@ -2414,30 +2678,34 @@ def test_jobs(data_parser, slurm, slurmdb, non_admin):
     resp = slurm.get_jobs()
     assert len(resp.warnings) == 0
     assert len(resp.errors) == 0
-    for job in resp.jobs:
+    jobs = [job for job in resp.jobs if job.name == run_job_name]
+    assert len(jobs) == 1
+    for job in jobs:
         assert job.job_id == jobid1
-        assert job.name == "runjob"
+        assert job.name == run_job_name
         assert job.partition == partition_name
         # slurm_rc is the job's Slurm error code. Slurm did not fail this job, so
         # it is 0.
-        assert (
-            job.slurm_rc == 0
-        ), f"Job {job.job_id} was not failed by Slurm, so its slurm_rc should be 0"
+        if data_parser.number >= 46:
+            assert (
+                job.slurm_rc == 0
+            ), f"Job {job.job_id} was not failed by Slurm, so its slurm_rc should be 0"
 
     resp = slurm.get_job(str(jobid1))
     assert len(resp.warnings) == 0
     assert len(resp.errors) == 0
     for job in resp.jobs:
         assert job.job_id == jobid1
-        assert job.name == "runjob"
+        assert job.name == run_job_name
         assert job.partition == partition_name
-        assert job.layout == layout, f"slurmctld should return layout {layout}"
+        if data_parser.number >= 46:
+            assert job.layout == layout, f"slurmctld should return layout {layout}"
 
     job = data_parser.models.JobSubmitReq(
         script=script,
         job=data_parser.models.JobDescMsg(
             partition=partition_name,
-            name="runjob",
+            name=run_job_name,
             environment=env,
             current_working_directory="/tmp/",
         ),
@@ -2456,7 +2724,7 @@ def test_jobs(data_parser, slurm, slurmdb, non_admin):
     assert len(resp.jobs) == 1
     for job in resp.jobs:
         assert job.job_id == jobid2
-        assert job.name == "runjob"
+        assert job.name == run_job_name
         assert job.partition == partition_name
 
     # submit a HELD job to be able to update it
@@ -2466,7 +2734,7 @@ def test_jobs(data_parser, slurm, slurmdb, non_admin):
             partition=partition_name,
             name="test job",
             environment=env,
-            priority=data_parser.models.Uint32NoValStruct(number=0, set=True),
+            priority=dict(number=0, set=True),
             current_working_directory="/tmp/",
         ),
     )
@@ -2482,7 +2750,7 @@ def test_jobs(data_parser, slurm, slurmdb, non_admin):
         environment=env,
         partition=partition_name,
         name="updated test job",
-        priority=data_parser.models.Uint32NoValStruct(number=0, set=True),
+        priority=dict(number=0, set=True),
     )
 
     resp = slurm.post_job(str(jobid3), job_desc_msg=job)
@@ -2549,15 +2817,20 @@ def test_jobs(data_parser, slurm, slurmdb, non_admin):
     for job in resp.jobs:
         assert job.user == local_user_name
 
+    # The slurmdb endpoints to update jobs were added in v0.0.44
+    if data_parser.number < 44:
+        return
+
     # Update job in db -- posting to /job/jobid/
     atf.wait_for_job_accounted(jobid1, "State", "COMPLETED", fatal=True)
     atf.wait_for_job_accounted(jobid2, "State", "COMPLETED", fatal=True)
 
-    resp = slurmdb.get_job(str(jobid1))
-    assert len(resp.warnings) == 0, f"Unexpected warnings: {resp.warnings}"
-    assert len(resp.errors) == 0, f"Unexpected errors: {resp.errors}"
-    assert len(resp.jobs) == 1, f"Expected job {jobid1} in the DB"
-    assert resp.jobs[0].layout == layout, f"slurmdbd should return layout {layout}"
+    if data_parser.number >= 46:
+        resp = slurmdb.get_job(str(jobid1))
+        assert len(resp.warnings) == 0, f"Unexpected warnings: {resp.warnings}"
+        assert len(resp.errors) == 0, f"Unexpected errors: {resp.errors}"
+        assert len(resp.jobs) == 1, f"Expected job {jobid1} in the DB"
+        assert resp.jobs[0].layout == layout, f"slurmdbd should return layout {layout}"
 
     atf.run_command(
         f"sacctmgr -i mod user {local_cluster_name} set AdminLevel=Admin",
@@ -2570,18 +2843,16 @@ def test_jobs(data_parser, slurm, slurmdb, non_admin):
     )
 
     job_modify = data_parser.models.JobModify(
-        comment=data_parser.models.JobComment(
+        comment=dict(
             administrator="admin1",
             job="job1",
             system="system1",
         ),
         derived_exit_code=data_parser.models.ProcessExitCodeVerbose(
-            return_code=data_parser.models.Uint32NoValStruct(
-                set=True, infinite=False, number=1024
-            ),
+            return_code=dict(set=True, infinite=False, number=1024),
         ),
         extra="extra1",
-        tres=data_parser.models.JobModifyTres(
+        tres=dict(
             allocated=[data_parser.models.Tres(type="energy", count=12346, id=3)]
         ),
         wckey="mywckey1",
@@ -2601,9 +2872,10 @@ def test_jobs(data_parser, slurm, slurmdb, non_admin):
         assert job.derived_exit_code.return_code == WIFEXIT_CODE
         # The same on the slurmdb job model, a separate model behind a
         # separate endpoint.
-        assert (
-            job.slurm_rc == 0
-        ), f"Job {job.job_id} was not failed by Slurm, so its slurm_rc should be 0"
+        if data_parser.number >= 46:
+            assert (
+                job.slurm_rc == 0
+            ), f"Job {job.job_id} was not failed by Slurm, so its slurm_rc should be 0"
         assert job.extra == job_modify.extra
         found_tres = False
         for tres in job.tres.allocated:
@@ -2620,18 +2892,16 @@ def test_jobs(data_parser, slurm, slurmdb, non_admin):
     )
 
     job_modify = data_parser.models.JobModify(
-        comment=data_parser.models.JobComment(
+        comment=dict(
             administrator="admin2",
             job="job2",
             system="system2",
         ),
         derived_exit_code=data_parser.models.ProcessExitCodeVerbose(
-            return_code=data_parser.models.Uint32NoValStruct(
-                set=True, infinite=False, number=2048
-            ),
+            return_code=dict(set=True, infinite=False, number=2048),
         ),
         extra="extra2",
-        tres=data_parser.models.JobModifyTres(
+        tres=dict(
             allocated=[data_parser.models.Tres(type="energy", count=54321, id=3)]
         ),
         wckey="mywckey2",
@@ -2644,7 +2914,7 @@ def test_jobs(data_parser, slurm, slurmdb, non_admin):
     assert len(resp.warnings) == 0
     assert len(resp.errors) == 0
 
-    resp = slurmdb.get_jobs(job_name="runjob")
+    resp = slurmdb.get_jobs(job_name=run_job_name)
     assert len(resp.warnings) == 0
     assert len(resp.errors) == 0
     assert len(resp.jobs) == 2
@@ -2691,6 +2961,7 @@ end
 @pytest.mark.parametrize(
     "runtime_job_hook", [False, True], indirect=True, ids=["accept", "reject"]
 )
+@pytest.mark.min_data_parser(46, reason="The job runtime field was added in v0.0.46")
 def test_jobs_runtime_hook(data_parser, operation, runtime_job_hook, non_admin):
     """Job submit and allocate endpoints run the runtime hook before their RPC."""
     reject, log_command, calls_before = runtime_job_hook
@@ -2746,6 +3017,7 @@ def test_jobs_runtime_hook(data_parser, operation, runtime_job_hook, non_admin):
 
 
 @pytest.mark.parametrize("runtime_job_hook", [False], indirect=True)
+@pytest.mark.min_data_parser(46, reason="The job runtime field was added in v0.0.46")
 def test_jobs_update_runtime(data_parser, runtime_job_hook, non_admin):
     """A job update that sets a runtime is rejected without calling its hook."""
     _, log_command, calls_before = runtime_job_hook
@@ -2772,6 +3044,7 @@ def test_jobs_update_runtime(data_parser, runtime_job_hook, non_admin):
 
 
 @pytest.mark.parametrize("runtime_job_hook", [True], indirect=True)
+@pytest.mark.min_data_parser(46, reason="The job runtime field was added in v0.0.46")
 def test_jobs_unknown_runtime(data_parser, runtime_job_hook):
     """A missing plugin returns an API error without submitting a job."""
     _, log_command, calls_before = runtime_job_hook
@@ -2925,7 +3198,7 @@ def test_jobs_missing_user_association(
 
 
 def test_job_submit_token_user_without_association(
-    association_enforcement, create_local_user_assoc, slurm_distinct_token
+    data_parser, association_enforcement, create_local_user_assoc, slurm_distinct_token
 ):
     """A token for a user with no association is rejected as that user.
 
@@ -2934,12 +3207,10 @@ def test_job_submit_token_user_without_association(
     process uid. Rejection with an invalid account means it used the token.
     """
     from openapi_client.exceptions import ApiException
-    from openapi_client.models.v0046_job_desc_msg import V0046JobDescMsg
-    from openapi_client.models.v0046_job_submit_req import V0046JobSubmitReq
 
-    job = V0046JobSubmitReq(
+    job = data_parser.models.JobSubmitReq(
         script="#!/bin/bash\n/bin/true",
-        job=V0046JobDescMsg(
+        job=data_parser.models.JobDescMsg(
             partition=partition_name,
             name="test-token-user",
             environment=["PATH=/bin/:/sbin/:/usr/bin/:/usr/sbin/"],
@@ -2948,11 +3219,11 @@ def test_job_submit_token_user_without_association(
     )
 
     with pytest.raises(ApiException) as exc_info:
-        slurm_distinct_token.slurm_v0046_post_job_submit(job)
+        slurm_distinct_token.post_job_submit(job)
     _assert_invalid_account_rejection(exc_info.value)
 
 
-def test_job_submit_rejects_mismatched_user_id(slurm_distinct_token):
+def test_job_submit_rejects_mismatched_user_id(data_parser, slurm_distinct_token):
     """Batch submit rejects a user_id that is not the authenticated user.
 
     The token is the unprivileged distinct user. user_id names the test
@@ -2961,12 +3232,10 @@ def test_job_submit_rejects_mismatched_user_id(slurm_distinct_token):
     _valid_id() returns ESLURM_USER_ID_MISSING for an unprivileged caller.
     """
     from openapi_client.exceptions import ApiException
-    from openapi_client.models.v0046_job_desc_msg import V0046JobDescMsg
-    from openapi_client.models.v0046_job_submit_req import V0046JobSubmitReq
 
-    job = V0046JobSubmitReq(
+    job = data_parser.models.JobSubmitReq(
         script="#!/bin/bash\n/bin/true",
-        job=V0046JobDescMsg(
+        job=data_parser.models.JobDescMsg(
             partition=partition_name,
             name="test-mismatched-user-id",
             environment=["PATH=/bin/:/sbin/:/usr/bin/:/usr/sbin/"],
@@ -2976,11 +3245,12 @@ def test_job_submit_rejects_mismatched_user_id(slurm_distinct_token):
     )
 
     with pytest.raises(ApiException) as exc_info:
-        slurm_distinct_token.slurm_v0046_post_job_submit(job)
+        slurm_distinct_token.post_job_submit(job)
     _assert_user_id_rejection(exc_info.value)
 
 
 def test_job_submit_token_user_with_association(
+    data_parser,
     association_enforcement,
     no_local_user_assoc,
     distinct_token_user_assoc,
@@ -2992,12 +3262,9 @@ def test_job_submit_token_user_with_association(
     request omits user_id. Rejection would mean the association check used the
     process uid. Accepting with a valid account means it used the token.
     """
-    from openapi_client.models.v0046_job_desc_msg import V0046JobDescMsg
-    from openapi_client.models.v0046_job_submit_req import V0046JobSubmitReq
-
-    job = V0046JobSubmitReq(
+    job = data_parser.models.JobSubmitReq(
         script="#!/bin/bash\n/bin/true",
-        job=V0046JobDescMsg(
+        job=data_parser.models.JobDescMsg(
             partition=partition_name,
             name="test-valid-token-user",
             environment=["PATH=/bin/:/sbin/:/usr/bin/:/usr/sbin/"],
@@ -3005,7 +3272,7 @@ def test_job_submit_token_user_with_association(
         ),
     )
 
-    resp = slurm_distinct_token.slurm_v0046_post_job_submit(job)
+    resp = slurm_distinct_token.post_job_submit(job)
     assert len(resp.errors) == 0
     assert resp.job_id
     jobid = int(resp.job_id)
@@ -3038,6 +3305,197 @@ def reservation(setup):
     )
 
 
+def test_resv(slurm, reservation, admin_level):
+    resp = slurm.get_reservation(resv_name)
+    assert len(resp.warnings) == 0
+    assert len(resp.errors) == 0
+    assert resp.reservations
+    for resv in resp.reservations:
+        assert resv.name == resv_name
+
+    resp = slurm.get_reservations()
+    assert len(resp.warnings) == 0
+    assert len(resp.errors) == 0
+    assert resp.reservations
+
+    # Delete reservation
+    if atf.get_version("sbin/slurmrestd") >= (25, 5):
+        resp = slurm.delete_reservation(resv_name)
+        assert not resp.warnings and not resp.errors
+        assert resv_name not in [
+            r.name for r in slurm.get_reservations().reservations
+        ], f"Reservation {resv_name} should be deleted"
+
+
+def _get_slurmdb_jobs(data_parser, path, params=None):
+    """GET a slurmdb jobs endpoint and return the job records"""
+    response = requests.get(
+        f"{atf.properties['slurmrestd_url'].rstrip('/')}/slurmdb/{data_parser.name}/{path}",
+        headers=atf.properties["slurmrestd-headers"],
+        params=params,
+        timeout=30,
+    )
+    assert response.ok, f"GET {path} {params}: {response.status_code} {response.text}"
+    body = response.json()
+    assert not body["errors"], f"GET {path} {params}: errors: {body['errors']}"
+    return body["jobs"]
+
+
+@pytest.mark.min_data_parser(
+    47, reason="truncate_usage_time and not truncating by default were added in v0.0.47"
+)
+def test_jobs_truncate_usage_time(data_parser, non_admin):
+    """slurmdb jobs endpoints do not truncate times unless truncate_usage_time is set"""
+    # Runs after test_jobs, which expects slurmctld to list only its own jobs.
+
+    # A finished job to check its times against query windows.
+    done_id = atf.submit_job_sbatch('--wrap "sleep 4"', fatal=True)
+    atf.wait_for_job_accounted(done_id, "State", "COMPLETED", fatal=True)
+    done = _get_slurmdb_jobs(data_parser, f"job/{done_id}")[0]
+    start, end = done["time"]["start"], done["time"]["end"]
+    assert start and end, f"Job {done_id} should have start and end times"
+    later = int(time.time()) + 60
+    windows = (
+        # The job started before the window.
+        {"start_time": start + 2, "end_time": later},
+        # The job ended after the window.
+        {"start_time": start - 60, "end_time": start + 1},
+        # The job ran inside the window.
+        {"start_time": start - 60, "end_time": later},
+    )
+
+    # Like sacct, neither no flag nor an unrelated flag truncates.
+    for window in windows:
+        for params in ({}, {"skip_steps": "true"}, {"show_duplicates": "true"}):
+            jobs = _get_slurmdb_jobs(data_parser, "jobs", {**window, **params})
+            job = next((j for j in jobs if j["job_id"] == done_id), None)
+            assert job, f"Job {done_id} should match {window} {params}"
+            got = (job["time"]["start"], job["time"]["end"])
+            assert got == (start, end), (
+                f"Job {done_id} times should not be truncated by {window} "
+                f"{params}, got {got} instead of {(start, end)}"
+            )
+
+    # Like sacct -T, truncate_usage_time clamps the times to the window.
+    for window in windows:
+        want = (max(start, window["start_time"]), min(end, window["end_time"]))
+        for params in ({}, {"skip_steps": "true"}):
+            jobs = _get_slurmdb_jobs(
+                data_parser, "jobs", {**window, **params, "truncate_usage_time": "true"}
+            )
+            job = next((j for j in jobs if j["job_id"] == done_id), None)
+            assert job, f"Job {done_id} should match {window} {params}"
+            got = (job["time"]["start"], job["time"]["end"])
+            assert got == want, (
+                f"Job {done_id} times should be truncated to {want} by "
+                f"{window} {params}, got {got}"
+            )
+
+    # A running job has no end time until a query truncates it to now.
+    run_id = atf.submit_job_sbatch('--wrap "sleep infinity"', fatal=True)
+    atf.wait_for_job_accounted(run_id, fatal=True)
+    for path, params in (
+        (f"job/{run_id}", {}),
+        (f"job/{run_id}", {"skip_steps": "true"}),
+        ("jobs", {}),
+        ("jobs", {"job_name": "wrap"}),
+    ):
+        jobs = _get_slurmdb_jobs(data_parser, path, params)
+        job = next((j for j in jobs if j["job_id"] == run_id), None)
+        assert job, f"Job {run_id} should be returned by {path} {params}"
+        assert (
+            job["time"]["end"] == 0
+        ), f"Job {run_id} end should not be truncated by {path} {params}"
+
+    for path in (f"job/{run_id}", "jobs"):
+        before = int(time.time())
+        jobs = _get_slurmdb_jobs(data_parser, path, {"truncate_usage_time": "true"})
+        after = int(time.time())
+        job = next((j for j in jobs if j["job_id"] == run_id), None)
+        assert job, f"Job {run_id} should be returned by {path}"
+        end = job["time"]["end"]
+        assert before - 2 <= end <= after + 2, (
+            f"Job {run_id} end should be truncated to now by {path}, "
+            f"got {end} outside {before}..{after}"
+        )
+
+    # Like sacct -T, truncate_usage_time also clamps a running job to an
+    # explicit window, which must have ended to tell it apart from now.
+    for _ in atf.timer(fatal=True):
+        run_start = _get_slurmdb_jobs(data_parser, f"job/{run_id}")[0]["time"]["start"]
+        if run_start and time.time() > run_start + 2:
+            break
+    window = {"start_time": run_start + 1, "end_time": run_start + 2}
+    for params, want in (
+        ({}, (run_start, 0)),
+        ({"truncate_usage_time": "true"}, (run_start + 1, run_start + 2)),
+    ):
+        jobs = _get_slurmdb_jobs(data_parser, "jobs", {**window, **params})
+        job = next((j for j in jobs if j["job_id"] == run_id), None)
+        assert job, f"Job {run_id} should match {window} {params}"
+        got = (job["time"]["start"], job["time"]["end"])
+        assert (
+            got == want
+        ), f"Job {run_id} times should be {want} with {window} {params}, got {got}"
+
+
+@pytest.mark.min_data_parser(
+    47, reason="Not returning duplicate job records by default was added in v0.0.47"
+)
+def test_jobs_duplicates(data_parser, non_admin):
+    """slurmdb jobs endpoints only return duplicate records with show_duplicates"""
+
+    def records(path, params):
+        jobs = _get_slurmdb_jobs(data_parser, path, params)
+        return [j for j in jobs if j["job_id"] == job_id]
+
+    # A requeued job has a record for each run.
+    job_id = atf.submit_job_sbatch('--requeue --wrap "sleep infinity"', fatal=True)
+    atf.wait_for_job_state(job_id, "RUNNING", fatal=True)
+    atf.run_command(
+        f"scontrol requeue {job_id}", user=atf.properties["slurm-user"], fatal=True
+    )
+    for t in atf.timer(fatal=True):
+        dups = records(f"job/{job_id}", {"show_duplicates": "true"})
+        if len(dups) >= 2:
+            break
+
+    # A requeue always gives the new record a later submit time.
+    newest = max(r["time"]["submission"] for r in dups)
+
+    # Like sacct, only the newest record is returned unless duplicates are
+    # requested.
+    for path, params in (
+        (f"job/{job_id}", {}),
+        (f"job/{job_id}", {"skip_steps": "true"}),
+        ("jobs", {"step": str(job_id)}),
+        ("jobs", {"step": str(job_id), "skip_steps": "true"}),
+    ):
+        jobs = records(path, params)
+        assert (
+            len(jobs) == 1
+        ), f"{path} {params} should return 1 record, got {len(jobs)}"
+        submitted = jobs[0]["time"]["submission"]
+        assert submitted == newest, (
+            f"{path} {params} should return the newest record, submitted at "
+            f"{newest}, got the one submitted at {submitted}"
+        )
+
+    for path, params in (
+        (f"job/{job_id}", {"show_duplicates": "true"}),
+        ("jobs", {"step": str(job_id), "show_duplicates": "true"}),
+    ):
+        found = len(records(path, params))
+        assert found >= 2, f"{path} {params} should return 2 or more, got {found}"
+
+
+@pytest.mark.skipif(
+    atf.get_version("sbin/slurmrestd") < (26, 11),
+    reason="Ticket 25590: slurmdb requests that change nothing returned HTTP 304 before 26.11",
+)
+@pytest.mark.min_data_parser(
+    44, reason="The slurmdb job update endpoints were added in v0.0.44"
+)
 def test_jobs_post_empty_modify_returns_200(data_parser, slurmdb, admin_level):
     """POST of a slurmdb job modify with no modifiable field returns HTTP 200 with a warning, not HTTP 304."""
     # Runs after test_jobs, which expects slurmctld to list only its own jobs.
@@ -3081,6 +3539,9 @@ def test_partitions(slurm):
     assert resp.partitions
 
 
+@pytest.mark.min_data_parser(
+    45, reason="The partition update endpoints were added in v0.0.45"
+)
 def test_partition_get_post_roundtrip(data_parser, slurm, admin_level):
     """GET one partition, POST the same partition descriptions as an update.
 
@@ -3101,6 +3562,9 @@ def test_partition_get_post_roundtrip(data_parser, slurm, admin_level):
     assert len(post_resp.errors) == 0, "POST echoed partition must not return errors"
 
 
+@pytest.mark.min_data_parser(
+    45, reason="The partition update endpoints were added in v0.0.45"
+)
 def test_post_partitions(data_parser, slurm, admin_level):
 
     part_1_name = "part_1"
@@ -3118,7 +3582,7 @@ def test_post_partitions(data_parser, slurm, admin_level):
         partitions=[
             data_parser.models.PartitionInfo(
                 name=part_1_name,
-                nodes=data_parser.models.PartitionInfoNodes(configured=part_1_nodes),
+                nodes=dict(configured=part_1_nodes),
                 flags=[
                     "HIDDEN",
                     "NO_ROOT",
@@ -3130,32 +3594,28 @@ def test_post_partitions(data_parser, slurm, admin_level):
                 preempt_mode=[
                     "REQUEUE",
                 ],
-                defaults=data_parser.models.PartitionInfoDefaults(
+                defaults=dict(
                     partition_memory_per_cpu=data_parser.models.Uint64NoValStruct(
                         set=True,
                         number=10,
                     ),
                 ),
-                partition=data_parser.models.PartitionInfoPartition(
-                    oversubscribe="FORCE:5", exclusive="USER"
-                ),
+                partition=dict(oversubscribe="FORCE:5", exclusive="USER"),
             ),
             data_parser.models.PartitionInfo(
                 name=part_2_name,
-                nodes=data_parser.models.PartitionInfoNodes(configured=part_2_nodes),
+                nodes=dict(configured=part_2_nodes),
                 flags=[
                     "LLN",
                 ],
                 preempt_mode=["DISABLED"],
-                defaults=data_parser.models.PartitionInfoDefaults(
+                defaults=dict(
                     partition_memory_per_node=data_parser.models.Uint64NoValStruct(
                         set=True,
                         number=12,
                     )
                 ),
-                partition=data_parser.models.PartitionInfoPartition(
-                    oversubscribe="YES:6", exclusive="NO"
-                ),
+                partition=dict(oversubscribe="YES:6", exclusive="NO"),
             ),
         ]
     )
@@ -3269,7 +3729,10 @@ def test_post_partitions(data_parser, slurm, admin_level):
     atf.run_command_output(f"scontrol delete partition {part_2_name}")
 
 
-def test_delete_partition(slurm, admin_level):
+@pytest.mark.min_data_parser(
+    45, reason="The partition update endpoints were added in v0.0.45"
+)
+def test_delete_partition(data_parser, slurm, admin_level):
     partition_name = "new_partition"
     atf.run_command_output(f"scontrol create partitionname={partition_name}")
     assert partition_name in atf.get_partitions(), "Failed to create partition"
@@ -3364,6 +3827,28 @@ def test_nodes(data_parser, slurm, admin_level):
         assert node.extra == extra
 
 
+@pytest.mark.min_data_parser(47, reason="Node parameters were added in v0.0.47")
+def test_node_parameters(data_parser, slurm, admin_level):
+    """GET /node/{name} reports the node's Parameters as a list"""
+    node_name = "node1"
+    node_parameters = ["allow_ecores", "contain_spank"]
+
+    # Restores the original configuration after the test
+    atf.set_node_parameter(node_name, "Parameters", ",".join(node_parameters))
+    resp = slurm.get_node(node_name)
+    assert not resp.errors, f"unexpected errors: {resp.errors}"
+    assert not resp.warnings, f"unexpected warnings: {resp.warnings}"
+    assert len(resp.nodes) == 1
+    assert resp.nodes[0].name == node_name
+    assert resp.nodes[0].parameters == node_parameters, (
+        f"GET /node/{node_name} should return the Parameters from the NodeName"
+        f" line, got: {resp.nodes[0].parameters}"
+    )
+
+
+@pytest.mark.min_data_parser(
+    46, reason="Rejecting suspend_time without power save was added in v0.0.46"
+)
 def test_slurmrestd_update_node_suspend_time_power_save_disabled(
     data_parser, slurm, admin_level
 ):
@@ -3390,6 +3875,10 @@ def test_slurmrestd_update_node_suspend_time_power_save_disabled(
     ], f"expected ESLURM_DISABLED (2037) from update_node(), got: {body['errors']}"
 
 
+@pytest.mark.skipif(
+    atf.get_version("sbin/slurmrestd") < (26, 5, 3),
+    reason="Ticket 25532: GET nodes with update_time returned HTTP 500 before 26.05.3",
+)
 def test_slurmrestd_slurm_nodes_update_time(data_parser, slurm, admin_level):
     """GET /nodes with update_time from a prior last_update succeeds."""
     resp = slurm.get_nodes()
@@ -3446,6 +3935,10 @@ def test_slurmrestd_slurm_nodes_update_time(data_parser, slurm, admin_level):
     ), f"last_update ({after_update}) went backwards past update_time ({before_update})"
 
 
+@pytest.mark.skipif(
+    atf.get_version("sbin/slurmrestd") < (26, 5, 3),
+    reason="Ticket 25532: GET nodes with update_time returned HTTP 500 before 26.05.3",
+)
 def test_slurmrestd_slurm_nodes_update_time_no_change(data_parser, slurm):
     """GET /nodes with a future update_time returns 304 Not Modified."""
     r = atf.request_slurmrestd(f"slurm/{data_parser.name}/nodes?update_time=4102444800")
@@ -3474,6 +3967,7 @@ def test_licenses(slurm):
     assert len(resp.errors) == 0
 
 
+@pytest.mark.min_data_parser(43, reason="Creating reservations was added in v0.0.43")
 @pytest.mark.parametrize(
     "flags",
     [[], ["IGNORE_JOBS"], ["IGNORE_JOBS", "MAGNETIC"]],
@@ -3611,77 +4105,13 @@ def test_reservations(data_parser, slurm, flags, admin_level):
     ], f"Reservation {resv_name} should be deleted"
 
 
-@pytest.mark.parametrize("legal_state", ["CLOUD", "FUTURE", "EXTERNAL"])
-def test_legal_node_creation(
-    data_parser, slurm, admin_level, legal_state, dynamic_node
-):
-
-    request_body = data_parser.models.OpenapiCreateNodeReq(
-        node_conf=f"nodename={dynamic_node} State={legal_state}"
-    )
-
-    response = slurm.post_new_node(openapi_create_node_req=request_body)
-
-    # Validate there are no errors or warnings, and the meta data exits
-    assert not response.errors
-    assert not response.warnings
-    assert response.meta
-
-    # Validate the node exists and is in the correct state
-    node_states = atf.get_node_parameter(dynamic_node, "state")
-    assert (
-        legal_state in node_states
-    ), f"Dynamic node should have {legal_state} in its state only has {node_states}"
-    assert (
-        "DYNAMIC_NORM" in node_states
-    ), "Dynamic node should have DYNAMIC_NORM in its state"
-
-
-@pytest.mark.parametrize(
-    "illegal_state", ["DOWN", "DRAIN", "FAIL", "FAILING", "UNKNOWN"]
-)
-def test_illegal_node_creation(
-    data_parser, slurm, admin_level, illegal_state, dynamic_node
-):
-    from openapi_client.api_response import ApiResponse
-    from openapi_client.exceptions import ApiException
-
-    request_body = data_parser.models.OpenapiCreateNodeReq(
-        node_conf=f"nodename={dynamic_node} State={illegal_state}"
-    )
-
-    try:
-        # This should throw an exception
-        slurm.post_new_node_with_http_info(openapi_create_node_req=request_body)
-        assert (
-            False
-        ), "slurm_v0046_post_new_node_with_http_info should have raised an exception"
-    except ApiException as e:
-        response = slurm.api_client.deserialize(
-            response=ApiResponse(data=e.body),
-            response_type=data_parser.model_name("OpenapiResp"),
-        )
-        # Validate there is an error and no warnings
-        assert e.status != 200
-        assert len(response.errors) == 1  # error about wrong state
-        assert not response.warnings
-        assert response.meta
-
-    # Validate the node doesn't exist
-    atf.run_command(
-        f"scontrol show NodeName={dynamic_node}",
-        user="slurm",
-        xfail=True,
-        fatal=True,
-    )
-
-
 # Test until endpoints
 @pytest.fixture
 def util_api(data_parser):
     yield data_parser.util
 
 
+@pytest.mark.min_data_parser(44, reason="The util endpoints were added in v0.0.44")
 def test_util_hostnames(data_parser, util_api):
 
     hostnames = ["node01", "node02", "node03"]
@@ -3694,6 +4124,7 @@ def test_util_hostnames(data_parser, util_api):
     assert hostnames == response.hostnames
 
 
+@pytest.mark.min_data_parser(44, reason="The util endpoints were added in v0.0.44")
 def test_util_hostlist(data_parser, util_api):
 
     request_body = data_parser.models.OpenapiHostnamesReqResp(
@@ -3705,6 +4136,11 @@ def test_util_hostlist(data_parser, util_api):
     assert "node[01-03]" == response.hostlist
 
 
+@pytest.mark.min_data_parser(43, reason="Creating reservations was added in v0.0.43")
+@pytest.mark.xfail(
+    atf.get_version("sbin/slurmrestd") < (25, 5, 1),
+    reason="Ticket 23038 (!1574): slurmrestd - Fix crash for /reservations endpoint when a valid reservation_desc_msg body without node_list string array is submitted.",
+)
 def test_resv_crash(data_parser, slurm, admin_level, resv_crash):
     """Check for xfree crash (bug 23038)"""
 
@@ -3748,7 +4184,8 @@ conf_volatile_fields = {
 }
 
 
-def test_slurmrestd_slurm_conf(slurm):
+@pytest.mark.min_data_parser(45, reason="The conf endpoints were added in v0.0.45")
+def test_slurmrestd_slurm_conf(data_parser, slurm):
     """GET /slurm/<data_parser>/conf returns a well-formed slurm.conf payload."""
     resp = slurm.get_conf()
     assert not resp.errors, f"unexpected errors: {resp.errors}"
@@ -3759,7 +4196,8 @@ def test_slurmrestd_slurm_conf(slurm):
     ), "slurm_conf ClusterName does not match the running config"
 
 
-def test_slurmrestd_slurm_conf_update_time_no_change(slurm):
+@pytest.mark.min_data_parser(45, reason="The conf endpoints were added in v0.0.45")
+def test_slurmrestd_slurm_conf_update_time_no_change(data_parser, slurm):
     """A future update_time yields a no-change response with an empty body."""
     resp = slurm.get_conf(update_time="4102444800")
     assert not resp.errors, f"unexpected errors: {resp.errors}"
@@ -3767,13 +4205,15 @@ def test_slurmrestd_slurm_conf_update_time_no_change(slurm):
     assert not resp.slurm_conf, "expected empty body on no-change"
 
 
-def test_slurmrestd_slurm_conf_update_time_past(slurm):
+@pytest.mark.min_data_parser(45, reason="The conf endpoints were added in v0.0.45")
+def test_slurmrestd_slurm_conf_update_time_past(data_parser, slurm):
     """A past update_time still returns the full slurm.conf payload."""
     resp = slurm.get_conf(update_time="1")
     assert not resp.errors, f"unexpected errors: {resp.errors}"
     assert resp.slurm_conf, "expected a full payload for a past update_time"
 
 
+@pytest.mark.min_data_parser(45, reason="The conf endpoints were added in v0.0.45")
 def test_slurmrestd_slurm_conf_rejects_non_get(data_parser):
     """Only GET is registered for /slurm/<data_parser>/conf."""
     r = requests.post(
@@ -3790,6 +4230,9 @@ def test_slurmrestd_slurm_conf_rejects_non_get(data_parser):
     ), f"expected 404/405, got {r.status_code}: {r.text[:200]}"
 
 
+@pytest.mark.min_data_parser(
+    45, reason="Dumping the configuration as data was added in v0.0.45"
+)
 def test_scontrol_show_config_json(data_parser):
     """`scontrol show config --json=<data_parser>` emits a well-formed slurm_conf."""
     blob = json.loads(
@@ -3801,6 +4244,9 @@ def test_scontrol_show_config_json(data_parser):
     assert blob["slurm_conf"], "empty slurm_conf payload"
 
 
+@pytest.mark.min_data_parser(
+    45, reason="Dumping the configuration as data was added in v0.0.45"
+)
 def test_scontrol_show_config_yaml(data_parser):
     """`scontrol show config --yaml=<data_parser>` produces the same shape as --json."""
     blob = yaml.safe_load(
@@ -3812,12 +4258,17 @@ def test_scontrol_show_config_yaml(data_parser):
     assert blob["slurm_conf"], "empty slurm_conf payload"
 
 
+@pytest.mark.skipif(
+    atf.get_version("bin/scontrol") < (26, 5),
+    reason="Ticket 24164: scontrol show config --json was added in 26.05",
+)
 def test_scontrol_show_config_json_list(data_parser):
     """`scontrol show config --json=list` lists the data_parser plugins."""
     out = atf.run_command_output("scontrol show config --json=list", fatal=True)
     assert data_parser.name in out, f"{data_parser.name} not listed in: {out}"
 
 
+@pytest.mark.min_data_parser(45, reason="The conf endpoints were added in v0.0.45")
 def test_slurm_conf_cli_matches_slurmrestd(data_parser):
     """scontrol --json=<data_parser> and /slurm/<data_parser>/conf yield equivalent payloads."""
     cli = json.loads(
@@ -3832,7 +4283,8 @@ def test_slurm_conf_cli_matches_slurmrestd(data_parser):
     assert cli == rest, "scontrol and slurmrestd slurm_conf payloads differ"
 
 
-def test_slurmrestd_slurmdbd_conf(slurmdb):
+@pytest.mark.min_data_parser(45, reason="The conf endpoints were added in v0.0.45")
+def test_slurmrestd_slurmdbd_conf(data_parser, slurmdb):
     """GET /slurmdb/<data_parser>/conf returns a well-formed slurmdbd.conf payload."""
     resp = slurmdb.get_conf()
     assert not resp.errors, f"unexpected errors: {resp.errors}"
@@ -3841,6 +4293,7 @@ def test_slurmrestd_slurmdbd_conf(slurmdb):
     assert resp.slurmdbd_conf.dbd_host, "slurmdbd_conf missing DbdHost"
 
 
+@pytest.mark.min_data_parser(45, reason="The conf endpoints were added in v0.0.45")
 def test_slurmrestd_slurmdbd_conf_rejects_non_get(data_parser):
     """Only GET is registered for /slurmdb/<data_parser>/conf."""
     r = requests.post(
@@ -3856,6 +4309,9 @@ def test_slurmrestd_slurmdbd_conf_rejects_non_get(data_parser):
     ), f"expected 404/405, got {r.status_code}: {r.text[:200]}"
 
 
+@pytest.mark.min_data_parser(
+    45, reason="Dumping the configuration as data was added in v0.0.45"
+)
 def test_sacctmgr_show_config_json(data_parser):
     """`sacctmgr show config --json=<data_parser>` emits a well-formed slurmdbd_conf."""
     blob = json.loads(
@@ -3867,6 +4323,9 @@ def test_sacctmgr_show_config_json(data_parser):
     assert blob["slurmdbd_conf"], "empty slurmdbd_conf payload"
 
 
+@pytest.mark.min_data_parser(
+    45, reason="Dumping the configuration as data was added in v0.0.45"
+)
 def test_sacctmgr_show_config_yaml(data_parser):
     """`sacctmgr show config --yaml=<data_parser>` produces the same shape as --json."""
     blob = yaml.safe_load(
@@ -3878,12 +4337,17 @@ def test_sacctmgr_show_config_yaml(data_parser):
     assert blob["slurmdbd_conf"], "empty slurmdbd_conf payload"
 
 
+@pytest.mark.skipif(
+    atf.get_version("bin/sacctmgr") < (26, 5),
+    reason="Ticket 24164: sacctmgr show config --json was added in 26.05",
+)
 def test_sacctmgr_show_config_json_list(data_parser):
     """`sacctmgr show config --json=list` lists the data_parser plugins."""
     out = atf.run_command_output("sacctmgr show config --json=list", fatal=True)
     assert data_parser.name in out, f"{data_parser.name} not listed in: {out}"
 
 
+@pytest.mark.min_data_parser(45, reason="The conf endpoints were added in v0.0.45")
 def test_slurmdbd_conf_cli_matches_slurmrestd(data_parser):
     """sacctmgr --json=<data_parser> and /slurmdb/<data_parser>/conf yield equivalent payloads."""
     cli = json.loads(
@@ -3900,6 +4364,7 @@ def test_slurmdbd_conf_cli_matches_slurmrestd(data_parser):
     assert cli == rest, "sacctmgr and slurmrestd slurmdbd_conf payloads differ"
 
 
+@pytest.mark.min_data_parser(46, reason="The topology endpoints were added in v0.0.46")
 def test_default_topology(data_parser, slurm):
     """GET /slurm/<data_parser>/default/topology/ returns the cluster's default topology."""
 
@@ -4068,6 +4533,7 @@ def _expected_topo_info(data_parser, name):
 
 
 @pytest.mark.parametrize("name", topology_names)
+@pytest.mark.min_data_parser(46, reason="The topology endpoints were added in v0.0.46")
 def test_topology_by_name(data_parser, slurm, name):
     """GET /slurm/<data_parser>/topology/{topology_name} returns that topology."""
     r = slurm.get_topology(topology_name=name)
@@ -4078,6 +4544,7 @@ def test_topology_by_name(data_parser, slurm, name):
     ), f"GET /slurm/{data_parser.name}/topology/{name} returned the wrong payload"
 
 
+@pytest.mark.min_data_parser(46, reason="The topology endpoints were added in v0.0.46")
 def test_topology_unknown_name(data_parser, slurm):
     """An unconfigured topology name is rejected rather than returning data."""
     from openapi_client.api_response import ApiResponse
@@ -4107,6 +4574,9 @@ def test_topology_unknown_name(data_parser, slurm):
 
 
 @pytest.mark.parametrize("name", topology_names)
+@pytest.mark.min_data_parser(
+    46, reason="Dumping topologies as data was added in v0.0.46"
+)
 def test_topology_cli_matches_slurmrestd(data_parser, name):
     """scontrol --json=<data_parser> and /slurm/<data_parser>/topology/{name} agree."""
     cli = json.loads(
@@ -4120,6 +4590,9 @@ def test_topology_cli_matches_slurmrestd(data_parser, name):
     assert cli == rest, f"scontrol and slurmrestd topology payloads differ for {name}"
 
 
+@pytest.mark.min_data_parser(
+    46, reason="Dumping topologies as data was added in v0.0.46"
+)
 def test_default_topology_cli_matches_slurmrestd(data_parser):
     """scontrol --json=<data_parser> and /slurm/<data_parser>/default/topology agree."""
     cli = json.loads(
@@ -4134,6 +4607,7 @@ def test_default_topology_cli_matches_slurmrestd(data_parser):
 
 
 @pytest.mark.parametrize("endpoint", ["default/topology", "topology/tree"])
+@pytest.mark.min_data_parser(46, reason="The topology endpoints were added in v0.0.46")
 def test_slurmrestd_topology_rejects_non_get(data_parser, endpoint):
     """Only GET is registered for the topology endpoints."""
     path = f"slurm/{data_parser.name}/{endpoint}"
@@ -4194,7 +4668,10 @@ def _get_running_array_tasks(jobid, task_count):
         ),
     ],
 )
-def test_job_requeue(slurm, query_params, expected_state, expected_reason, non_admin):
+@pytest.mark.min_data_parser(45, reason="The requeue endpoints were added in v0.0.45")
+def test_job_requeue(
+    data_parser, slurm, query_params, expected_state, expected_reason, non_admin
+):
     """Test single job requeue endpoint"""
 
     jobid = atf.submit_job_sbatch("--requeue --wrap='sleep infinity' -a1-2", fatal=True)
@@ -4216,7 +4693,8 @@ def test_job_requeue(slurm, query_params, expected_state, expected_reason, non_a
         )
 
 
-def test_job_requeue_incomplete(slurm, non_admin):
+@pytest.mark.min_data_parser(45, reason="The requeue endpoints were added in v0.0.45")
+def test_job_requeue_incomplete(data_parser, slurm, non_admin):
     """The Incomplete flag skips jobs that have already completed"""
 
     jobid = atf.submit_job_sbatch("--requeue --wrap='exit 0'", fatal=True)
@@ -4254,6 +4732,7 @@ def test_job_requeue_incomplete(slurm, non_admin):
         ),
     ],
 )
+@pytest.mark.min_data_parser(45, reason="The requeue endpoints were added in v0.0.45")
 def test_jobs_requeue(
     data_parser, slurm, requeue_flags, expected_state, expected_reason, held, non_admin
 ):
@@ -4296,6 +4775,7 @@ def test_jobs_requeue(
         _assert_job_requeue(task_id, expected_state, expected_reason, held)
 
 
+@pytest.mark.min_data_parser(45, reason="The requeue endpoints were added in v0.0.45")
 def test_jobs_requeue_incomplete(data_parser, slurm, non_admin):
     """The batch Incomplete flag skips only the jobs that have completed"""
 
@@ -4322,6 +4802,7 @@ def test_jobs_requeue_incomplete(data_parser, slurm, non_admin):
     _assert_job_requeue(running_id, "PENDING", "BeginTime", False)
 
 
+@pytest.mark.min_data_parser(45, reason="The requeue endpoints were added in v0.0.45")
 def test_job_requeue_special_exit_requires_hold(data_parser, slurm, non_admin):
     """SpecialExit without Hold is rejected by both requeue endpoints"""
     from openapi_client.api_response import ApiResponse
@@ -4365,6 +4846,7 @@ def test_job_requeue_special_exit_requires_hold(data_parser, slurm, non_admin):
     ), "Rejected requeue should leave the job running"
 
 
+@pytest.mark.min_data_parser(45, reason="The requeue endpoints were added in v0.0.45")
 def test_job_requeue_invalid_job(data_parser, slurm):
     """Requeuing a nonexistent job reports an error"""
     from openapi_client.api_response import ApiResponse
@@ -4400,6 +4882,7 @@ def test_job_requeue_invalid_job(data_parser, slurm):
     "daemon" not in {p.pw_name for p in pwd.getpwall()},
     reason="Issue 50672: nobody is reserved, so a local daemon user is needed",
 )
+@pytest.mark.min_data_parser(45, reason="The requeue endpoints were added in v0.0.45")
 def test_job_requeue_permission_denied(data_parser, non_admin):
     """A denied requeue reports a per-job error in the status array"""
     import openapi_client
@@ -4450,6 +4933,7 @@ def test_job_requeue_permission_denied(data_parser, non_admin):
     ), "Denied requeue should not requeue the job"
 
 
+@pytest.mark.min_data_parser(45, reason="The requeue endpoints were added in v0.0.45")
 def test_job_requeue_single_task(data_parser, slurm, non_admin):
     """Both requeue endpoints requeue a single array task by its #_# id"""
 
@@ -4483,7 +4967,8 @@ def test_job_requeue_single_task(data_parser, slurm, non_admin):
     ), "The other array task should keep running"
 
 
-def test_job_requeue_non_array(slurm, non_admin):
+@pytest.mark.min_data_parser(45, reason="The requeue endpoints were added in v0.0.45")
+def test_job_requeue_non_array(data_parser, slurm, non_admin):
     """A non-array job requeues with an empty status list"""
 
     jobid = atf.submit_job_sbatch("--requeue --wrap='sleep infinity'", fatal=True)
@@ -4497,6 +4982,7 @@ def test_job_requeue_non_array(slurm, non_admin):
     _assert_job_requeue(jobid, "PENDING", "BeginTime", False)
 
 
+@pytest.mark.min_data_parser(45, reason="The requeue endpoints were added in v0.0.45")
 def test_job_requeue_not_requeueable(data_parser, slurm, non_admin):
     """Neither requeue endpoint requeues a job submitted with --no-requeue"""
 
@@ -4530,6 +5016,73 @@ def test_job_requeue_not_requeueable(data_parser, slurm, non_admin):
         assert (
             atf.get_job_parameter(task_id, "JobState", quiet=True) == "RUNNING"
         ), "A --no-requeue job should keep running"
+
+
+@pytest.mark.parametrize("legal_state", ["CLOUD", "FUTURE", "EXTERNAL"])
+@pytest.mark.min_data_parser(44, reason="The new node endpoint was added in v0.0.44")
+def test_legal_node_creation(
+    data_parser, slurm, admin_level, legal_state, dynamic_node
+):
+
+    request_body = data_parser.models.OpenapiCreateNodeReq(
+        node_conf=f"nodename={dynamic_node} State={legal_state}"
+    )
+
+    response = slurm.post_new_node(openapi_create_node_req=request_body)
+
+    # Validate there are no errors or warnings, and the meta data exits
+    assert not response.errors
+    assert not response.warnings
+    assert response.meta
+
+    # Validate the node exists and is in the correct state
+    node_states = atf.get_node_parameter(dynamic_node, "state")
+    assert (
+        legal_state in node_states
+    ), f"Dynamic node should have {legal_state} in its state only has {node_states}"
+    assert (
+        "DYNAMIC_NORM" in node_states
+    ), "Dynamic node should have DYNAMIC_NORM in its state"
+
+
+@pytest.mark.parametrize(
+    "illegal_state", ["DOWN", "DRAIN", "FAIL", "FAILING", "UNKNOWN"]
+)
+@pytest.mark.min_data_parser(44, reason="The new node endpoint was added in v0.0.44")
+def test_illegal_node_creation(
+    data_parser, slurm, admin_level, illegal_state, dynamic_node
+):
+    from openapi_client.api_response import ApiResponse
+    from openapi_client.exceptions import ApiException
+
+    request_body = data_parser.models.OpenapiCreateNodeReq(
+        node_conf=f"nodename={dynamic_node} State={illegal_state}"
+    )
+
+    try:
+        # This should throw an exception
+        slurm.post_new_node_with_http_info(openapi_create_node_req=request_body)
+        assert (
+            False
+        ), "slurm_v0046_post_new_node_with_http_info should have raised an exception"
+    except ApiException as e:
+        response = slurm.api_client.deserialize(
+            response=ApiResponse(data=e.body),
+            response_type=data_parser.model_name("OpenapiResp"),
+        )
+        # Validate there is an error and no warnings
+        assert e.status != 200
+        assert len(response.errors) == 1  # error about wrong state
+        assert not response.warnings
+        assert response.meta
+
+    # Validate the node doesn't exist
+    atf.run_command(
+        f"scontrol show NodeName={dynamic_node}",
+        user="slurm",
+        xfail=True,
+        fatal=True,
+    )
 
 
 def test_job_stdio_expanded(slurmdb, create_local_user_assoc):

@@ -1437,23 +1437,6 @@ def data_parser(request):
 
 
 @pytest.fixture(scope="module")
-def openapi_spec(request, module_setup):
-    """
-    Returns the given version of the OpenAPI specs saved in testsuite_data_dir
-    """
-    openapi_specs = None
-    version = request.param
-    json_file = f"{atf.properties['testsuite_data_dir']}/openapi_specs/openapi_spec_v{version}.json"
-    with open(json_file, "r") as f:
-        openapi_specs = json.load(f)
-        f.close()
-    if openapi_specs is None:
-        pytest.fail(f"Error parsing OpenAPI specs from: {json_file}")
-
-    yield openapi_specs
-
-
-@pytest.fixture(scope="module")
 def prio_multifactor(module_setup):
     """
     Compiles the prio_multifactor.c in scripts directory.
