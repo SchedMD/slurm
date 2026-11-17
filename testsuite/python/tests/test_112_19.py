@@ -163,7 +163,7 @@ def test_resv(slurm, reservation, admin_level):
 def test_reservations(data_parser, slurm, flags, admin_level):
 
     resv_name = "test_resv"
-    users = ["root", "atf"]
+    users = ["root", local_user_name]
     duration = data_parser.models.Uint32NoValStruct(number=300, set=True)
     start_time = data_parser.models.Uint64NoValStruct(
         number=int(time.time()) + 60, set=True
@@ -303,7 +303,7 @@ def test_resv_crash(data_parser, slurm, admin_level, resv_crash):
 
     # Don't overlap with other resv in case of restd crash/restart
     resv_name = resv_crash
-    users = ["root", "atf"]
+    users = ["root", local_user_name]
     duration = data_parser.models.Uint32NoValStruct(number=1, set=True)
     start_time = data_parser.models.Uint64NoValStruct(
         number=int(time.time()) + 10000000,
