@@ -3536,10 +3536,15 @@ and one goes down the reservation will select a new node to fill the spot.
 \fBTIME_FLOAT\fR
 The reservation start time is relative to the current time and moves forward
 through time (e.g. a StartTime=now+10minutes will always be 10 minutes in the
-future). A StartTime given in days or weeks is Daylight Saving Time aware when
-the reservation is created.
+future).
 Repeating (e.g. DAILY) floating reservations are not supported. Flag
 cannot be added to or removed from an existing reservation.
+
+\fBNOTE\fR: With this flag set, the \fBStartTime\fR offset represents the
+maximum run time for jobs on the reserved nodes.
+This means that the normal DST-aware calculation used when the offset is in days
+or weeks can lead to the limit being increased or decreased by 1 hour.
+You can avoid this by using units of hours, minutes, or seconds in the offset.
 .IP
 
 .TP
@@ -3750,6 +3755,11 @@ in \fIACTIVE\fP state.
 A reservation with the \fBWEEKDAY\fR or \fBWEEKEND\fR flag must start on a
 day that flag covers. See \fBFlags\fR.
 The start day is determined in the local time zone of the slurmctld host.
+
+\fBNOTE\fR: If a relative time (\fInow + count time\-units\fR) is given with an
+offset in days or weeks, the real start time will be calculated with awareness
+of any Daylight Saving Time (DST) changes in that period so the start occurs at
+the same time of day.
 .IP
 
 .TP
