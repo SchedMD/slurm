@@ -193,6 +193,29 @@ static void _wait_for_shared_dir(int dirfd, const char *name, const char *path,
 	error("%s still not usable after waiting, profiling may fail", path);
 }
 
+static void _create_user_dir(int parent_dirfd, const char *path)
+{
+	if (mkdirat(parent_dirfd, g_job->user_name, 0700) < 0) {
+		/*
+		 * Never chmod or chown on EEXIST. A peer may still be in
+		 * fchownat, leaving the directory root-owned mode 0700.
+		 */
+		if (errno != EEXIST)
+			fatal("mkdirat(%s): %m", path);
+		_wait_for_shared_dir(parent_dirfd, g_job->user_name, path,
+				     true);
+		return;
+	}
+
+	/* fchmodat(2) man says AT_SYMLINK_NOFOLLOW not implemented. */
+	if (fchmodat(parent_dirfd, g_job->user_name, 0700, 0) < 0)
+		fatal("fchmodat(%s): %m", path);
+
+	if (fchownat(parent_dirfd, g_job->user_name, g_job->uid, g_job->gid,
+		     AT_SYMLINK_NOFOLLOW) < 0)
+		fatal("fchownat(%s): %m", path);
+}
+
 static void _create_directories(void)
 {
 	char *parent_dir = NULL, *user_dir = NULL, *hdf5_dir_rel = NULL;
@@ -243,24 +266,7 @@ static void _create_directories(void)
 		fatal("Could not open ProfileHDF5Dir '%s': %m", hdf5_conf.dir);
 	close(parent_dirfd);
 
-	if ((mkdirat(user_parent_dirfd, g_job->user_name, 0700)) < 0) {
-		/*
-		 * Never chmod or chown on EEXIST. A peer may still be in
-		 * fchownat, leaving the directory root-owned mode 0700.
-		 */
-		if (errno != EEXIST)
-			fatal("mkdirat(%s): %m", user_dir);
-		_wait_for_shared_dir(user_parent_dirfd, g_job->user_name,
-				     user_dir, true);
-	} else {
-		/* fchmodat(2) man says AT_SYMLINK_NOFOLLOW not implemented. */
-		if (fchmodat(user_parent_dirfd, g_job->user_name, 0700, 0) < 0)
-			fatal("fchmodat(%s): %m", user_dir);
-
-		if (fchownat(user_parent_dirfd, g_job->user_name, g_job->uid,
-			     g_job->gid, AT_SYMLINK_NOFOLLOW) < 0)
-			fatal("fchownat(%s): %m", user_dir);
-	}
+	_create_user_dir(user_parent_dirfd, user_dir);
 
 	close(user_parent_dirfd);
 	xfree(user_dir);
