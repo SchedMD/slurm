@@ -8428,6 +8428,14 @@ they must exactly match the entries in the \fBNodeName\fR
 \fBNodeAddr\fR may also contain IP addresses.
 By default, the \fBNodeAddr\fR will be identical in value to
 \fBNodeHostname\fR.
+For a node that is not a dynamic node and does not have State=CLOUD, the
+address is resolved on first use and cached by \fBslurmctld\fR and each
+\fBslurmd\fR until that daemon restarts or reconfigures.
+It must not change while the daemons are running, so use a fixed address or a
+DHCP reservation.
+To change it, drain the node and wait until it is drained, update DNS or
+\fBNodeAddr\fR, run \fBscontrol reconfigure\fR, then resume the node.
+See <https://slurm.schedmd.com/network.html#nodeaddr> for details.
 .IP
 
 .TP
@@ -8440,6 +8448,8 @@ they must exactly match the entries in the \fBNodeName\fR
 \fBBcastAddr\fR may also contain IP addresses.
 By default, the \fBBcastAddr\fR is unset, and sbcast traffic will be routed
 to the \fBNodeAddr\fR for a given node.
+It is resolved on first use and cached by each \fBslurmd\fR until that
+daemon restarts or reconfigures, including for CLOUD nodes.
 Note: cannot be used with CommunicationParameters=NoInAddrAny.
 .IP
 
