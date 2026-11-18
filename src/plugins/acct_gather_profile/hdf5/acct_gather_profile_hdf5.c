@@ -44,6 +44,7 @@
  *  Copyright (C) 2002 The Regents of the University of California.
 \*****************************************************************************/
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -132,94 +133,141 @@ static uint32_t _determine_profile(void)
 	return profile;
 }
 
-/* Peer stepd finishes fchmodat/fchownat well within this. */
+/* Peer stepd finishes fchmodat well within this. */
 #define HDF5_DIR_RETRY_USEC 20000
 #define HDF5_DIR_RETRY_MAX 50
 
 /*
- * A directory is still being initialized by a peer stepd only while it has
+ * ProfileHDF5Dir is still being initialized by a peer stepd only while it has
  * the state mkdirat() leaves behind: owned by root:root and not yet in its
  * final mode. Anything else (admin-made root:<group> or ACL layouts included)
  * is treated as ready without emulating the permission check (supplementary
  * groups, ACLs); H5Fcreate() decides.
  */
-static bool _hdf5_dir_ready(const struct stat *st, bool user_dir)
+static bool _hdf5_dir_ready(const struct stat *st)
 {
 	if (st->st_uid != 0 || st->st_gid != 0)
 		return true;
-
-	if (user_dir)
-		return (g_job->uid == 0) || (st->st_mode & 0077);
 
 	return (st->st_mode & S_IXOTH);
 }
 
 /*
- * Directory already exists. Another stepd may still be between mkdirat and
- * fchmodat/fchownat, so wait briefly for it to be usable. Do not chmod or
- * chown a directory this process did not create. Profiling is best effort, so
- * on timeout carry on and let H5Fcreate() report any failure.
+ * ProfileHDF5Dir already exists. Another stepd may still be between mkdirat
+ * and fchmodat, so wait briefly for it to be usable. Do not chmod a directory
+ * this process did not create. Profiling is best effort, so on timeout carry
+ * on and let H5Fcreate() report any failure.
  */
-static void _wait_for_shared_dir(int dirfd, const char *name, const char *path,
-				 bool user_dir)
+static void _wait_for_shared_dir(int dirfd, const char *name, const char *path)
 {
 	for (int i = 0; i < HDF5_DIR_RETRY_MAX; i++) {
 		struct stat st;
 
 		if (i)
 			usleep(HDF5_DIR_RETRY_USEC);
-		if (fstatat(dirfd, name, &st, AT_SYMLINK_NOFOLLOW) < 0) {
-			/* The user directory may be writable by other users. */
-			if (user_dir) {
-				error("fstatat(%s): %m, profiling may fail",
-				      path);
-				return;
-			}
+		if (fstatat(dirfd, name, &st, AT_SYMLINK_NOFOLLOW) < 0)
 			fatal("fstatat(%s): %m", path);
-		}
-		if (!S_ISDIR(st.st_mode)) {
-			/* A symlink to per-user storage is allowed. */
-			if (user_dir) {
-				debug("%s is not a directory, leaving it for H5Fcreate()",
-				      path);
-				return;
-			}
+		if (!S_ISDIR(st.st_mode))
 			fatal("%s exists and is not a directory", path);
-		}
-		if (_hdf5_dir_ready(&st, user_dir))
+		if (_hdf5_dir_ready(&st))
 			return;
 	}
 
 	error("%s still not usable after waiting, profiling may fail", path);
 }
 
+static bool _dir_is_empty(int fd, const char *path)
+{
+	struct dirent *ent;
+	bool empty = true;
+	int dup_fd;
+	DIR *dir;
+
+	if ((dup_fd = dup(fd)) < 0) {
+		error("dup(%s): %m, profiling may fail", path);
+		return false;
+	}
+	if (!(dir = fdopendir(dup_fd))) {
+		error("fdopendir(%s): %m, profiling may fail", path);
+		(void) close(dup_fd);
+		return false;
+	}
+
+	errno = 0;
+	while ((ent = readdir(dir))) {
+		if (!xstrcmp(ent->d_name, ".") || !xstrcmp(ent->d_name, ".."))
+			continue;
+		empty = false;
+		break;
+	}
+	if (errno) {
+		error("readdir(%s): %m, profiling may fail", path);
+		empty = false;
+	}
+
+	closedir(dir);
+	return empty;
+}
+
 /*
- * Change the directory only through a descriptor opened without following
- * symlinks, so a swapped path cannot redirect the change.
+ * mkdirat() leaves the user directory root-owned with no group or other bits
+ * until it is chowned, and only a root job can use it in that state. Nothing
+ * can be in it yet, since only root can write into it and root jobs never
+ * take it over. Any stepd that finds it so, and empty, finishes it, whether
+ * it created it or a peer on another node did. They all set the same mode and
+ * owner, so the order does not matter. Anything else (another owner, group or
+ * other bits, entries, a symlink) is left for H5Fcreate() to decide, so a
+ * root-only directory an admin filled stays root's. Change the directory only
+ * through a descriptor opened without following symlinks, so a swapped path
+ * cannot redirect the change.
  */
 static void _create_user_dir(int parent_dirfd, const char *path)
 {
+	struct stat st;
+	bool created = true;
 	int fd;
 
 	if (mkdirat(parent_dirfd, g_job->user_name, 0700) < 0) {
-		/*
-		 * Never chmod or chown on EEXIST. A peer may still be in
-		 * fchownat, leaving the directory root-owned mode 0700.
-		 */
 		if (errno != EEXIST)
 			fatal("mkdirat(%s): %m", path);
-		_wait_for_shared_dir(parent_dirfd, g_job->user_name, path,
-				     true);
-		return;
+		created = false;
 	}
 
 	if ((fd = openat(parent_dirfd, g_job->user_name,
-			 O_RDONLY | O_DIRECTORY | O_NOFOLLOW)) < 0)
-		fatal("Could not open %s: %m", path);
-	if (fchmod(fd, 0700) < 0)
-		fatal("fchmod(%s): %m", path);
-	if (fchown(fd, g_job->uid, g_job->gid) < 0)
-		fatal("fchown(%s): %m", path);
+			 O_RDONLY | O_DIRECTORY | O_NOFOLLOW)) < 0) {
+		if (created)
+			fatal("Could not open %s: %m", path);
+		/* E.g. a symlink: not ours to change, H5Fcreate() runs as the user. */
+		if (errno == ENOTDIR)
+			debug("Could not open %s: %m, leaving it for H5Fcreate()",
+			      path);
+		else
+			error("Could not open %s: %m, profiling may fail",
+			      path);
+		return;
+	}
+
+	if (!created) {
+		if (fstat(fd, &st) < 0) {
+			error("fstat(%s): %m, profiling may fail", path);
+			goto end;
+		}
+		if (!g_job->uid || st.st_uid || (st.st_mode & 0077) ||
+		    !_dir_is_empty(fd, path))
+			goto end;
+	}
+
+	if (fchmod(fd, 0700) < 0) {
+		if (created)
+			fatal("fchmod(%s): %m", path);
+		error("fchmod(%s): %m, profiling may fail", path);
+	} else if (fchown(fd, g_job->uid, g_job->gid) < 0) {
+		if (created)
+			fatal("fchown(%s): %m", path);
+		error("fchown(%s): %m, profiling may fail", path);
+	}
+
+end:
 	close(fd);
 }
 
@@ -260,8 +308,7 @@ static void _create_directories(void)
 		/* Never chmod on EEXIST. A peer may still be in fchmodat. */
 		if (errno != EEXIST)
 			fatal("mkdirat(%s): %m", hdf5_conf.dir);
-		_wait_for_shared_dir(parent_dirfd, hdf5_dir_rel, hdf5_conf.dir,
-				     false);
+		_wait_for_shared_dir(parent_dirfd, hdf5_dir_rel, hdf5_conf.dir);
 	} else if (fchmodat(parent_dirfd, hdf5_dir_rel, 0755,
 			    AT_SYMLINK_NOFOLLOW) < 0)
 		fatal("fchmodat(%s): %m", hdf5_conf.dir);
