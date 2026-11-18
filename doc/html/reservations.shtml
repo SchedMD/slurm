@@ -495,8 +495,6 @@ any need to requeue or cancel jobs.</p>
 
 <p>Create the reservation by using the <b>TIME_FLOAT</b> flag and a
 <b>StartTime</b> that is relative to the current time (use the keyword <b>now</b>).
-A start time given in days or weeks is Daylight Saving Time aware when the
-reservation is created.
 The <b>Duration</b> should be larger than typical job run times and the
 configured <a href="slurm.conf.html#OPT_bf_window">backfill window</a>.
 Otherwise, the backfill scheduler may plan jobs on the reserved resources after
@@ -515,6 +513,12 @@ $ scontrol create reservation \
    starttime=now+60minutes duration=7-0 \
    user=admin flags=time_float nodes=n8
 </pre>
+
+<p><b>NOTE</b>: When <b>TIME_FLOAT</b> is set, the <b>StartTime</b> offset
+represents the maximum run time for jobs on the reserved nodes. This means that
+the normal DST-aware calculation used when the offset is in days or weeks can
+lead to the limit being increased or decreased by 1 hour. You can avoid this by
+using units of hours, minutes, or seconds in the offset.</p>
 
 <h3 id="any_nodes">ANY_NODES / LICENSE_ONLY
 <a class="slurm_link" href="#any_nodes"></a>
