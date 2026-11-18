@@ -193,8 +193,14 @@ static void _wait_for_shared_dir(int dirfd, const char *name, const char *path,
 	error("%s still not usable after waiting, profiling may fail", path);
 }
 
+/*
+ * Change the directory only through a descriptor opened without following
+ * symlinks, so a swapped path cannot redirect the change.
+ */
 static void _create_user_dir(int parent_dirfd, const char *path)
 {
+	int fd;
+
 	if (mkdirat(parent_dirfd, g_job->user_name, 0700) < 0) {
 		/*
 		 * Never chmod or chown on EEXIST. A peer may still be in
@@ -207,13 +213,14 @@ static void _create_user_dir(int parent_dirfd, const char *path)
 		return;
 	}
 
-	/* fchmodat(2) man says AT_SYMLINK_NOFOLLOW not implemented. */
-	if (fchmodat(parent_dirfd, g_job->user_name, 0700, 0) < 0)
-		fatal("fchmodat(%s): %m", path);
-
-	if (fchownat(parent_dirfd, g_job->user_name, g_job->uid, g_job->gid,
-		     AT_SYMLINK_NOFOLLOW) < 0)
-		fatal("fchownat(%s): %m", path);
+	if ((fd = openat(parent_dirfd, g_job->user_name,
+			 O_RDONLY | O_DIRECTORY | O_NOFOLLOW)) < 0)
+		fatal("Could not open %s: %m", path);
+	if (fchmod(fd, 0700) < 0)
+		fatal("fchmod(%s): %m", path);
+	if (fchown(fd, g_job->uid, g_job->gid) < 0)
+		fatal("fchown(%s): %m", path);
+	close(fd);
 }
 
 static void _create_directories(void)
