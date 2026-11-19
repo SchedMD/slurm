@@ -7032,6 +7032,34 @@ extern int slurm_conf_get_alias_addrs(char *node_list,
 	return SLURM_SUCCESS;
 }
 
+extern int slurm_conf_get_cluster_node_addr(char *name, slurm_addr_t *address,
+					    uint16_t flags,
+					    slurmdb_cluster_rec_t *cluster)
+{
+	slurm_node_alias_addrs_t *alias_addrs = NULL;
+	int rc = SLURM_UNKNOWN_FORWARD_ADDR;
+
+	if (!cluster || !xstrcmp(cluster->name, slurm_conf.cluster_name))
+		return slurm_conf_get_remote_addr(name, address, flags);
+
+	if (slurm_conf_get_alias_addrs(name, &alias_addrs, cluster)) {
+		/* slurmctld sends NO_CHANGE_IN_DATA for a node it lacks */
+		if (errno && (errno != SLURM_NO_CHANGE_IN_DATA))
+			rc = errno;
+	} else if (alias_addrs && alias_addrs->node_cnt &&
+		   alias_addrs->node_addrs &&
+		   !slurm_addr_is_unspec(&alias_addrs->node_addrs[0])) {
+		*address = alias_addrs->node_addrs[0];
+		rc = SLURM_SUCCESS;
+	}
+	slurm_free_node_alias_addrs(alias_addrs);
+
+	if (rc)
+		slurm_seterrno_ret(rc);
+
+	return SLURM_SUCCESS;
+}
+
 extern void slurm_conf_add_node(node_record_t *node_ptr)
 {
 	slurm_conf_lock();
