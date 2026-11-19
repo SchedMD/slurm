@@ -813,6 +813,7 @@ test_108_29  Test the node list of a pending job across rejected and accepted
              updates, with and without a slurmctld restart
 test_108_31  Test scontrol write config keeps InteractiveStepOptions,
              ResumeFailProgram and SlurmctldHost whole
+test_108_32  Test job updates validate partition access for the whole QOS list
 
 test_109_#   Testing of sdiag options.
 ======================================
