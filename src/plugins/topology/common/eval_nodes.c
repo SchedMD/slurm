@@ -1311,6 +1311,7 @@ static int _eval_nodes_lln(topology_eval_t *topo_eval)
 		int last_max_cpu_cnt = -1;
 		while (!all_done) {
 			int max_cpu_idx = -1;
+			uint16_t max_cpu_avail_cpus = 0;
 			for (i = i_start; i <= i_end; i++) {
 				/* Node not available or already selected */
 				if (!bit_test(nwt->node_bitmap, i) ||
@@ -1337,6 +1338,8 @@ static int _eval_nodes_lln(topology_eval_t *topo_eval)
 				      node_record_table_ptr[max_cpu_idx]->
 				      cpus))) {
 					max_cpu_idx = i;
+					max_cpu_avail_cpus =
+						topo_eval->avail_cpus;
 					if (avail_res_array[max_cpu_idx]->
 					    max_cpus == last_max_cpu_cnt)
 						break;
@@ -1347,6 +1350,8 @@ static int _eval_nodes_lln(topology_eval_t *topo_eval)
 				break;
 			}
 			i = max_cpu_idx;
+			/* Scan leaves avail_cpus at the last node tried */
+			topo_eval->avail_cpus = max_cpu_avail_cpus;
 
 			(void) eval_nodes_cpus_to_use(topo_eval, i,
 						      rem_max_cpus,
