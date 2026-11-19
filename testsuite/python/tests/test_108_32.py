@@ -32,7 +32,13 @@ def setup():
     atf.require_slurm_running()
 
     admin = atf.properties["slurm-user"]
-    partitions = [source_partition, f"{name}_allow", f"{name}_deny"]
+    partitions = [
+        source_partition,
+        f"{name}_allow",
+        f"{name}_deny",
+        f"{name}_low",
+        f"{name}_deny_high",
+    ]
     try:
         for qos, priority in ((high_qos, 100), (low_qos, 10)):
             atf.run_command(
@@ -60,6 +66,8 @@ def setup():
                 f"AllowQos={qos_request}",
                 f"AllowQos={high_qos}",
                 f"DenyQos={low_qos}",
+                f"AllowQos={low_qos}",
+                f"DenyQos={high_qos}",
             ),
         ):
             atf.run_command(
@@ -90,7 +98,7 @@ def _submit():
     )
 
 
-@pytest.mark.parametrize("access", ["allow", "deny"])
+@pytest.mark.parametrize("access", ["allow", "deny", "low", "deny_high"])
 @pytest.mark.parametrize(
     "replace_qos", [False, True], ids=["keep_list", "replace_list"]
 )
@@ -126,7 +134,9 @@ def test_update_rejects_inaccessible_qos(access, replace_qos):
     ), "Rejected update still changed the QOS"
 
 
-@pytest.mark.parametrize("access, qos", [("allow", high_qos), ("deny", high_qos)])
+@pytest.mark.parametrize(
+    "access, qos", [("allow", high_qos), ("deny", high_qos), ("low", low_qos)]
+)
 def test_update_replaces_list_with_allowed_single_qos(access, qos):
     """A replacement must be checked without the old list's forbidden QOS."""
     job_id = _submit()
