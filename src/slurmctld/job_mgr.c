@@ -19797,6 +19797,8 @@ extern bool job_hold_requeue(job_record_t *job_ptr)
 		job_ptr->details->begin_time =
 			calc_next_cron_start(job_ptr->details->crontab_entry,
 					     0);
+		/* next run starts with a fresh launch failure count */
+		job_ptr->batch_flag = 1;
 	} else if (job_ptr->bit_flags & CRON_JOB) {
 		/*
 		 * Skip requeuing this instead of crashing.
