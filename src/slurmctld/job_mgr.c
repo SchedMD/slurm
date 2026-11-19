@@ -13469,7 +13469,7 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 				      0, &new_qos_list, &new_qos_ptr, resv_name,
 				      use_assoc_ptr, privileged, true);
 		if ((error_code == SLURM_SUCCESS) && new_qos_ptr) {
-			if (!new_qos_list &&
+			if (!new_qos_list && !job_ptr->qos_list &&
 			    (job_ptr->qos_ptr == new_qos_ptr)) {
 				sched_debug("%s: new QOS identical to old QOS %pJ",
 					    __func__, job_ptr);
