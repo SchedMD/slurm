@@ -20,6 +20,11 @@ from .conftest import (
 pytestmark = pytest.mark.slow
 
 
+def _has_issue_51550():
+    """Return True if scontrol misses the stepmgr steps of remote jobs."""
+    return atf.get_version("bin/scontrol") < (26, 11, 1)
+
+
 def test_federated_scontrol_output(federation_setup, cleanup):
     """Test federated scontrol show jobs output."""
     # ji3 stays federation-wide for the --sibling test below.
@@ -62,10 +67,13 @@ def test_federated_scontrol_output(federation_setup, cleanup):
             ), f"Running job {jid} not found on {cluster}:\n{result}"
 
     # With stepmgr the steps are only shown when the job is given (see squeue.1).
-    # The job of the local cluster first, as the ones of the others fail below.
+    # The job of the local cluster first, as the ones of the others fail below
+    # on versions without the fix of issue 51550.
     for jid in [ji0, ji1, ji2]:
-        if jid != ji0 and atf.config_parameter_includes(
-            "SlurmctldParameters", "enable_stepmgr"
+        if (
+            jid != ji0
+            and atf.config_parameter_includes("SlurmctldParameters", "enable_stepmgr")
+            and _has_issue_51550()
         ):
             pytest.xfail(
                 "Issue 51550: the federated view of the steps of a job of another"
