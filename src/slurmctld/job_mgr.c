@@ -1199,6 +1199,13 @@ static int _find_job_part(void *x, void *arg)
 
 	if ((job_ptr->part_ptr == arg) && !IS_JOB_FINISHED(job_ptr))
 		return 1; /* match */
+
+	/* A pending job can start in any of the partitions it lists */
+	if (IS_JOB_PENDING(job_ptr) && job_ptr->part_ptr_list &&
+	    list_find_first(job_ptr->part_ptr_list, slurm_find_ptr_in_list,
+			    arg))
+		return 1;
+
 	return 0;
 }
 
@@ -2894,15 +2901,14 @@ static int _foreach_kill_job_by_part_name(void *x, void *arg)
 		} else if (rebuild_name_list) {
 			if (list_count(job_ptr->part_ptr_list) > 0) {
 				/*
-				 * rebuild_job_part_list() repoints part_ptr to
-				 * the list head for a pending job, else keeps the
-				 * allocated one. The deleted partition is always a
-				 * secondary one (partition_in_use() blocks
-				 * deleting the allocated one), so a running or
-				 * suspended job is not killed. A completing job
-				 * whose allocated partition was the one deleted
-				 * falls through to the NULL part_ptr assignment
-				 * below.
+				 * partition_in_use() blocks deleting a
+				 * partition that a pending job lists or a
+				 * running or suspended job is allocated, so
+				 * no such job is killed here:
+				 * rebuild_job_part_list() keeps the allocated
+				 * partition. A completing job whose allocated
+				 * partition was the one deleted falls through
+				 * to the NULL part_ptr assignment.
 				 */
 				rebuild_job_part_list(job_ptr);
 			} else {
