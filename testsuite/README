@@ -722,6 +722,7 @@ test_102_28  Test reservation KV is not stored without AccountingStoreFlags=resv
 test_102_29  Test sacctmgr show event names the user that set a node's reason
 test_102_30  Test sacctmgr archive dump and load of each record type
 test_102_31  Test sacctmgr archive dump and load of usage records
+test_102_32  Test coordinators can not raise limits above their parent's limits
 
 test_103_#   Testing of salloc options.
 =======================================
