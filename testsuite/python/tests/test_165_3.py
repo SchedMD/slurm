@@ -477,27 +477,22 @@ def test_requeued_multi_partition_restores_partition_list():
     )
 
 
-def test_delete_secondary_partition_keeps_pending_job_partition():
-    """Deleting a secondary partition keeps a pending job's primary partition.
+def test_delete_partition_refused_for_pending_job():
+    """Deleting a partition that a pending job lists is refused.
 
-    A pending job's part_ptr is the sorted list head (pthigh), now set by
-    rebuild_job_part_list() rather than an explicit peek in the delete handler.
-    Deleting the middle secondary (ptmid) goes through
-    _foreach_kill_job_by_part_name(), which rebuilds the list and must keep
-    part_ptr on the surviving head and the string in PriorityTier order
-    (pthigh,ptmid,ptlow -> pthigh,ptlow). Deleting the primary (pthigh) is
-    refused, since a pending job's part_ptr marks it in use.
+    A pending multi-partition job can start in any partition it lists, so none
+    of them can be deleted, whichever one the scheduler tried last. Once the
+    job no longer lists a partition, that partition can be deleted.
     """
 
-    # Fill every node so the multi-partition job cannot start and stays pending.
-    # The blockers run in ptlow (which spans all nodes) so none of them holds
-    # ptmid or pthigh as its part_ptr, leaving both deletable as far as job use
-    # is concerned.
     atf.require_version(
-        (26, 11),
-        reason="Issue 50290: pending job's partition list in PriorityTier order",
+        (26, 11, 1),
+        reason="Issue 51406: pending job blocks all listed partitions since 26.11.1",
     )
 
+    # Fill every node so the multi-partition job cannot start and stays pending.
+    # The blockers run in ptlow (which spans all nodes), so only the pending job
+    # uses ptmid and pthigh.
     for node in ("node1", "node2", "node3"):
         blocker_id = atf.submit_job_sbatch(
             f"-p ptlow -w {node} -J blocker -t 10 --wrap='sleep infinity'",
@@ -514,30 +509,30 @@ def test_delete_secondary_partition_keeps_pending_job_partition():
         job_id, "PENDING"
     ), "Multi-partition job should be pending while every node is busy"
 
-    # The pending job lists all partitions in PriorityTier order; the head
-    # (pthigh) is its primary partition.
-    partition = atf.get_job_parameter(job_id, "Partition")
-    assert partition == "pthigh,ptmid,ptlow", (
-        f"Pending multi-partition job should list its partitions in PriorityTier "
-        f"order, got {partition}"
-    )
+    for partition in ("pthigh", "ptmid"):
+        result = atf.run_command(
+            f"scontrol delete PartitionName={partition}",
+            user=atf.properties["slurm-user"],
+            xfail=True,
+        )
+        assert (
+            result["exit_code"] != 0
+        ), f"Deleting {partition}, listed by a pending job, should fail"
+        assert (
+            "in use" in result["stderr"].lower()
+        ), f"Expected a partition-in-use error, got: {result['stderr']}"
 
-    # Deleting the primary partition (the pending job's part_ptr) is refused
-    # because a pending job marks it in use.
-    result = atf.run_command(
-        "scontrol delete PartitionName=pthigh",
+    partition = atf.get_job_parameter(job_id, "Partition")
+    assert (
+        partition == "pthigh,ptmid,ptlow"
+    ), f"Pending job should still list all its partitions, got {partition}"
+
+    # Once the pending job no longer lists ptmid, the delete is allowed.
+    atf.run_command(
+        f"scontrol update JobId={job_id} Partition=pthigh,ptlow",
+        fatal=True,
         user=atf.properties["slurm-user"],
     )
-    assert (
-        result["exit_code"] != 0
-    ), "Deleting the primary partition of a pending job should fail"
-    assert (
-        "in use" in result["stderr"].lower()
-    ), f"Expected a partition-in-use error, got: {result['stderr']}"
-
-    # Deleting the middle secondary (ptmid) is allowed and must rebuild the
-    # partition list, dropping ptmid and keeping PriorityTier order, with the
-    # primary partition (the head, pthigh) unchanged.
     atf.run_command(
         "scontrol delete PartitionName=ptmid",
         fatal=True,
@@ -545,9 +540,8 @@ def test_delete_secondary_partition_keeps_pending_job_partition():
     )
     assert atf.wait_for_job_state(
         job_id, "PENDING"
-    ), "Job should stay pending after deleting a secondary partition"
+    ), "Job should stay pending after deleting a partition it no longer lists"
     partition = atf.get_job_parameter(job_id, "Partition")
-    assert partition == "pthigh,ptlow", (
-        f"Deleting the middle secondary should drop ptmid and keep PriorityTier "
-        f"order, got {partition}"
-    )
+    assert (
+        partition == "pthigh,ptlow"
+    ), f"Pending job should list its remaining partitions, got {partition}"
