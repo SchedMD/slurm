@@ -7577,6 +7577,71 @@ static char *_make_tres_str(char *spec, int tres_pos)
 			      assoc_mgr_tres_name_array[tres_pos]);
 }
 
+/*
+ * Check the group limits of one ancestor. Group limits are not propagated to
+ * children, slurmctld checks every association up the tree, so a new limit
+ * can not be above any of them.
+ * IN assoc - association with the new limits
+ * IN ancestor - ancestor association to compare against
+ * OUT str - name of the limit that would be increased, if any
+ * RET true if a limit in assoc is above the same limit in ancestor
+ * NOTE: needs ASSOC_LOCK and TRES_LOCK read locks
+ */
+static bool _check_grp_lim_incr(slurmdb_assoc_rec_t *assoc,
+				slurmdb_assoc_rec_t *ancestor, char **str)
+{
+	int tres_pos = 0;
+
+	if (_check_incr(assoc->grp_jobs, ancestor->grp_jobs)) {
+		if (str)
+			*str = xstrdup("GrpJobs");
+		return true;
+	}
+	if (_check_incr(assoc->grp_jobs_accrue, ancestor->grp_jobs_accrue)) {
+		if (str)
+			*str = xstrdup("GrpJobsAccrue");
+		return true;
+	}
+	if (_check_incr(assoc->grp_submit_jobs, ancestor->grp_submit_jobs)) {
+		if (str)
+			*str = xstrdup("GrpSubmitJobs");
+		return true;
+	}
+	if (_check_incr(assoc->grp_wall, ancestor->grp_wall)) {
+		if (str)
+			*str = xstrdup("GrpWall");
+		return true;
+	}
+	if (assoc->grp_tres_ctld) {
+		if (_find_tres_incr(assoc->grp_tres_ctld,
+				    ancestor->grp_tres_ctld, &tres_pos)) {
+			if (str)
+				*str = _make_tres_str("GrpTRES", tres_pos);
+			return true;
+		}
+	}
+	if (assoc->grp_tres_mins_ctld) {
+		if (_find_tres_incr(assoc->grp_tres_mins_ctld,
+				    ancestor->grp_tres_mins_ctld, &tres_pos)) {
+			if (str)
+				*str = _make_tres_str("GrpTRESMins", tres_pos);
+			return true;
+		}
+	}
+	if (assoc->grp_tres_run_mins_ctld) {
+		if (_find_tres_incr(assoc->grp_tres_run_mins_ctld,
+				    ancestor->grp_tres_run_mins_ctld,
+				    &tres_pos)) {
+			if (str)
+				*str = _make_tres_str("GrpTRESRunMins",
+						      tres_pos);
+			return true;
+		}
+	}
+
+	return false;
+}
+
 extern bool assoc_mgr_check_assoc_lim_incr(slurmdb_assoc_rec_t *assoc,
 					   char **str, bool assoc_tres_locked)
 {
@@ -7632,28 +7697,40 @@ extern bool assoc_mgr_check_assoc_lim_incr(slurmdb_assoc_rec_t *assoc,
 	if (!parent || (parent == curr))
 		goto end_it;
 
-	if ((rc = _check_incr(assoc->grp_jobs, parent->grp_jobs))) {
-		if (str)
-			*str = xstrdup("GrpJobs");
-		goto end_it;
+	/*
+	 * Grp limits apply at every level above, not just the parent.
+	 * Skip checking Grp limits if none are modified or only being reset
+	 */
+	if ((assoc->grp_jobs < NO_VAL) || (assoc->grp_jobs_accrue < NO_VAL) ||
+	    (assoc->grp_submit_jobs < NO_VAL) || (assoc->grp_wall < NO_VAL) ||
+	    assoc->grp_tres || assoc->grp_tres_mins ||
+	    assoc->grp_tres_run_mins) {
+		if (assoc->grp_tres)
+			assoc_mgr_set_tres_cnt_array(&assoc->grp_tres_ctld,
+						     assoc->grp_tres,
+						     INFINITE64, 1, false,
+						     NULL);
+		if (assoc->grp_tres_mins)
+			assoc_mgr_set_tres_cnt_array(&assoc->grp_tres_mins_ctld,
+						     assoc->grp_tres_mins,
+						     INFINITE64, 1, false,
+						     NULL);
+		if (assoc->grp_tres_run_mins)
+			assoc_mgr_set_tres_cnt_array(
+				&assoc->grp_tres_run_mins_ctld,
+				assoc->grp_tres_run_mins, INFINITE64, 1, false,
+				NULL);
+
+		for (slurmdb_assoc_rec_t *ancestor = parent; ancestor;
+		     ancestor = _find_assoc_parent(ancestor, true)) {
+			if ((rc = _check_grp_lim_incr(assoc, ancestor, str)))
+				goto end_it;
+			/* _find_assoc_parent() returns itself at the top */
+			if (!ancestor->parent_id)
+				break;
+		}
 	}
-	if ((rc = _check_incr(assoc->grp_jobs_accrue,
-			      parent->grp_jobs_accrue))) {
-		if (str)
-			*str = xstrdup("GrpJobsAccrue");
-		goto end_it;
-	}
-	if ((rc = _check_incr(assoc->grp_submit_jobs,
-			      parent->grp_submit_jobs))) {
-		if (str)
-			*str = xstrdup("GrpSubmitJobs");
-		goto end_it;
-	}
-	if ((rc = _check_incr(assoc->grp_wall, parent->grp_wall))) {
-		if (str)
-			*str = xstrdup("GrpWall");
-		goto end_it;
-	}
+
 	if ((rc = _check_incr(assoc->max_jobs, parent->max_jobs))) {
 		if (str)
 			*str = xstrdup("MaxJobs");
@@ -7692,42 +7769,6 @@ extern bool assoc_mgr_check_assoc_lim_incr(slurmdb_assoc_rec_t *assoc,
 
 	/* parent assoc will already have *ctld arrays filled in */
 
-	if (assoc->grp_tres) {
-		assoc_mgr_set_tres_cnt_array(&assoc->grp_tres_ctld,
-					     assoc->grp_tres, INFINITE64, 1,
-					     false, NULL);
-		if ((rc = _find_tres_incr(assoc->grp_tres_ctld,
-					  parent->grp_tres_ctld, &tres_pos))) {
-			if (str)
-				*str = _make_tres_str("GrpTRES", tres_pos);
-			goto end_it;
-		}
-	}
-	if (assoc->grp_tres_mins) {
-		assoc_mgr_set_tres_cnt_array(&assoc->grp_tres_mins_ctld,
-					     assoc->grp_tres_mins, INFINITE64,
-					     1, false, NULL);
-		if ((rc = _find_tres_incr(assoc->grp_tres_mins_ctld,
-					  parent->grp_tres_mins_ctld,
-					  &tres_pos))) {
-			if (str)
-				*str = _make_tres_str("GrpTRESMins", tres_pos);
-			goto end_it;
-		}
-	}
-	if (assoc->grp_tres_run_mins) {
-		assoc_mgr_set_tres_cnt_array(&assoc->grp_tres_run_mins_ctld,
-					     assoc->grp_tres_run_mins,
-					     INFINITE64, 1, false, NULL);
-		if ((rc = _find_tres_incr(assoc->grp_tres_run_mins_ctld,
-					  parent->grp_tres_run_mins_ctld,
-					  &tres_pos))) {
-			if (str)
-				*str = _make_tres_str("GrpTRESRunMins",
-						      tres_pos);
-			goto end_it;
-		}
-	}
 	if (assoc->max_tres_mins_pj) {
 		assoc_mgr_set_tres_cnt_array(&assoc->max_tres_mins_ctld,
 					     assoc->max_tres_mins_pj,
