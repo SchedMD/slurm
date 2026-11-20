@@ -7470,11 +7470,22 @@ extern void assoc_mgr_set_job_tres_alloc_str(job_record_t *job_ptr,
 		assoc_mgr_unlock(&locks);
 }
 
-static bool _check_incr(uint32_t a, uint32_t b)
+/*
+ * Check if a new limit is an increase above the parent's.
+ * IN new_limit - limit the request leaves the association with
+ * IN parent_limit - limit to stay within
+ * RET true if new_limit is above the parent_limit
+ */
+static bool _check_incr(uint32_t new_limit, uint32_t parent_limit)
 {
-	if ((a != NO_VAL) && (a != INFINITE) &&
-	    (b != NO_VAL) && (b != INFINITE) &&
-	    (a > b))
+	/*
+	 * NO_VAL - nothing set so no comparison needed
+	 * INFINITE - if parent, no limit so can't be increased,
+	 *	          if new, it will just inherit the parent's limit anyway
+	 */
+	if ((new_limit != NO_VAL) && (new_limit != INFINITE) &&
+	    (parent_limit != NO_VAL) && (parent_limit != INFINITE) &&
+	    (new_limit > parent_limit))
 		return true;
 	return false;
 }
@@ -7484,45 +7495,43 @@ static bool _check_incr(uint32_t a, uint32_t b)
  * half-life that is inverted from every other limit: a longer half-life makes
  * the quota replenish more slowly, and 0 means it never replenishes at all, so
  * those are the constrictive directions and a shorter one is what to refuse.
+ * IN new_limit - TRES half-lives the request leaves the association with
+ * IN parent_limit - the parent's half-lives, NULL if it has none
+ * OUT tres_pos - position of the TRES that is less constrictive, if any
+ * RET true if a TRES is less constrictive than the parent's
  */
-static bool _find_tres_decay_hl_decr(uint64_t *a, uint64_t *b, int *tres_pos)
+static bool _find_tres_decay_hl_decr(uint64_t *new_limit,
+				     uint64_t *parent_limit, int *tres_pos)
 {
 	for (int i = 0; i < g_tres_count; i++) {
-		bool cur_set = b && (b[i] != NO_VAL64);
-
-		/* Nothing asked for on this TRES, and no override to lose. */
-		if ((a[i] == NO_VAL64) && !cur_set)
-			continue;
+		/* A NULL array means no TRES on that record has one at all. */
+		bool parent_set = parent_limit && (parent_limit[i] != NO_VAL64);
 
 		/*
-		 * A requested NO_VAL64 with an override currently in place is
-		 * an explicit removal (TresDecayHalfLife=<tres>=-1). Losing
-		 * that override falls back to whatever this TRES inherits --
-		 * possibly PriorityDecayHalfLife, which slurmdbd cannot see
-		 * -- so it can never be shown to be no more constrictive.
-		 * Refuse it the same as asking for NO_VAL64 outright.
+		 * Either no limit was originally set on this TRES, or it was
+		 * reset and is defaulting to PriorityDecayHalfLife which the
+		 * parent is also using. So it will still be just as restrictive
+		 * as the parent.
 		 */
-		if (a[i] == NO_VAL64) {
-			*tres_pos = i;
-			return true;
-		}
+		if (new_limit[i] == NO_VAL64)
+			continue;
 
 		/* Never decaying is the most constrictive value there is. */
-		if (!a[i])
+		if (!new_limit[i])
 			continue;
 
 		/*
-		 * Nothing above sets this TRES, so what it inherits is
+		 * Nothing above sets this TRES, so what it currently uses is
 		 * PriorityDecayHalfLife, which slurmdbd does not have. Refuse
-		 * rather than compare against a value we cannot see. A NULL
-		 * array means no TRES on that record has one at all.
+		 * rather than allow a limit that may be less restrictive than
+		 * PriorityDecayHalfLife since we can not compare.
 		 */
-		if (!cur_set) {
+		if (!parent_set) {
 			*tres_pos = i;
 			return true;
 		}
 
-		if (!b[i] || (a[i] < b[i])) {
+		if (!parent_limit[i] || (new_limit[i] < parent_limit[i])) {
 			*tres_pos = i;
 			return true;
 		}
@@ -7531,15 +7540,32 @@ static bool _find_tres_decay_hl_decr(uint64_t *a, uint64_t *b, int *tres_pos)
 	return false;
 }
 
-static bool _find_tres_incr(uint64_t *a, uint64_t *b, int *tres_pos)
+/*
+ * Check if any TRES in new_limits is an increase above the same TRES in
+ * parent_limits.
+ * IN new_limits - TRES limits the request leaves the association with
+ * IN parent_limits - TRES limits to stay within
+ * OUT tres_pos - position of the TRES that is above, if any
+ * RET true if a TRES is above both the parent's and the current limit
+ */
+static bool _find_tres_incr(uint64_t *new_limits, uint64_t *parent_limits,
+			    int *tres_pos)
 {
-	for (int i = 0; i < g_tres_count; i++)
-		if ((a[i] != NO_VAL64) && (a[i] != INFINITE64) &&
-		    (b[i] != NO_VAL64) && (b[i] != INFINITE64) &&
-		    (a[i] > b[i])) {
+	for (int i = 0; i < g_tres_count; i++) {
+		/*
+		 * NO_VAL64 - nothing set so no comparison needed
+		 * INFINITE64 - if parent, no limit so can't be increased,
+		 *		if new, it will just inherit the parent's limit
+		 */
+		if ((new_limits[i] != NO_VAL64) &&
+		    (new_limits[i] != INFINITE64) &&
+		    (parent_limits[i] != NO_VAL64) &&
+		    (parent_limits[i] != INFINITE64) &&
+		    (new_limits[i] > parent_limits[i])) {
 			*tres_pos = i;
 			return true;
 		}
+	}
 	return false;
 }
 
@@ -7554,7 +7580,7 @@ static char *_make_tres_str(char *spec, int tres_pos)
 extern bool assoc_mgr_check_assoc_lim_incr(slurmdb_assoc_rec_t *assoc,
 					   char **str, bool assoc_tres_locked)
 {
-	slurmdb_assoc_rec_t *curr;
+	slurmdb_assoc_rec_t *curr = NULL, *parent = NULL;
 	bool rc = false;
 	int tres_pos = 0;
 	/* tres read lock needed to look up tres name */
@@ -7576,67 +7602,102 @@ extern bool assoc_mgr_check_assoc_lim_incr(slurmdb_assoc_rec_t *assoc,
 	if (!curr)
 		goto end_it;
 
-	if ((rc = _check_incr(assoc->grp_jobs, curr->grp_jobs))) {
+	/*
+	 * A request that moves an account carries the new parent, curr still
+	 * has the old one until the move is committed. A user association can
+	 * not be moved under a different parent account, so ignore parent_acct
+	 * if it is somehow set.
+	 */
+	if (assoc->parent_acct && !curr->user) {
+		slurmdb_assoc_rec_t new_parent = {
+			.acct = assoc->parent_acct,
+			.cluster = assoc->cluster,
+			.uid = NO_VAL,
+		};
+
+		parent = _find_assoc_rec(&new_parent);
+		if (!parent) {
+			error("Can not check the limits against parent account %s, it was not found",
+			      assoc->parent_acct);
+			if (str)
+				*str = xstrdup("limits");
+			rc = true;
+			goto end_it;
+		}
+	} else {
+		parent = _find_assoc_parent(curr, true);
+	}
+
+	/* No parent (root), so there is nothing to compare against. */
+	if (!parent || (parent == curr))
+		goto end_it;
+
+	if ((rc = _check_incr(assoc->grp_jobs, parent->grp_jobs))) {
 		if (str)
 			*str = xstrdup("GrpJobs");
 		goto end_it;
 	}
-	if ((rc = _check_incr(assoc->grp_jobs_accrue, curr->grp_jobs_accrue))) {
+	if ((rc = _check_incr(assoc->grp_jobs_accrue,
+			      parent->grp_jobs_accrue))) {
 		if (str)
 			*str = xstrdup("GrpJobsAccrue");
 		goto end_it;
 	}
-	if ((rc = _check_incr(assoc->grp_submit_jobs, curr->grp_submit_jobs))) {
+	if ((rc = _check_incr(assoc->grp_submit_jobs,
+			      parent->grp_submit_jobs))) {
 		if (str)
 			*str = xstrdup("GrpSubmitJobs");
 		goto end_it;
 	}
-	if ((rc = _check_incr(assoc->grp_wall, curr->grp_wall))) {
+	if ((rc = _check_incr(assoc->grp_wall, parent->grp_wall))) {
 		if (str)
 			*str = xstrdup("GrpWall");
 		goto end_it;
 	}
-	if ((rc = _check_incr(assoc->max_jobs, curr->max_jobs))) {
+	if ((rc = _check_incr(assoc->max_jobs, parent->max_jobs))) {
 		if (str)
 			*str = xstrdup("MaxJobs");
 		goto end_it;
 	}
-	if ((rc = _check_incr(assoc->max_jobs_accrue, curr->max_jobs_accrue))) {
+	if ((rc = _check_incr(assoc->max_jobs_accrue,
+			      parent->max_jobs_accrue))) {
 		if (str)
 			*str = xstrdup("MaxJobsAccrue");
 		goto end_it;
 	}
-	if ((rc = _check_incr(assoc->min_prio_thresh, curr->min_prio_thresh))) {
+	if ((rc = _check_incr(assoc->min_prio_thresh,
+			      parent->min_prio_thresh))) {
 		if (str)
 			*str = xstrdup("MinPrioThreshold");
 		goto end_it;
 	}
-	if ((rc = _check_incr(assoc->max_submit_jobs, curr->max_submit_jobs))) {
+	if ((rc = _check_incr(assoc->max_submit_jobs,
+			      parent->max_submit_jobs))) {
 		if (str)
 			*str = xstrdup("MaxSubmitJobs");
 		goto end_it;
 	}
-	if ((rc = _check_incr(assoc->max_wall_pj, curr->max_wall_pj))) {
+	if ((rc = _check_incr(assoc->max_wall_pj, parent->max_wall_pj))) {
 		if (str)
 			*str = xstrdup("MaxWall");
 		goto end_it;
 	}
 	/* priority 0 is infinite so skip check if so */
-	if ((curr->priority != 0) &&
-	    (rc = _check_incr(assoc->priority, curr->priority))) {
+	if (parent->priority &&
+	    (rc = _check_incr(assoc->priority, parent->priority))) {
 		if (str)
 			*str = xstrdup("Priority");
 		goto end_it;
 	}
 
-	/* curr assoc will already have *ctld arrays filled in */
+	/* parent assoc will already have *ctld arrays filled in */
 
 	if (assoc->grp_tres) {
 		assoc_mgr_set_tres_cnt_array(&assoc->grp_tres_ctld,
 					     assoc->grp_tres, INFINITE64, 1,
 					     false, NULL);
 		if ((rc = _find_tres_incr(assoc->grp_tres_ctld,
-					  curr->grp_tres_ctld, &tres_pos))) {
+					  parent->grp_tres_ctld, &tres_pos))) {
 			if (str)
 				*str = _make_tres_str("GrpTRES", tres_pos);
 			goto end_it;
@@ -7647,7 +7708,7 @@ extern bool assoc_mgr_check_assoc_lim_incr(slurmdb_assoc_rec_t *assoc,
 					     assoc->grp_tres_mins, INFINITE64,
 					     1, false, NULL);
 		if ((rc = _find_tres_incr(assoc->grp_tres_mins_ctld,
-					  curr->grp_tres_mins_ctld,
+					  parent->grp_tres_mins_ctld,
 					  &tres_pos))) {
 			if (str)
 				*str = _make_tres_str("GrpTRESMins", tres_pos);
@@ -7659,7 +7720,7 @@ extern bool assoc_mgr_check_assoc_lim_incr(slurmdb_assoc_rec_t *assoc,
 					     assoc->grp_tres_run_mins,
 					     INFINITE64, 1, false, NULL);
 		if ((rc = _find_tres_incr(assoc->grp_tres_run_mins_ctld,
-					  curr->grp_tres_run_mins_ctld,
+					  parent->grp_tres_run_mins_ctld,
 					  &tres_pos))) {
 			if (str)
 				*str = _make_tres_str("GrpTRESRunMins",
@@ -7673,7 +7734,7 @@ extern bool assoc_mgr_check_assoc_lim_incr(slurmdb_assoc_rec_t *assoc,
 					     INFINITE64,
 					     1, false, NULL);
 		if ((rc = _find_tres_incr(assoc->max_tres_mins_ctld,
-					  curr->max_tres_mins_ctld,
+					  parent->max_tres_mins_ctld,
 					  &tres_pos))) {
 			if (str)
 				*str = _make_tres_str("MaxTRESMins", tres_pos);
@@ -7685,7 +7746,7 @@ extern bool assoc_mgr_check_assoc_lim_incr(slurmdb_assoc_rec_t *assoc,
 					     assoc->max_tres_run_mins,
 					     INFINITE64, 1, false, NULL);
 		if ((rc = _find_tres_incr(assoc->max_tres_run_mins_ctld,
-					  curr->max_tres_run_mins_ctld,
+					  parent->max_tres_run_mins_ctld,
 					  &tres_pos))) {
 			if (str)
 				*str = _make_tres_str("MaxTRESRunMins",
@@ -7698,7 +7759,7 @@ extern bool assoc_mgr_check_assoc_lim_incr(slurmdb_assoc_rec_t *assoc,
 					     assoc->max_tres_pj, INFINITE64, 1,
 					     false, NULL);
 		if ((rc = _find_tres_incr(assoc->max_tres_ctld,
-					  curr->max_tres_ctld, &tres_pos))) {
+					  parent->max_tres_ctld, &tres_pos))) {
 			if (str)
 				*str = _make_tres_str("MaxTRES", tres_pos);
 			goto end_it;
@@ -7709,7 +7770,8 @@ extern bool assoc_mgr_check_assoc_lim_incr(slurmdb_assoc_rec_t *assoc,
 					     assoc->max_tres_pn, INFINITE64, 1,
 					     false, NULL);
 		if ((rc = _find_tres_incr(assoc->max_tres_pn_ctld,
-					  curr->max_tres_pn_ctld, &tres_pos))) {
+					  parent->max_tres_pn_ctld,
+					  &tres_pos))) {
 			if (str)
 				*str = _make_tres_str("MaxTRESPn", tres_pos);
 			goto end_it;
@@ -7720,7 +7782,7 @@ extern bool assoc_mgr_check_assoc_lim_incr(slurmdb_assoc_rec_t *assoc,
 					     assoc->tres_decay_hl, NO_VAL64, 1,
 					     false, NULL);
 		if ((rc = _find_tres_decay_hl_decr(assoc->tres_decay_hl_ctld,
-						   curr->tres_decay_hl_ctld,
+						   parent->tres_decay_hl_ctld,
 						   &tres_pos))) {
 			if (str)
 				*str = _make_tres_str("TresDecayHalfLife",
