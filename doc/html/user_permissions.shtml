@@ -34,8 +34,29 @@ For configuration information, see
 users or sub-accounts to the account they are coordinator over.
 This should be a trusted person since they can change limits on account and
 user associations, as well as cancel, requeue or reassign accounts of jobs
-inside their realm. Note that a coordinator may not increase job limits above
-the parent ones.</p>
+inside their realm. A coordinator may not raise a limit above what the parent
+account allows. Limits are checked as follows:</p>
+
+<ul>
+<li>A <b>Grp*</b> limit, such as <b>GrpJobs</b> or <b>GrpTRES</b>, may not be
+raised above the most restrictive value set on any ancestor account. These
+limits are enforced at every level of the account tree.</li>
+<li>A <b>Max*</b> limit, such as <b>MaxJobs</b> or <b>MaxTRES</b>, may not be
+raised above the value of its parent account.
+<b>Priority</b> is checked the same way, but a parent <b>Priority</b> of 0 does
+not bound a child's <b>Priority</b>.</li>
+<li>A <b>MinPrioThreshold</b> may not be lowered below the value of its parent
+account, since a higher threshold is more restrictive.</li>
+<li>A limit that is already above the parent's, for example one set by an
+administrator, may still be lowered.</li>
+<li>When a single update both moves an account (<b>Parent</b>=...) and sets
+limits, the new limits are checked against the new parent's limits or current
+limits if set, which ever is less restrictive. The move itself, and the limits
+the update does not set, are not checked.</li>
+<li>A <b>TresDecayHalfLife</b> may be lengthened but not shortened beyond its
+parent account limit.
+See <a href="sacctmgr.html#OPT_TresDecayHalfLife">sacctmgr</a>.</li>
+</ul>
 
 <p>Set using a table in Slurm's database defining users and accounts for
 which they can serve as coordinators.
