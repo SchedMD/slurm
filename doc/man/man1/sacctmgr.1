@@ -279,6 +279,25 @@ add users or sub\-accounts to the account they are coordinator over.
 This should be a trusted person since they can change limits on
 account and user associations, as well as cancel, requeue or reassign
 accounts of jobs inside their realm.
+
+\fBNOTE\fR: A coordinator may not raise a limit above what the parent account
+allows.
+A group limit (\fBGrpJobs\fR, \fBGrpTRES\fR, etc.) may not be raised above the
+most restrictive value set on any ancestor account, since these are enforced at
+every level of the account tree.
+A \fBMax\fR limit (\fBMaxJobs\fR, \fBMaxTRES\fR, etc.) or \fBPriority\fR may
+not be raised above the value of its parent account.
+A parent \fBPriority\fR of 0 does not bound a child's \fBPriority\fR.
+A \fBMinPrioThreshold\fR may not be lowered below the value of its parent
+account, since a higher threshold is more restrictive.
+A limit that is already above the parent's, for example one set by an
+administrator, may still be lowered.
+When a single \fBmodify\fR both moves an account (\fBParent\fR=...) and sets
+limits, the new limits are checked against the new parent's limits or current
+limits if set, which ever is less restrictive. The move itself, and the limits
+the update does not set, are not checked.
+A \fBTresDecayHalfLife\fR may be lengthened but not shortened beyond its parent
+account limit. See its entry below.
 .IP
 
 .TP
