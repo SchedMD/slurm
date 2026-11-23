@@ -3428,7 +3428,7 @@ for maintenance.
 
 .TP
 \fBLICENSE_ONLY\fR
-See \fIANY_NODES\fR.
+Alias for \fBANY_NODES\fR.
 .IP
 
 .TP
@@ -3637,7 +3637,7 @@ after the resource, for example "Licenses=power(rack1):10". See
 A new reservation must specify one or more resource to be included: NodeCnt,
 Nodes and/or Licenses.
 If a reservation includes Licenses, but no NodeCnt or Nodes, then the option
-\fIFlags=LICENSE_ONLY\fP must also be specified.
+\fBFlags=ANY_NODES\fR (or its \fBLICENSE_ONLY\fR alias) must also be specified.
 Jobs using this reservation are not restricted to these licenses, but may
 use these reserved licenses plus any which are generally available.
 .IP
