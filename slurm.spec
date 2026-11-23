@@ -136,6 +136,10 @@ Obsoletes: slurm-plugins <= %{version}
 %define use_mysql_community %(perl -e '`rpm -q mysql-community-devel`; print !$?;')
 # Oracle mysql commercial
 %define use_mysql_commercial %(perl -e '`rpm -q mysql-commercial-devel`; print !$?;')
+# Versioned packages (e.g. mysql8.4-devel, mariadb11.8-devel) only provide these.
+# The capabilities are unversioned, so require the providing package by name.
+%define mysql_devel_any %(perl -e '@n = split " ", qx{rpm -q --whatprovides mysql-devel-any --qf "%%{NAME} "}; print $? ? "" : $n[0];')
+%define use_mariadb_devel_any %(perl -e '`rpm -q --whatprovides mariadb-devel-any`; print !$?;')
 
 %if 0%{?use_mysql_devel}
 BuildRequires: mysql-devel >= 8.0.21
@@ -153,7 +157,15 @@ BuildRequires: libmariadb-devel
 %if 0%{?use_MariaDB_devel}
 BuildRequires: MariaDB-devel >= 10.2.7
 %else
+%if "%{mysql_devel_any}" != ""
+BuildRequires: %{mysql_devel_any} >= 8.0.21
+%else
+%if 0%{?use_mariadb_devel_any}
+BuildRequires: pkgconfig(mariadb) >= 10.2.7
+%else
 BuildRequires: mariadb-devel >= 10.2.7
+%endif
+%endif
 %endif
 %endif
 %endif
