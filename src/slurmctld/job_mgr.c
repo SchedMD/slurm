@@ -13831,7 +13831,7 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 		}
 		if (job_desc->num_tasks == detail_ptr->num_tasks)
 			job_desc->num_tasks = NO_VAL;	/* Unchanged */
-		if ((job_desc->min_cpus == detail_ptr->min_cpus) ||
+		if ((job_desc->min_cpus == detail_ptr->orig_min_cpus) ||
 		    (job_desc->min_cpus == 0)) /* Unchanged */
 			job_desc->min_cpus = NO_VAL;
 		if (job_desc->min_nodes == detail_ptr->min_nodes)
@@ -14310,7 +14310,8 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 	if (error_code != SLURM_SUCCESS)
 		goto fini;
 
-	if (save_min_cpus && (detail_ptr->min_cpus != save_min_cpus)) {
+	if (save_min_cpus &&
+	    (detail_ptr->orig_min_cpus != job_desc->min_cpus)) {
 		info("%s: setting min_cpus from %u to %u for %pJ",
 		     __func__, save_min_cpus, detail_ptr->min_cpus, job_ptr);
 		job_ptr->limit_set.tres[TRES_ARRAY_CPU] =
