@@ -93,6 +93,20 @@ def job_id(setup):
     return job_id
 
 
+@pytest.fixture
+def memory_capped_cpu_job(setup):
+    """A held job whose CPU count is raised by MaxMemPerCPU."""
+    job_id = atf.submit_job_sbatch(
+        "--hold --nodes=1 --ntasks=1 --cpus-per-task=1 --partition=part_capped "
+        f'--mem-per-cpu={DEF_MEM_HIGH} --wrap "sleep infinity"',
+        fatal=True,
+    )
+    assert (
+        atf.get_job_parameter(job_id, "CPUs/Task") == 2
+    ), "The memory cap must raise the effective CPU count before the update"
+    return job_id
+
+
 def move_to_part_high(job_id):
     """Move the job to part_high, which has a different memory default."""
 
@@ -214,3 +228,30 @@ def test_update_memory_matches_derived_limit(setup):
     assert (
         atf.get_job_parameter(job_id, "CPUs/Task") == 1
     ), "Moving to an uncapped partition must preserve the original CPU request"
+
+
+@pytest.mark.skipif(
+    atf.get_version() < (27, 5),
+    reason="MR 4641: explicit NumCPUs matching a MaxMemPerCPU-derived "
+    "count is kept since 27.05",
+)
+def test_update_num_cpus_matches_derived_limit(memory_capped_cpu_job):
+    """An explicit minimum CPU count must replace a memory-derived count."""
+    job_id = memory_capped_cpu_job
+    atf.run_command(
+        f"scontrol update JobId={job_id} NumCPUs=2 MinMemoryCPU={DEF_MEM_LOW}",
+        user=slurm_user,
+        fatal=True,
+    )
+    assert (
+        atf.get_job_parameter(job_id, "NumCPUs") == 2
+    ), "The explicit minimum CPU count must survive removing the memory adjustment"
+
+    move_to_part_high(job_id)
+
+    assert (
+        atf.get_job_parameter(job_id, "NumCPUs") == 2
+    ), "Moving partitions must preserve the explicit minimum CPU count"
+    assert (
+        atf.get_job_parameter(job_id, "MinMemoryCPU") == f"{DEF_MEM_LOW}M"
+    ), "Moving partitions must preserve the updated per-CPU memory request"
