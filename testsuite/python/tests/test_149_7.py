@@ -22,6 +22,9 @@ must end up the same way.
 A root-only directory that already holds a file is not one a peer just made,
 so it and the file must stay root's.
 
+A symlink in place of the directory must not be followed, so an empty
+root-only target keeps its owner and mode and the link stays a symlink.
+
 Requires a 26.11+ slurmd (issue 51239).
 """
 
@@ -123,6 +126,26 @@ def root_dir_with_file(hdf5_dir, user_profile_dir):
     atf.run_command(f"rm -rf {user_profile_dir}", user="root", fatal=True, quiet=True)
 
 
+@pytest.fixture
+def symlink_decoy(hdf5_dir, user_profile_dir):
+    """Stage the user directory as a symlink to an empty root-only decoy"""
+
+    decoy = hdf5_dir / "decoy"
+    atf.run_command(
+        f"mkdir -p {hdf5_dir} && chmod 0755 {hdf5_dir} && "
+        f"rm -rf {user_profile_dir} {decoy} && mkdir -m 0700 {decoy} && "
+        f"ln -s {decoy} {user_profile_dir}",
+        user="root",
+        fatal=True,
+    )
+
+    yield decoy
+
+    atf.run_command(
+        f"rm -rf {user_profile_dir} {decoy}", user="root", fatal=True, quiet=True
+    )
+
+
 def get_owner_and_mode(path):
     """The owning uid and the permission bits of a path"""
 
@@ -202,3 +225,16 @@ def test_root_dir_with_file_stays_root(root_dir_with_file, node):
 
     file_uid, _ = get_owner_and_mode(root_dir_with_file / "admin_file")
     assert file_uid == 0, f"The file should stay owned by uid 0, not {file_uid}"
+
+
+def test_symlinked_user_dir_not_followed(symlink_decoy, user_profile_dir, node):
+    """A step does not follow a symlink in place of the user directory"""
+
+    run_profiled_job(node, end_state="DONE")
+
+    decoy_uid, decoy_mode = get_owner_and_mode(symlink_decoy)
+    assert decoy_uid == 0, f"Symlink target should stay owned by uid 0, not {decoy_uid}"
+    assert (
+        decoy_mode == 0o700
+    ), f"Symlink target should keep mode 0700, not {decoy_mode:04o}"
+    atf.run_command(f"test -L {user_profile_dir}", user="root", fatal=True, quiet=True)
