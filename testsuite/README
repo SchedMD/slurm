@@ -1539,6 +1539,7 @@ test_180_#   Testing daemon HTTP endpoints.
 ============================================
 test_180_1   Test slurmctld, slurmd, and slurmdbd HTTP endpoint connection reuse
 test_180_2   Test slurmdbd HTTP content, authentication, and versioned replies
+test_180_3   Test slurmctld and slurmd HTTP probes and endpoint index
 
 test_181_#   Testing of RequeueExit and RequeueExitHold.
 ========================================================
