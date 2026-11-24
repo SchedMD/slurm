@@ -19,6 +19,9 @@ root and a user group are staged.
 With no user directory at all, the job's own slurmstepd creates it, and it
 must end up the same way.
 
+A root-only directory that already holds a file is not one a peer just made,
+so it and the file must stay root's.
+
 Requires a 26.11+ slurmd (issue 51239).
 """
 
@@ -103,6 +106,23 @@ def absent_user_dir(hdf5_dir, user_profile_dir):
     atf.run_command(f"rm -rf {user_profile_dir}", user="root", fatal=True, quiet=True)
 
 
+@pytest.fixture
+def root_dir_with_file(hdf5_dir, user_profile_dir):
+    """Stage a root-only user directory an admin put a file in"""
+
+    atf.run_command(
+        f"mkdir -p {hdf5_dir} && chmod 0755 {hdf5_dir} && "
+        f"rm -rf {user_profile_dir} && mkdir -m 0700 {user_profile_dir} && "
+        f"touch {user_profile_dir}/admin_file",
+        user="root",
+        fatal=True,
+    )
+
+    yield user_profile_dir
+
+    atf.run_command(f"rm -rf {user_profile_dir}", user="root", fatal=True, quiet=True)
+
+
 def get_owner_and_mode(path):
     """The owning uid and the permission bits of a path"""
 
@@ -112,14 +132,14 @@ def get_owner_and_mode(path):
     return int(uid), int(mode, 8)
 
 
-def run_profiled_job(node):
+def run_profiled_job(node, end_state="COMPLETED"):
     """Run a profiled batch job on the node and return its id once it ends"""
 
     job_id = atf.submit_job_sbatch(
         f'-w {node} -N1 --profile=task --acctg-freq=task=1 --wrap "sleep 2"',
         fatal=True,
     )
-    atf.wait_for_job_state(job_id, "COMPLETED", fatal=True)
+    atf.wait_for_job_state(job_id, end_state, fatal=True)
     return job_id
 
 
@@ -167,3 +187,18 @@ def test_absent_user_dir(absent_user_dir, node):
     job_id = run_profiled_job(node)
 
     assert_user_owns_profiled_dir(absent_user_dir, node, job_id)
+
+
+def test_root_dir_with_file_stays_root(root_dir_with_file, node):
+    """A step leaves a root-only user directory that holds a file with root"""
+
+    run_profiled_job(node, end_state="DONE")
+
+    dir_uid, dir_mode = get_owner_and_mode(root_dir_with_file)
+    assert dir_uid == 0, f"User directory should stay owned by uid 0, not {dir_uid}"
+    assert (
+        dir_mode == 0o700
+    ), f"User directory should keep mode 0700, not {dir_mode:04o}"
+
+    file_uid, _ = get_owner_and_mode(root_dir_with_file / "admin_file")
+    assert file_uid == 0, f"The file should stay owned by uid 0, not {file_uid}"
