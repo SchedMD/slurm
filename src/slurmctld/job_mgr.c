@@ -13845,7 +13845,7 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 		if (job_desc->sockets_per_node ==
 		    detail_ptr->mc_ptr->sockets_per_node)
 			job_desc->sockets_per_node = NO_VAL16;
-		if (job_desc->cpus_per_task == detail_ptr->cpus_per_task)
+		if (job_desc->cpus_per_task == detail_ptr->orig_cpus_per_task)
 			job_desc->cpus_per_task = NO_VAL16;	/* Unchanged */
 		if (job_desc->ntasks_per_tres == detail_ptr->ntasks_per_tres)
 			job_desc->ntasks_per_tres = 0;
@@ -14355,7 +14355,7 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 			error("%s: trying to set cpus_per_task to an erroneous value: %u",
 			      __func__, job_desc->cpus_per_task);
 			error_code = ESLURM_INVALID_CPU_COUNT;
-		} else if (detail_ptr->cpus_per_task !=
+		} else if (detail_ptr->orig_cpus_per_task !=
 			   job_desc->cpus_per_task) {
 			info("%s: setting cpus_per_task from %u to %u for %pJ",
 			     __func__, detail_ptr->cpus_per_task,
