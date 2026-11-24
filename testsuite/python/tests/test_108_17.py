@@ -255,3 +255,30 @@ def test_update_num_cpus_matches_derived_limit(memory_capped_cpu_job):
     assert (
         atf.get_job_parameter(job_id, "MinMemoryCPU") == f"{DEF_MEM_LOW}M"
     ), "Moving partitions must preserve the updated per-CPU memory request"
+
+
+@pytest.mark.skipif(
+    atf.get_version() < (27, 5),
+    reason="MR 4641: explicit CPUsPerTask matching a MaxMemPerCPU-derived "
+    "count is kept since 27.05",
+)
+def test_update_cpus_per_task_matches_derived_limit(memory_capped_cpu_job):
+    """An explicit per-task CPU count must replace a memory-derived count."""
+    job_id = memory_capped_cpu_job
+    atf.run_command(
+        f"scontrol update JobId={job_id} CPUsPerTask=2 MinMemoryCPU={DEF_MEM_LOW}",
+        user=slurm_user,
+        fatal=True,
+    )
+    assert (
+        atf.get_job_parameter(job_id, "CPUs/Task") == 2
+    ), "The explicit per-task CPU count must survive removing the memory adjustment"
+
+    move_to_part_high(job_id)
+
+    assert (
+        atf.get_job_parameter(job_id, "CPUs/Task") == 2
+    ), "Moving partitions must preserve the explicit per-task CPU count"
+    assert (
+        atf.get_job_parameter(job_id, "MinMemoryCPU") == f"{DEF_MEM_LOW}M"
+    ), "Moving partitions must preserve the updated per-CPU memory request"
