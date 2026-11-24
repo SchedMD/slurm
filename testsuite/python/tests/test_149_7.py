@@ -1,7 +1,7 @@
 ############################################################################
 # Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 ############################################################################
-"""Test acct_gather_profile/hdf5 with a user directory another node is creating.
+"""Test how acct_gather_profile/hdf5 sets up the user's profile directory.
 
 On a shared ProfileHDF5Dir, the first slurmstepd to create the user's
 subdirectory makes it as root mode 0700 and then chowns it to the user. A
@@ -9,12 +9,17 @@ slurmstepd that finds the directory already there, still root-owned, must
 finish it itself, or that node's profile is lost when the creator is slow or
 dies before its chown.
 
-Each case stages the directory as a peer leaves it before its chown and never
-finishes it, so only the job's own slurmstepd can. The job must write its
+The peer cases stage the directory as a peer leaves it before its chown and
+never finish it, so only the job's own slurmstepd can. The job must write its
 batch step profile, and leave the directory owned by the user with mode 0700
 and the profile owned by the user. The group a peer's mkdir gives the
 directory depends on the filesystem (e.g. a setgid ProfileHDF5Dir), so both a
-root and a user group are staged. Requires a 26.11+ slurmd (issue 51239).
+root and a user group are staged.
+
+With no user directory at all, the job's own slurmstepd creates it, and it
+must end up the same way.
+
+Requires a 26.11+ slurmd (issue 51239).
 """
 
 import pytest
@@ -82,6 +87,22 @@ def peer_created_dir(request, hdf5_dir, user_profile_dir):
     atf.run_command(f"rm -rf {user_profile_dir}", user="root", fatal=True, quiet=True)
 
 
+@pytest.fixture
+def absent_user_dir(hdf5_dir, user_profile_dir):
+    """Leave no user directory, so the job's step creates it"""
+
+    atf.run_command(
+        f"mkdir -p {hdf5_dir} && chmod 0755 {hdf5_dir} && "
+        f"rm -rf {user_profile_dir}",
+        user="root",
+        fatal=True,
+    )
+
+    yield user_profile_dir
+
+    atf.run_command(f"rm -rf {user_profile_dir}", user="root", fatal=True, quiet=True)
+
+
 def get_owner_and_mode(path):
     """The owning uid and the permission bits of a path"""
 
@@ -91,29 +112,28 @@ def get_owner_and_mode(path):
     return int(uid), int(mode, 8)
 
 
-@pytest.mark.parametrize(
-    "peer_created_dir",
-    [0, atf.properties["test-user-gid"]],
-    ids=["root_group", "user_group"],
-    indirect=True,
-)
-def test_peer_created_user_dir(peer_created_dir, node):
-    """A step finishes a user directory a peer left mid-creation and profiles"""
+def run_profiled_job(node):
+    """Run a profiled batch job on the node and return its id once it ends"""
 
     job_id = atf.submit_job_sbatch(
         f'-w {node} -N1 --profile=task --acctg-freq=task=1 --wrap "sleep 2"',
         fatal=True,
     )
     atf.wait_for_job_state(job_id, "COMPLETED", fatal=True)
+    return job_id
 
-    batch_profile = peer_created_dir / f"{job_id}_batch_{node}.h5"
-    profiles = hdf5_profile.get_node_profiles(peer_created_dir, job_id)
+
+def assert_user_owns_profiled_dir(user_dir, node, job_id):
+    """The job wrote its batch profile in a user directory the user owns"""
+
+    batch_profile = user_dir / f"{job_id}_batch_{node}.h5"
+    profiles = hdf5_profile.get_node_profiles(user_dir, job_id)
     assert profiles == [
         batch_profile
-    ], f"Batch step should have written its profile in the half-created directory, found: {profiles}"
+    ], f"Batch step should have written its profile in the user directory, found: {profiles}"
 
     user_uid = atf.properties["test-user-uid"]
-    dir_uid, dir_mode = get_owner_and_mode(peer_created_dir)
+    dir_uid, dir_mode = get_owner_and_mode(user_dir)
     assert (
         dir_uid == user_uid
     ), f"User directory should be owned by uid {user_uid}, not {dir_uid}"
@@ -125,3 +145,25 @@ def test_peer_created_user_dir(peer_created_dir, node):
     assert (
         profile_uid == user_uid
     ), f"Batch profile should be owned by uid {user_uid}, not {profile_uid}"
+
+
+@pytest.mark.parametrize(
+    "peer_created_dir",
+    [0, atf.properties["test-user-gid"]],
+    ids=["root_group", "user_group"],
+    indirect=True,
+)
+def test_peer_created_user_dir(peer_created_dir, node):
+    """A step finishes a user directory a peer left mid-creation and profiles"""
+
+    job_id = run_profiled_job(node)
+
+    assert_user_owns_profiled_dir(peer_created_dir, node, job_id)
+
+
+def test_absent_user_dir(absent_user_dir, node):
+    """A step creates a missing user directory for the user and profiles"""
+
+    job_id = run_profiled_job(node)
+
+    assert_user_owns_profiled_dir(absent_user_dir, node, job_id)
