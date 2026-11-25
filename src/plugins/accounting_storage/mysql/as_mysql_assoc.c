@@ -2685,8 +2685,10 @@ static int _add_assoc_internal(add_assoc_cond_t *add_assoc_cond)
 		DB_DEBUG(DB_ASSOC, mysql_conn->conn, "query\n%s", query);
 		result = mysql_db_query_ret(mysql_conn, query, 1);
 		xfree(query);
-		if (!result)
+		if (!result) {
+			slurmdb_destroy_assoc_rec(assoc);
 			return SLURM_ERROR;
+		}
 
 		has_def_acct = mysql_num_rows(result);
 		mysql_free_result(result);
