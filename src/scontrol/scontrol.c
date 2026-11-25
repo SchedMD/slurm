@@ -122,7 +122,7 @@ static void _printf_error(const char *format, ...)
 	if (quiet_flag != 1) {
 		vfprintf(stderr, format, args);
 		if (errno)
-			fprintf(stderr, ":%s\n", slurm_strerror(errno));
+			fprintf(stderr, ": %s\n", slurm_strerror(errno));
 		else
 			fprintf(stderr, "\n");
 	}
