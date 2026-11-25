@@ -1423,12 +1423,13 @@ static int _schedule(bool full_queue)
 	}
 	slurm_mutex_unlock(&slurmctld_config.thread_count_lock);
 
+	lock_slurmctld(job_write_lock);
 	if (!fed_mgr_sibs_synced()) {
+		unlock_slurmctld(job_write_lock);
 		sched_info("schedule() returning, federation siblings not synced yet");
 		goto out;
 	}
 
-	lock_slurmctld(job_write_lock);
 	now = time(NULL);
 	sched_start = now;
 	last_job_sched_start = now;
