@@ -6772,6 +6772,30 @@ extern int slurm_remote_license_fuzzy_match(const char *query, const char *name)
 	return LIC_EXACT_MATCH;
 }
 
+/*
+ * Find the next TRES of a type in a comma separated list of TRES.
+ *
+ * The type has to be what a TRES starts with, so that it is not found inside
+ * the name of a TRES of another type (e.g. "gres" in "license/progress").
+ */
+static char *_find_tres_type(char *tres_str, char *tres_type, int tres_type_len)
+{
+	while (tres_str) {
+		if (!xstrncmp(tres_str, tres_type, tres_type_len)) {
+			char end = tres_str[tres_type_len];
+
+			if (!end || (end == '/') || (end == ':') ||
+			    (end == '=') || (end == ','))
+				return tres_str;
+		}
+
+		if ((tres_str = xstrchr(tres_str, ',')))
+			tres_str++;
+	}
+
+	return NULL;
+}
+
 extern int slurm_get_next_tres(
 	char **tres_type, char *in_val, char **name_ptr, char **type_ptr,
 	uint64_t *cnt, char **save_ptr)
@@ -6807,7 +6831,8 @@ next:	if (*save_ptr[0] == '\0') {	/* Empty input token */
 	}
 
 	if (*tres_type) {
-		if (!(sep = xstrstr(*save_ptr, *tres_type))) {
+		if (!(sep = _find_tres_type(*save_ptr, *tres_type,
+					    tres_type_len))) {
 			debug2("%s is not a %s", *save_ptr, *tres_type);
 			xfree(name);
 			*save_ptr = NULL;
