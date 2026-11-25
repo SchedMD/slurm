@@ -1757,6 +1757,13 @@ static int _process_modify_assoc_results(mysql_conn_t *mysql_conn,
 						list_create(xfree_ptr);
 				slurm_addto_char_list(qos_assoc_cond->user_list,
 						      row[MASSOC_USER]);
+			} else {
+				/*
+				 * Associations under sub-accounts inherit this
+				 * QOS list and default QOS too.
+				 */
+				qos_assoc_cond->flags |=
+					ASSOC_COND_FLAG_SUB_ACCTS;
 			}
 		}
 
