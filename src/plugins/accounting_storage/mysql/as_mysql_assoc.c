@@ -3557,19 +3557,6 @@ extern int as_mysql_add_assocs(mysql_conn_t *mysql_conn, list_t *assoc_list)
 		}
 	}
 
-	if (add_assoc_cond.txn_query) {
-		xstrcat(add_assoc_cond.txn_query, ";");
-		debug4("%d(%s:%d) query\n%s",
-		       mysql_conn->conn, THIS_FILE,
-		       __LINE__, add_assoc_cond.txn_query);
-		rc = mysql_db_query(mysql_conn,
-				    add_assoc_cond.txn_query);
-		if (rc != SLURM_SUCCESS) {
-			error("Couldn't add txn");
-			goto end_it;
-		}
-	}
-
 end_it:
 	if (add_assoc_cond.rc != SLURM_SUCCESS) {
 		reset_mysql_conn(mysql_conn);
