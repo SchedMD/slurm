@@ -4078,6 +4078,16 @@ extern int create_resv(resv_desc_msg_t *resv_desc_ptr, char **err_msg)
 		goto bad_parse;
 	}
 
+	if ((resv_desc_ptr->flags & RESERVE_FLAG_GRES_REQ) &&
+	    !running_cons_tres()) {
+		char *err_str = "GRES only supported with cons_tres.";
+		info("%s", err_str);
+		if (err_msg)
+			*err_msg = xstrdup(err_str);
+		rc = ESLURM_NOT_SUPPORTED;
+		goto bad_parse;
+	}
+
 	if (resv_desc_ptr->start_time != (time_t) NO_VAL) {
 		if (resv_desc_ptr->flags & RESERVE_FLAG_TIME_FLOAT) {
 			if (resv_desc_ptr->start_time < now)
