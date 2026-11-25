@@ -280,6 +280,15 @@ extern uint16_t as_mysql_cluster_get_unique_id(mysql_conn_t *mysql_conn,
 	return id;
 }
 
+static int _foreach_uncache_cluster(void *x, void *arg)
+{
+	char *name = x;
+
+	list_delete_all(as_mysql_cluster_list, slurm_find_char_in_list, name);
+
+	return 0;
+}
+
 extern int as_mysql_add_clusters(mysql_conn_t *mysql_conn, list_t *cluster_list)
 {
 	list_itr_t *itr = NULL;
@@ -292,6 +301,7 @@ extern int as_mysql_add_clusters(mysql_conn_t *mysql_conn, list_t *cluster_list)
 	int added = 0;
 	bool has_feds = false;
 	list_t *assoc_list = NULL;
+	list_t *cached_names = NULL;
 	slurmdb_assoc_rec_t *assoc = NULL;
 	bool external_cluster = false;
 
@@ -307,6 +317,7 @@ extern int as_mysql_add_clusters(mysql_conn_t *mysql_conn, list_t *cluster_list)
 	}
 
 	assoc_list = list_create(slurmdb_destroy_assoc_rec);
+	cached_names = list_create(xfree_ptr);
 
 	/* Since adding tables make it so you can't roll back, if
 	   there is an error there is no way to easily remove entries
@@ -533,6 +544,8 @@ extern int as_mysql_add_clusters(mysql_conn_t *mysql_conn, list_t *cluster_list)
 			if (!tmp_name) {
 				list_append(as_mysql_cluster_list,
 					    xstrdup(object->name));
+				list_append(cached_names,
+					    xstrdup(object->name));
 				list_sort(as_mysql_cluster_list,
 					  (ListCmpF)slurm_sort_char_list_asc);
 			} else
@@ -575,10 +588,18 @@ end_it:
 
 	FREE_NULL_LIST(assoc_list);
 
-	if (!added)
+	if (!added) {
 		reset_mysql_conn(mysql_conn);
-	else if (has_feds)
+		slurm_rwlock_wrlock(&as_mysql_cluster_list_lock);
+		(void) list_for_each(cached_names,
+				     _foreach_uncache_cluster,
+				     NULL);
+		slurm_rwlock_unlock(&as_mysql_cluster_list_lock);
+	} else if (has_feds) {
 		as_mysql_add_feds_to_update_list(mysql_conn);
+	}
+
+	FREE_NULL_LIST(cached_names);
 
 	return rc;
 }
