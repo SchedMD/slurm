@@ -3982,6 +3982,21 @@ static void _set_tres_err_msg(char **err_msg, int rc)
 	}
 }
 
+/* Return true if tres_str contains "gres/{name}" */
+static bool _gres_requested(char *tres_str)
+{
+	char *tres_type = "gres", *name = NULL, *type = NULL, *save_ptr = NULL;
+	uint64_t cnt = 0;
+	bool found = (!slurm_get_next_tres(&tres_type, tres_str, &name, &type,
+					   &cnt, &save_ptr) &&
+		      name);
+
+	xfree(name);
+	xfree(type);
+
+	return found;
+}
+
 /* Create a resource reservation */
 extern int create_resv(resv_desc_msg_t *resv_desc_ptr, char **err_msg)
 {
@@ -4050,7 +4065,7 @@ extern int create_resv(resv_desc_msg_t *resv_desc_ptr, char **err_msg)
 
 	_dump_resv_req(resv_desc_ptr, "create_resv");
 
-	if (xstrcasestr(resv_desc_ptr->tres_str, "gres"))
+	if (_gres_requested(resv_desc_ptr->tres_str))
 		resv_desc_ptr->flags |= RESERVE_FLAG_GRES_REQ;
 
 	/* Validate the request */
