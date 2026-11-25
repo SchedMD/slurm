@@ -3793,8 +3793,9 @@ one partition, and can't span resources over multiple partitions.
 The only exception from this is when
 the reservation is created with explicitly requested nodes.
 
+GRES can only be requested when \fBselect/cons_tres\fR is used.
 Note that if GRES is requested those GRES must be TRES listed in
-AccountingStorageTRES to be valid.
+\fBAccountingStorageTRES\fR to be valid.
 
 .br
 \fBNOTE\fR: Reservations will automatically attempt to enforce binding on GRES.
