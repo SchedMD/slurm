@@ -998,6 +998,18 @@ static int _setup_assoc_cond_limits(slurmdb_assoc_cond_t *assoc_cond,
 		while ((object = list_next(itr))) {
 			if (set)
 				xstrcat(*extra, " or ");
+			if ((assoc_cond->flags & ASSOC_COND_FLAG_SUB_ACCTS) &&
+			    !xstrcmp(object, "root")) {
+				/*
+				 * Every association descends from root, but
+				 * root's own lineage is "/", so the match
+				 * below would find nothing.
+				 */
+				xstrfmtcat(*extra, "%s.lineage like '/%%'",
+					   prefix);
+				set = 1;
+				continue;
+			}
 			if (assoc_cond->flags & ASSOC_COND_FLAG_SUB_ACCTS) {
 				/*
 				 * Only match the account part of the
