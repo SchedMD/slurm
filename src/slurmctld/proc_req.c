@@ -6572,9 +6572,11 @@ end_it:
 
 	if (rc && persist_conn) {
 		/* Free AFTER message has been sent back to remote */
-		persist_conn->conn = NULL;
 		slurm_persist_conn_destroy(persist_conn);
 	}
+
+	/* Still set if rejected before it was moved to persist_conn */
+	FREE_NULL_CONN(msg->conn);
 	xfree(comment);
 	FREE_NULL_BUFFER(ret_buf);
 	FREE_NULL_MSG(msg);
