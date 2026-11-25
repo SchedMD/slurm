@@ -652,11 +652,10 @@ half\-life is 0, so the two should not normally be combined when the intent is
 an allocation that never replenishes.
 
 \fBNOTE\fR: A coordinator may lengthen a half\-life or set it to 0, both of
-which are more constrictive, but may not shorten one, may not set one on a
-TRES where no ancestor has set one, and may not remove one with
-\fBTRES\fR=\fB\-1\fR. Removing an override falls back to whatever the TRES
-inherits, which may be \fBPriorityDecayHalfLife\fR, so it cannot be shown to be
-no less constrictive than the value it replaces.
+which are more restrictive, or remove one with \fBTRES\fR=\fB\-1\fR to use the
+parent account's half\-life. A coordinator may not shorten one below the parent
+account's value, and on a TRES where no ancestor has set one, may only set a
+value of 0.
 
 \fBNOTE\fR: This only applies when using the Priority Multifactor plugin.
 
