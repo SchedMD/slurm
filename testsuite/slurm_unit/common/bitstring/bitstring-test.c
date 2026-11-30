@@ -1,11 +1,11 @@
 /* Test of src/bitstring.c
  */
-#include <stdlib.h>
-#include <src/common/log.h>
-#include <src/common/bitstring.h>
-#include <src/common/xmalloc.h>
-#include <sys/time.h>
 #include <check.h>
+#include <src/common/bitstring.h>
+#include <src/common/log.h>
+#include <src/common/xmalloc.h>
+#include <stdlib.h>
+#include <sys/time.h>
 
 START_TEST(test_basic_vixie_functions)
 {
@@ -262,8 +262,32 @@ START_TEST(test_bitfmt2int_step_bounds)
 	int32_t *v = bitfmt2int("2147483640-2147483647:5");
 
 	ck_assert_msg(v && (v[0] == 2147483640) && (v[2] == 2147483645) &&
-		      (v[4] == -1), "bitfmt2int near INT32_MAX");
+			      (v[4] == -1),
+		      "bitfmt2int near INT32_MAX");
 	xfree(v);
+
+	v = bitfmt2int("1-17:4");
+	ck_assert_msg(v && (v[8] == 17) && (v[10] == -1),
+		      "bitfmt2int step end");
+	xfree(v);
+}
+
+END_TEST
+
+START_TEST(test_bit_unfmt_step_bounds)
+{
+	bitstr_t *bs = bit_alloc(32);
+
+	ck_assert_msg(!bit_unfmt(bs, "0-31:31") && bit_test(bs, 31),
+		      "bit_unfmt last bit");
+	ck_assert_msg(!bit_unfmt(bs, "0-39:10") && bit_test(bs, 30),
+		      "bit_unfmt end past the last member");
+	ck_assert_msg(bit_unfmt(bs, "0-1000000000:1") == -1,
+		      "bit_unfmt huge range");
+	ck_assert_msg(bit_unfmt(bs, "2147483647-2147483647:1") == -1,
+		      "bit_unfmt INT32_MAX");
+
+	bit_free(bs);
 }
 
 END_TEST
@@ -361,6 +385,7 @@ int main(void)
 	tcase_add_test(tc_core, test_bit_unfmt);
 	tcase_add_test(tc_core, test_bit_unfmt_step);
 	tcase_add_test(tc_core, test_bitfmt2int_step_bounds);
+	tcase_add_test(tc_core, test_bit_unfmt_step_bounds);
 	tcase_add_test(tc_core, test_bit_overlap);
 	tcase_add_test(tc_core, test_bit_set_count_range);
 	tcase_add_test(tc_core, test_bit_ffs_from_bit);
