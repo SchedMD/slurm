@@ -1396,6 +1396,24 @@ static bool _parse_step_range(const char *str, int64_t *first, int64_t *last,
 		(*step > 0) && (*step <= INT32_MAX));
 }
 
+static int _unfmt_step(bitstr_t *b, const char *str)
+{
+	bitoff_t nbits = _bitstr_bits(b);
+	int64_t first = 0, last = 0, step = 0;
+
+	if (!_parse_step_range(str, &first, &last, &step))
+		return -1;
+	last -= (last - first) % step;
+
+	/* Like inx2bitstr(), set what fits and fail if any member does not */
+	if (nbits > 0)
+		bit_nclear(b, 0, nbits - 1);
+	for (int64_t i = first; (i <= last) && (i < nbits); i += step)
+		bit_set(b, i);
+
+	return (last < nbits) ? 0 : -1;
+}
+
 /*
  * Convert range string format, e.g. "0-5,42" to bitmap
  * Ret 0 on success, -1 on error
@@ -1408,6 +1426,8 @@ extern int bit_unfmt(bitstr_t *b, const char *str)
 	_assert_bitstr_valid(b);
 	if (!str || str[0] == '\0')	/* no bits set */
 		return rc;
+	if (xstrchr(str, ':'))
+		return _unfmt_step(b, str);
 	intvec = bitfmt2int(str);
 	if (intvec == NULL)
 		return -1;
