@@ -325,17 +325,35 @@ def test_upgrade():
     wait_for_jobs(jobs, "FAILED")
 
     # Submit jobs and wait for being RUNNING
+    atf.make_bash_script(
+        "running_job.sh",
+        "trap 'touch term_$SLURM_JOB_ID; exit 0' TERM\n"
+        "touch ready_$SLURM_JOB_ID\n"
+        "sleep infinity &\n"
+        "wait\n",
+    )
     jobs = []
     jobs.append(
         atf.submit_job(
             "sbatch",
             "-N1 --qos=qos1",
-            "sleep 300",
+            "running_job.sh",
+            wrap_job=False,
             fatal=True,
         )
     )
-    jobs.append(atf.submit_job("sbatch", "-N2 --qos=qos2", "sleep 300", fatal=True))
+    jobs.append(
+        atf.submit_job(
+            "sbatch",
+            "-N2 --qos=qos2",
+            "running_job.sh",
+            wrap_job=False,
+            fatal=True,
+        )
+    )
     wait_for_jobs(jobs, "RUNNING")
+    for jid in jobs:
+        atf.wait_for_file(f"ready_{jid}", fatal=True)
 
     # Save jobs and reservations from ctld and dbd before upgrades
     jobs_old_ctld = atf.get_jobs()
@@ -360,16 +378,43 @@ def test_upgrade():
     assert_qos(qos_old_dbd)
     assert_assoc_ctld(assoc_old_ctld)
 
-    logging.info("Testing upgrading slurmd")
+    # upgrade_component() only swaps the links, so restart every slurmd to make
+    # the old slurmstepds of the running jobs talk to a new slurmd
+    logging.info("Testing upgrading slurmd and slurmstepd")
     atf.upgrade_component("sbin/slurmd")
+    atf.upgrade_component("sbin/slurmstepd")
+    for node in atf.get_nodes(fatal=True):
+        atf.start_slurmd(node)
+    version = atf.run_command_output(
+        f"{atf.properties['new-slurm-prefix']}/sbin/slurmd -V",
+        user="root",
+        fatal=True,
+    ).split()[-1]
+    for node, info in atf.get_nodes(fatal=True).items():
+        assert (
+            info.get("version") == version
+        ), f"Node {node} should run slurmd {version}, not {info.get('version')}"
     assert_jobs(jobs_old_dbd, jobs_old_ctld)
     assert_resv(resv_old_dbd, resv_old_ctld)
     assert_qos(qos_old_dbd)
     assert_assoc_ctld(assoc_old_ctld)
 
-    logging.info("Testing upgrading slurmstepd")
-    atf.upgrade_component("sbin/slurmstepd")
-    assert_jobs(jobs_old_dbd, jobs_old_ctld)
-    assert_resv(resv_old_dbd, resv_old_ctld)
-    assert_qos(qos_old_dbd)
-    assert_assoc_ctld(assoc_old_ctld)
+    # The new slurmd must still reach the old slurmstepds of the running jobs
+    atf.run_command(
+        f"scancel {' '.join(map(str, jobs))}",
+        user=atf.properties["slurm-user"],
+        fatal=True,
+    )
+    for jid in jobs:
+        assert atf.wait_for_file(
+            f"term_{jid}"
+        ), f"Job {jid} should get SIGTERM from its old slurmstepd"
+        assert atf.wait_for_job_state(
+            jid, "CANCELLED"
+        ), f"Job {jid} should end CANCELLED in slurmctld"
+        assert any(
+            atf.run_command_output(
+                f"sacct -nPXj {jid} -o State", fatal=True
+            ).startswith("CANCELLED")
+            for _ in atf.timer()
+        ), f"Job {jid} should end CANCELLED in slurmdbd"
