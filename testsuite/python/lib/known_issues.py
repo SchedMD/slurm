@@ -630,6 +630,24 @@ def classify_failure(failure, report):
         else:
             return True, reason
 
+    reason = "Issue 50963: salloc/srun killed by a SIGINT while pending, leaving its job pending. Fixed in 26.11+"
+    component = "bin/salloc"
+    if re.search(r"(salloc|srun).*SIGINT while waiting for allocation", failure):
+        pending = set(
+            re.findall(
+                r"_slurm_rpc_allocate_resources JobId=(\d+) NodeList=\(null\)",
+                ctld_log,
+            )
+        )
+        released = set(
+            re.findall(r"_slurm_rpc_complete_job_allocation: JobId=(\d+)", ctld_log)
+        )
+        if pending - released:
+            if atf.get_version(component) >= (26, 11):
+                return False, reason
+            else:
+                return True, reason
+
     reason = "Issue 50963: salloc got the allocation but never ran its command"
     if re.search(r"salloc(?: not responding|: allocation not granted)", failure):
         allocated = set(
