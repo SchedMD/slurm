@@ -905,13 +905,6 @@ static int _wake_steps(void *x, void *arg)
 				job_ptr->start_protocol_ver;
 			step_req->use_protocol_ver =
 				job_ptr->start_protocol_ver;
-			/*
-			 * Set to "none" when not set, to prevent
-			 * mpi_g_client_init() setting to MpiDefault.
-			 */
-			if (!step_req->launch_params->mpi_plugin_name)
-				step_req->launch_params->mpi_plugin_name =
-					xstrdup("none");
 
 			ctx = _step_ctx_create_stepmgr(step_req, step_resp,
 						       new_step_ptr);
@@ -5644,13 +5637,6 @@ end_it:
 
 			req_step_msg->use_protocol_ver =
 				step_rec->start_protocol_ver;
-			/*
-			 * Set to "none" when not set, to prevent
-			 * mpi_g_client_init() setting to MpiDefault.
-			 */
-			if (!req_step_msg->launch_params->mpi_plugin_name)
-				req_step_msg->launch_params->mpi_plugin_name =
-					xstrdup("none");
 			ctx = _step_ctx_create_stepmgr(req_step_msg,
 						       &job_step_resp,
 						       step_rec);
