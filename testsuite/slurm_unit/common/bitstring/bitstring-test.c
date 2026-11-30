@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <src/common/log.h>
 #include <src/common/bitstring.h>
+#include <src/common/xmalloc.h>
 #include <sys/time.h>
 #include <check.h>
 
@@ -256,6 +257,17 @@ START_TEST(test_bit_unfmt_step)
 
 END_TEST
 
+START_TEST(test_bitfmt2int_step_bounds)
+{
+	int32_t *v = bitfmt2int("2147483640-2147483647:5");
+
+	ck_assert_msg(v && (v[0] == 2147483640) && (v[2] == 2147483645) &&
+		      (v[4] == -1), "bitfmt2int near INT32_MAX");
+	xfree(v);
+}
+
+END_TEST
+
 START_TEST(test_bit_overlap)
 {
 	bitstr_t *bs = bit_alloc(1000);
@@ -348,6 +360,7 @@ int main(void)
 	tcase_add_test(tc_core, test_bit_equal);
 	tcase_add_test(tc_core, test_bit_unfmt);
 	tcase_add_test(tc_core, test_bit_unfmt_step);
+	tcase_add_test(tc_core, test_bitfmt2int_step_bounds);
 	tcase_add_test(tc_core, test_bit_overlap);
 	tcase_add_test(tc_core, test_bit_set_count_range);
 	tcase_add_test(tc_core, test_bit_ffs_from_bit);
