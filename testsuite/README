@@ -665,6 +665,7 @@ test_100_5   Performance test: slurmdbd usage rollup triggered via sacctmgr
              rollup with realistic workload. Rolls up every cluster in the
              accounting DB; use a throwaway DB.
 test_100_10  Test step dependency rejection in an allocation with an older stepmgr
+test_100_11  Test live upgrades with suspended jobs
 
 test_101_#   Testing of sacct options.
 ======================================
