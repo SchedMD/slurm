@@ -814,7 +814,7 @@ static int _cluster_tres(slurmdbd_conn_t *slurmdbd_conn, persist_msg_t *msg,
 		comment = _internal_rc_to_str(rc, slurmdbd_conn, false);
 		rc = SLURM_ERROR;
 	}
-end_it:
+
 	if (rc == SLURM_SUCCESS) {
 		xfree(slurmdbd_conn->tres_str);
 		slurmdbd_conn->tres_str = cluster_tres_msg->tres_str;
@@ -830,6 +830,7 @@ end_it:
 		_add_registered_cluster(slurmdbd_conn);
 	}
 
+end_it:
 	*out_buffer = slurm_persist_make_rc_msg(slurmdbd_conn->pcon,
 						rc, comment, DBD_CLUSTER_TRES);
 	return rc;
