@@ -670,15 +670,24 @@ def classify_failure(failure, report):
             logging.warning(f"{reason}: JobId={','.join(sorted(stuck))}")
             return False, reason
 
-    reason = "Issue 50973: s2n - closing a rejected federation sibling connection waits MessageTimeout for the peer's close_notify. Fixed in 26.05.3+"
+    reason = "Issue 50973: s2n - closing a federation sibling connection waits MessageTimeout for the peer's close_notify. Fixed in 26.05.3+"
     component = "sbin/slurmctld"
-    if "is not connected to its" in failure:
+    if re.search(
+        r"is not connected to its|does not show the federation as the slurmdbd has it"
+        r"|Unexpected federation output",
+        failure,
+    ) and (
+        atf.get_config_parameter(
+            "TLSType", default="tls/none", live=False, quiet=True
+        ).casefold()
+        != "tls/none"
+    ):
         stalled = False
         for _ in atf.foreach_cluster():
             log = atf.get_log("slurmctld")
             if (
-                "no fed_mgr_fed_rec on cluster" in log
-                and "couldn't do graceful s2n shutdown" in log
+                "couldn't do graceful s2n shutdown" in log
+                or "no fed_mgr_fed_rec on cluster" in log
             ):
                 stalled = True
         if stalled:
