@@ -270,79 +270,89 @@ static void _rsmi_print_freqs(uint32_t dv_ind, log_level_t l)
 }
 
 /*
+ * Get the nearest valid frequency of a clock and the bit mask that selects it
+ *
+ * freq (IN/OUT) requested/nearest valid frequency
+ * freqs_size (IN) the number of frequencies of the clock
+ * freqs (IN) the frequencies of the clock in MHz, as RSMI orders them
+ * type (IN) the clock the frequencies are of, to name it in an error
+ * bitmask (OUT) bit mask for the nearest valid frequency, left at 0 if the
+ *	clock has a single frequency, as there is then nothing to set
+ *
+ * Returns true if successful, false if not
+ */
+static bool _get_nearest_freq(uint32_t *freq, uint32_t freqs_size,
+			      uint32_t *freqs, char *type, uint64_t *bitmask)
+{
+	uint32_t freqs_sort[RSMI_MAX_NUM_FREQUENCIES] = { 0 };
+
+	if (freqs_size == 1) {
+		*freq = freqs[0];
+		return true;
+	}
+
+	memcpy(freqs_sort, freqs, freqs_size * sizeof(*freqs));
+	qsort(freqs_sort, freqs_size, sizeof(*freqs_sort),
+	      slurm_sort_uint32_list_desc);
+	if ((freqs_size > 1) && (freqs_sort[0] <= freqs_sort[freqs_size - 1])) {
+		error("%s: %s frequencies are not stored in descending order!",
+		      __func__, type);
+		return false;
+	}
+
+	gpu_common_get_nearest_freq(freq, freqs_size, freqs_sort);
+
+	for (int i = 0; i < freqs_size; i++) {
+		if (*freq == freqs[i]) {
+			*bitmask = ((uint64_t) 1 << i);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
  * Get the nearest valid memory and graphics frequencies
  * Return bit masks indicating the indices of the
  * frequencies that are to be enabled (1) and disabled (0).
+ * The bit mask of a clock stays 0 when no frequency is requested for it or
+ * there is nothing to set.
  *
  * dv_ind      (IN) the device index
  * mem_freq    (IN/OUT) requested/nearest valid memory frequency
  * mem_bitmask (OUT) bit mask for the nearest valid memory frequency
  * gfx_freq    (IN/OUT) requested/nearest valid graphics frequency
  * gfx_bitmask (OUT) bit mask for the nearest valid graphics frequency
+ *
+ * Returns true if successful, false if the frequencies of a requested clock
+ * cannot be read or matched
  */
-static void _rsmi_get_nearest_freqs(uint32_t dv_ind, uint32_t *mem_freq,
+static bool _rsmi_get_nearest_freqs(uint32_t dv_ind, uint32_t *mem_freq,
 				    uint64_t *mem_bitmask, uint32_t *gfx_freq,
 				    uint64_t *gfx_bitmask)
 {
-	uint32_t mem_freqs[RSMI_MAX_NUM_FREQUENCIES] = {0};
-	uint32_t mem_freqs_sort[RSMI_MAX_NUM_FREQUENCIES] = {0};
-	uint32_t mem_freqs_size = RSMI_MAX_NUM_FREQUENCIES;
+	uint32_t freqs_size = RSMI_MAX_NUM_FREQUENCIES;
+	uint32_t freqs[RSMI_MAX_NUM_FREQUENCIES] = { 0 };
+	bool freqs_found = true;
 
-	uint32_t gfx_freqs[RSMI_MAX_NUM_FREQUENCIES] = {0};
-	uint32_t gfx_freqs_sort[RSMI_MAX_NUM_FREQUENCIES] = {0};
-	uint32_t gfx_freqs_size = RSMI_MAX_NUM_FREQUENCIES;
+	if (*mem_freq && (!_rsmi_get_mem_freqs(dv_ind, &freqs_size, freqs) ||
+			  !_get_nearest_freq(mem_freq, freqs_size, freqs,
+					     "memory", mem_bitmask)))
+		freqs_found = false;
 
-	// Get the memory frequencies
-	if (!_rsmi_get_mem_freqs(dv_ind, &mem_freqs_size, mem_freqs))
-		return;
+	freqs_size = RSMI_MAX_NUM_FREQUENCIES;
+	if (*gfx_freq && (!_rsmi_get_gfx_freqs(dv_ind, &freqs_size, freqs) ||
+			  !_get_nearest_freq(gfx_freq, freqs_size, freqs,
+					     "graphics", gfx_bitmask)))
+		freqs_found = false;
 
-	memcpy(mem_freqs_sort, mem_freqs, mem_freqs_size*sizeof(uint32_t));
-	qsort(mem_freqs_sort, mem_freqs_size, sizeof(uint32_t),
-	      slurm_sort_uint32_list_desc);
-	if ((mem_freqs_size > 1) &&
-	    (mem_freqs_sort[0] <= mem_freqs_sort[(mem_freqs_size)-1])) {
-		error("%s: memory frequencies are not stored in descending order!",
-		      __func__);
-		return;
-	}
-
-	// Set the nearest valid memory frequency for the requested frequency
-	gpu_common_get_nearest_freq(mem_freq, mem_freqs_size, mem_freqs_sort);
-
-	// convert the frequency to bit mask
-	for (uint64_t i = 0; i < mem_freqs_size; i++)
-		if (*mem_freq == mem_freqs[i]) {
-			*mem_bitmask = ((uint64_t) 1 << i);
-			break;
-		}
-
-	// Get the graphics frequencies
-	if (!_rsmi_get_gfx_freqs(dv_ind, &gfx_freqs_size, gfx_freqs))
-		return;
-
-	memcpy(gfx_freqs_sort, gfx_freqs, gfx_freqs_size*sizeof(uint32_t));
-	qsort(gfx_freqs_sort, gfx_freqs_size, sizeof(uint32_t),
-	      slurm_sort_uint32_list_desc);
-	if ((gfx_freqs_size > 1) &&
-	    (gfx_freqs_sort[0] <= gfx_freqs_sort[(gfx_freqs_size)-1])) {
-		error("%s: graphics frequencies are not stored in descending order!",
-		      __func__);
-		return;
-	}
-
-	// Set the nearest valid graphics frequency for the requested frequency
-	gpu_common_get_nearest_freq(gfx_freq, gfx_freqs_size, gfx_freqs_sort);
-
-	// convert the frequency to bit mask
-	for (uint64_t i = 0; i < gfx_freqs_size; i++)
-		if (*gfx_freq == gfx_freqs[i]) {
-			*gfx_bitmask = ((uint64_t) 1 << i);
-			break;
-		}
+	return freqs_found;
 }
 
 /*
  * Set the memory and graphics clock frequencies for the GPU
+ * Each clock is set on its own, and one with a zero bit mask is left alone.
  *
  * dv_ind      (IN) The device index
  * mem_bitmask (IN) bit mask for the memory frequency.
@@ -355,34 +365,40 @@ static bool _rsmi_set_freqs(uint32_t dv_ind, uint64_t mem_bitmask,
 {
 	const char *status_string;
 	rsmi_status_t rsmi_rc;
+	bool freqs_set = true;
 
 	DEF_TIMERS;
-	START_TIMER;
-	rsmi_rc = rsmi_dev_gpu_clk_freq_set(
-		dv_ind, RSMI_CLK_TYPE_MEM, mem_bitmask);
-	END_TIMER;
-	debug3("rsmi_dev_gpu_clk_freq_set(0x%lx) for memory took %s",
-	       mem_bitmask, TIMER_STR());
-	if (rsmi_rc != RSMI_STATUS_SUCCESS) {
-		rsmi_rc = rsmi_status_string(rsmi_rc, &status_string);
-		error("RSMI: Failed to set memory frequency GPU %u error: %s",
-		      dv_ind, status_string);
-		return false;
+	if (mem_bitmask) {
+		START_TIMER;
+		rsmi_rc = rsmi_dev_gpu_clk_freq_set(dv_ind, RSMI_CLK_TYPE_MEM,
+						    mem_bitmask);
+		END_TIMER;
+		debug3("rsmi_dev_gpu_clk_freq_set(0x%lx) for memory took %s",
+		       mem_bitmask, TIMER_STR());
+		if (rsmi_rc != RSMI_STATUS_SUCCESS) {
+			rsmi_rc = rsmi_status_string(rsmi_rc, &status_string);
+			error("RSMI: Failed to set memory frequency GPU %u error: %s",
+			      dv_ind, status_string);
+			freqs_set = false;
+		}
 	}
 
-	START_TIMER;
-	rsmi_rc = rsmi_dev_gpu_clk_freq_set(dv_ind,
-					    RSMI_CLK_TYPE_SYS, gfx_bitmask);
-	debug3("rsmi_dev_gpu_clk_freq_set(0x%lx) for graphics took %s",
-	       gfx_bitmask, TIMER_STR());
-	END_TIMER;
-	if (rsmi_rc != RSMI_STATUS_SUCCESS) {
-		rsmi_rc = rsmi_status_string(rsmi_rc, &status_string);
-		error("RSMI: Failed to set graphic frequency GPU %u error: %s",
-		      dv_ind, status_string);
-		return false;
+	if (gfx_bitmask) {
+		START_TIMER;
+		rsmi_rc = rsmi_dev_gpu_clk_freq_set(dv_ind, RSMI_CLK_TYPE_SYS,
+						    gfx_bitmask);
+		END_TIMER;
+		debug3("rsmi_dev_gpu_clk_freq_set(0x%lx) for graphics took %s",
+		       gfx_bitmask, TIMER_STR());
+		if (rsmi_rc != RSMI_STATUS_SUCCESS) {
+			rsmi_rc = rsmi_status_string(rsmi_rc, &status_string);
+			error("RSMI: Failed to set graphic frequency GPU %u error: %s",
+			      dv_ind, status_string);
+			freqs_set = false;
+		}
 	}
-	return true;
+
+	return freqs_set;
 }
 
 /*
@@ -588,14 +604,15 @@ static void _set_freq(bitstr_t *gpus, char *gpu_freq)
 		count++;
 
 		debug2("Setting frequency of RSMI device %u", i);
-		_rsmi_get_nearest_freqs(i, &mem_freq, &mem_bitmask,
-					&gpu_freq, &gpu_bitmask);
+		freq_set = _rsmi_get_nearest_freqs(i, &mem_freq, &mem_bitmask,
+						   &gpu_freq, &gpu_bitmask);
 
 		debug2("Memory frequency before set: %u",
 		       _rsmi_get_mem_freq(i));
 		debug2("Graphics frequency before set: %u",
 		       _rsmi_get_gfx_freq(i));
-		freq_set = _rsmi_set_freqs(i, mem_bitmask, gpu_bitmask);
+		if (!_rsmi_set_freqs(i, mem_bitmask, gpu_bitmask))
+			freq_set = false;
 		debug2("Memory frequency after set: %u",
 		       _rsmi_get_mem_freq(i));
 		debug2("Graphics frequency after set: %u",
