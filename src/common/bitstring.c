@@ -1451,7 +1451,7 @@ extern int32_t *bitfmt2int(const char *bit_str_ptr)
 		size = ((end_task_id - start_task_id) / step) + 1;
 		bit_int_ptr = xmalloc(sizeof(int32_t) * (size * 2 + 1));
 		bit_inx = 0;
-		for(i = start_task_id; i < end_task_id; i += step) {
+		for (i = start_task_id; i <= end_task_id; i += step) {
 			bit_int_ptr[bit_inx++] = i;     /* start of pair */
 			bit_int_ptr[bit_inx++] = i;     /* end of pair */
 		}
