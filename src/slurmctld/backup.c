@@ -350,6 +350,8 @@ void run_backup(void)
 	}
 	select_g_select_nodeinfo_set_all();
 	unlock_slurmctld(config_write_lock);
+
+	clusteracct_storage_g_ctld_recovered();
 }
 
 extern void *on_backup_connection(conmgr_callback_args_t conmgr_args, void *arg)
