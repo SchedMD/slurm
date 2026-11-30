@@ -1371,6 +1371,32 @@ char *bit_fmt_range(bitstr_t *b, int offset, int len)
 }
 
 /*
+ * Parse a "first-last:step" range.
+ * RET true if str is one such range with 0 <= first <= last <= INT32_MAX and
+ *     0 < step <= INT32_MAX
+ */
+static bool _parse_step_range(const char *str, int64_t *first, int64_t *last,
+			      int64_t *step)
+{
+	char *end = NULL;
+
+	*first = strtoll(str, &end, 10);
+	if ((end == str) || (end[0] != '-'))
+		return false;
+	str = end + 1;
+	*last = strtoll(str, &end, 10);
+	if ((end == str) || (end[0] != ':'))
+		return false;
+	str = end + 1;
+	*step = strtoll(str, &end, 10);
+	if ((end == str) || end[0])
+		return false;
+
+	return ((*first >= 0) && (*last >= *first) && (*last <= INT32_MAX) &&
+		(*step > 0) && (*step <= INT32_MAX));
+}
+
+/*
  * Convert range string format, e.g. "0-5,42" to bitmap
  * Ret 0 on success, -1 on error
  */
@@ -1402,10 +1428,6 @@ extern int bit_unfmt(bitstr_t *b, const char *str)
 extern int32_t *bitfmt2int(const char *bit_str_ptr)
 {
 	int32_t *bit_int_ptr, i, bit_inx, size, sum, start_val;
-	char *tmp = NULL;
-	int32_t start_task_id = -1;
-	int32_t end_task_id = -1;
-	int32_t step = -1;
 
 	if (bit_str_ptr == NULL)
 		return NULL;
@@ -1436,24 +1458,23 @@ extern int32_t *bitfmt2int(const char *bit_str_ptr)
 		}
 		xassert(bit_inx < (size * 2 + 1));
 	} else {	/* handle step format */
-		start_task_id = strtol(bit_str_ptr, &tmp, 10);
-		if (*tmp != '-')
-			return NULL;
-		end_task_id = strtol(tmp + 1, &tmp, 10);
-		if (*tmp != ':')
-			return NULL;
-		step = strtol(tmp + 1, &tmp, 10);
-		if (*tmp != '\0')
-			return NULL;
-		if (end_task_id < start_task_id || step <= 0)
+		int64_t first = 0, last = 0, step = 0, cnt = 0;
+
+		if (!_parse_step_range(bit_str_ptr, &first, &last, &step))
 			return NULL;
 
-		size = ((end_task_id - start_task_id) / step) + 1;
-		bit_int_ptr = xmalloc(sizeof(int32_t) * (size * 2 + 1));
+		/* Keep every pair index within int32_t */
+		cnt = ((last - first) / step) + 1;
+		if (cnt > ((INT32_MAX - 1) / 2))
+			return NULL;
+
+		bit_int_ptr = xcalloc((cnt * 2) + 1, sizeof(*bit_int_ptr));
 		bit_inx = 0;
-		for (i = start_task_id; i <= end_task_id; i += step) {
-			bit_int_ptr[bit_inx++] = i;     /* start of pair */
-			bit_int_ptr[bit_inx++] = i;     /* end of pair */
+		for (int32_t k = 0; k < cnt; k++) {
+			int32_t n = first + (k * step);
+
+			bit_int_ptr[bit_inx++] = n; /* start of pair */
+			bit_int_ptr[bit_inx++] = n; /* end of pair */
 		}
 	}
 	bit_int_ptr[bit_inx] = -1;
