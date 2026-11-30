@@ -88,6 +88,7 @@ struct eio_handle_components {
 	int  fds[2];
 	pthread_mutex_t shutdown_mutex;
 	time_t shutdown_time;
+	bool shutdown_marked;
 	uint16_t shutdown_wait;
 	list_t *obj_list;
 	list_t *new_objs;
@@ -125,6 +126,12 @@ eio_handle_t *eio_handle_create(uint16_t shutdown_wait)
 	}
 
 	fd_set_nonblocking(eio->fds[0]);
+	/*
+	 * Do not block writers on a full pipe: only the IO thread drains it,
+	 * and writers hold locks it needs. A full pipe already guarantees a
+	 * wakeup.
+	 */
+	fd_set_nonblocking(eio->fds[1]);
 
 	eio->obj_list = list_create(eio_obj_destroy);
 	eio->new_objs = list_create(eio_obj_destroy);
@@ -237,7 +244,7 @@ int eio_signal_shutdown(eio_handle_t *eio)
 	slurm_mutex_lock(&eio->shutdown_mutex);
 	eio->shutdown_time = time(NULL);
 	slurm_mutex_unlock(&eio->shutdown_mutex);
-	if (write(eio->fds[1], &c, sizeof(char)) != 1)
+	if ((write(eio->fds[1], &c, sizeof(char)) != 1) && (errno != EAGAIN))
 		return error("%s: write; %m", __func__);
 	return 0;
 }
@@ -245,7 +252,7 @@ int eio_signal_shutdown(eio_handle_t *eio)
 int eio_signal_wakeup(eio_handle_t *eio)
 {
 	char c = 0;
-	if (write(eio->fds[1], &c, sizeof(char)) != 1)
+	if ((write(eio->fds[1], &c, sizeof(char)) != 1) && (errno != EAGAIN))
 		return error("%s: write; %m", __func__);
 	return 0;
 }
@@ -262,19 +269,41 @@ static int _eio_wakeup_handler(eio_handle_t *eio)
 {
 	char c = 0;
 	int rc = 0;
+	bool shutdown = false;
 
-	while ((rc = (read(eio->fds[0], &c, 1)) > 0)) {
+	while ((rc = read(eio->fds[0], &c, 1)) > 0) {
 		if (c == 1)
-			list_for_each(eio->obj_list, _mark_shutdown_true, NULL);
+			shutdown = true;
+	}
+
+	if ((rc < 0) && (errno != EAGAIN))
+		rc = error("%s: read: %m", __func__);
+	else
+		rc = SLURM_SUCCESS;
+
+	/*
+	 * A full pipe can drop the byte eio_signal_shutdown() writes, so the
+	 * shutdown time it sets first is the real signal.
+	 */
+	slurm_mutex_lock(&eio->shutdown_mutex);
+	if (eio->shutdown_time)
+		shutdown = true;
+	slurm_mutex_unlock(&eio->shutdown_mutex);
+
+	/*
+	 * Mark the objects once per shutdown, not on every wakeup. Objects
+	 * added after this point are not marked; the mainloop still ends
+	 * shutdown_wait seconds after shutdown_time.
+	 */
+	if (shutdown && !eio->shutdown_marked) {
+		eio->shutdown_marked = true;
+		list_for_each(eio->obj_list, _mark_shutdown_true, NULL);
 	}
 
 	/* move new eio objects from the new_objs to the obj_list */
 	list_transfer(eio->obj_list, eio->new_objs);
 
-	if (rc < 0)
-		return error("%s: read: %m", __func__);
-
-	return 0;
+	return rc;
 }
 
 static int _close_eio_socket(void *x, void *key)

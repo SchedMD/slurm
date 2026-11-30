@@ -258,6 +258,34 @@ static eio_obj_t *_create_server_eio_obj(int fd, conn_t *conn, client_io_t *cio,
 	return eio;
 }
 
+/* Callers of this function should already have locked cio->ioservers_lock */
+static void _release_incoming_msg(client_io_t *cio, struct io_buf *msg)
+{
+	msg->ref_count--;
+	if (!msg->ref_count)
+		list_enqueue(cio->free_incoming, msg);
+}
+
+/*
+ * Stop sending stdin to a server and release what it holds, so shared buffers
+ * return to free_incoming. Call from the IO thread without ioservers_lock.
+ */
+static void _server_release_input(struct server_io_info *s)
+{
+	client_io_t *cio = s->cio;
+	struct io_buf *msg;
+
+	slurm_mutex_lock(&cio->ioservers_lock);
+	s->out_eof = true;
+	if (s->out_msg) {
+		_release_incoming_msg(cio, s->out_msg);
+		s->out_msg = NULL;
+	}
+	while ((msg = list_dequeue(s->msg_queue)))
+		_release_incoming_msg(cio, msg);
+	slurm_mutex_unlock(&cio->ioservers_lock);
+}
+
 static bool
 _server_readable(eio_obj_t *obj)
 {
@@ -286,7 +314,7 @@ _server_readable(eio_obj_t *obj)
 		if (obj->fd != -1) {
 			_shutdown_and_close(obj);
 			s->in_eof = true;
-			s->out_eof = true;
+			_server_release_input(s);
 		}
 		debug3("  false, shutdown");
 		return false;
@@ -331,7 +359,7 @@ static int _server_read(eio_obj_t *obj, list_t *objs)
 			}
 			_shutdown_and_close(obj);
 			s->in_eof = true;
-			s->out_eof = true;
+			_server_release_input(s);
 			list_enqueue(s->cio->free_outgoing, s->in_msg);
 			s->in_msg = NULL;
 			return SLURM_SUCCESS;
@@ -410,7 +438,7 @@ static int _server_read(eio_obj_t *obj, list_t *objs)
 					s->cio->sls, s->node_id);
 			_shutdown_and_close(obj);
 			s->in_eof = true;
-			s->out_eof = true;
+			_server_release_input(s);
 			list_enqueue(s->cio->free_outgoing, s->in_msg);
 			s->in_msg = NULL;
 			return SLURM_SUCCESS;
@@ -521,8 +549,7 @@ again:
 			if (s->cio->sls)
 				step_launch_notify_io_failure(s->cio->sls,
 							      s->node_id);
-			s->out_eof = true;
-			/* FIXME - perhaps we should free the message here? */
+			_server_release_input(s);
 			return SLURM_ERROR;
 		}
 	}
@@ -672,6 +699,24 @@ create_file_read_eio_obj(int fd, uint32_t taskid, uint32_t nodeid,
 	return eio;
 }
 
+/*
+ * Return the server that should receive stdin for node_id, or NULL if its
+ * stream is not established or no longer accepts input.
+ * Callers of this function should already have locked cio->ioservers_lock
+ */
+static struct server_io_info *_stdin_server(client_io_t *cio, uint32_t node_id)
+{
+	struct server_io_info *server;
+
+	if ((node_id >= cio->num_nodes) || !cio->ioserver[node_id] ||
+	    cio->ioserver[node_id]->shutdown)
+		return NULL;
+	server = cio->ioserver[node_id]->arg;
+	if (server->out_eof)
+		return NULL;
+	return server;
+}
+
 static bool _file_readable(eio_obj_t *obj)
 {
 	struct file_read_info *read_info = (struct file_read_info *) obj->arg;
@@ -764,44 +809,106 @@ again:
 	debug3("  msg->length = %d", msg->length);
 
 	/*
-	 * Route the message to the correct IO servers
+	 * Route the message to the correct IO servers. A slot is NULL when
+	 * client_io_handler_abort() or client_io_handler_downnodes() marked the
+	 * node ready without a connection, so skip it, and skip closed streams.
+	 * Only servers that will send the message hold a reference, so a closed
+	 * or missing server cannot keep buffers out of the pool.
 	 */
+	slurm_mutex_lock(&info->cio->ioservers_lock);
 	if (header.type == SLURM_IO_ALLSTDIN) {
 		int i;
 		struct server_io_info *server;
 		for (i = 0; i < info->cio->num_nodes; i++) {
-			msg->ref_count++;
-			if (info->cio->ioserver[i] == NULL)
-				/* client_io_handler_abort() or
-				 * client_io_handler_downnodes() called */
-				verbose("ioserver stream of node %d not yet "
-					"initialized", i);
-			else {
-				server = info->cio->ioserver[i]->arg;
-				list_enqueue(server->msg_queue, msg);
+			if (!(server = _stdin_server(info->cio, i))) {
+				debug2("ioserver stream of node %d not available, dropping stdin for it",
+				       i);
+				continue;
 			}
+			list_enqueue(server->msg_queue, msg);
+			msg->ref_count++;
 		}
 	} else if (header.type == SLURM_IO_STDIN) {
 		uint32_t nodeid;
 		struct server_io_info *server;
 		debug("SLURM_IO_STDIN");
-		msg->ref_count = 1;
 		nodeid = info->nodeid;
 		debug3("  taskid %d maps to nodeid %ud", header.gtaskid, nodeid);
 		if (nodeid == (uint32_t)-1) {
 			error("A valid node id must be specified"
 			      " for SLURM_IO_STDIN");
+		} else if (!(server = _stdin_server(info->cio, nodeid))) {
+			debug2("ioserver stream of node %u not available, dropping stdin",
+			       nodeid);
 		} else {
-			server = info->cio->ioserver[nodeid]->arg;
 			list_enqueue(server->msg_queue, msg);
+			msg->ref_count = 1;
 		}
 	} else {
 		fatal("Unsupported header.type");
 	}
+
+	if (!msg->ref_count) {
+		/*
+		 * No established stream accepts stdin now. Mark the input at
+		 * EOF so the file is not read and discarded unthrottled, and
+		 * recycle the buffer. A node that connects after this point
+		 * (marked down, then checked in) gets only stdin EOF.
+		 */
+		info->eof = true;
+		list_enqueue(info->cio->free_incoming, msg);
+	}
+	slurm_mutex_unlock(&info->cio->ioservers_lock);
 	msg = NULL;
 	return SLURM_SUCCESS;
 }
 
+/*
+ * Send stdin EOF to a server that connects after the input reached EOF. Its
+ * node was marked down, so it missed the EOF message, and its tasks would wait
+ * for stdin forever. Call from the IO thread with ioservers_lock locked.
+ */
+static void _send_late_stdin_eof(client_io_t *cio, uint32_t node_id)
+{
+	struct file_read_info *info;
+	struct server_io_info *server;
+	struct io_buf *msg;
+	io_hdr_t header;
+	buf_t *packbuf;
+
+	if (!cio->stdin_obj)
+		return;
+	info = cio->stdin_obj->arg;
+	if (!info->eof)
+		return;
+	if ((info->header.type == SLURM_IO_STDIN) && (info->nodeid != node_id))
+		return;
+	if (!(server = _stdin_server(cio, node_id)))
+		return;
+
+	/*
+	 * The pool can be empty, so allocate past its limit rather than lose
+	 * the only EOF this node gets. The buffer joins the pool when freed.
+	 */
+	if (_incoming_buf_free(cio)) {
+		msg = list_dequeue(cio->free_incoming);
+	} else {
+		msg = _alloc_io_buf();
+		cio->incoming_count++;
+	}
+	header = info->header;
+	header.length = 0;
+	packbuf = create_buf(msg->data, IO_HDR_PACKET_BYTES);
+	io_hdr_pack(&header, packbuf);
+	/* free the packbuf, but not the memory to which it points */
+	packbuf->head = NULL;
+	FREE_NULL_BUFFER(packbuf);
+	msg->length = IO_HDR_PACKET_BYTES;
+	msg->ref_count = 1;
+	list_enqueue(server->msg_queue, msg);
+	debug2("Sent stdin EOF to node %u, which connected after stdin EOF",
+	       node_id);
+}
 
 /**********************************************************************
  * General functions
@@ -896,6 +1003,7 @@ static int _read_io_init_msg(int fd, conn_t *conn, client_io_t *cio,
 	 * inside of the eio mainloop there should be no problem.
 	 */
 	eio_new_initial_obj(cio->eio, cio->ioserver[msg.nodeid]);
+	_send_late_stdin_eof(cio, msg.nodeid);
 	slurm_mutex_unlock(&cio->ioservers_lock);
 
 	if (cio->sls)
