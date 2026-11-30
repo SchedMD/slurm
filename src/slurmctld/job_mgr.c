@@ -13146,7 +13146,7 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 	slurmdb_qos_rec_t *new_qos_ptr = NULL, *use_qos_ptr = NULL;
 	slurmctld_resv_t *new_resv_ptr = NULL;
 	list_t *new_resv_list = NULL;
-	list_t *new_qos_list = NULL;
+	list_t *new_qos_list = NULL, *use_qos_list = NULL;
 	uint32_t user_site_factor;
 	uint32_t new_qos_id = 0;
 	uint64_t mem_for_tres;
@@ -13469,7 +13469,7 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 				      0, &new_qos_list, &new_qos_ptr, resv_name,
 				      use_assoc_ptr, privileged, true);
 		if ((error_code == SLURM_SUCCESS) && new_qos_ptr) {
-			if (!new_qos_list &&
+			if (!new_qos_list && !job_ptr->qos_list &&
 			    (job_ptr->qos_ptr == new_qos_ptr)) {
 				sched_debug("%s: new QOS identical to old QOS %pJ",
 					    __func__, job_ptr);
@@ -13490,6 +13490,7 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 	}
 
 	use_qos_ptr = new_qos_ptr ? new_qos_ptr : job_ptr->qos_ptr;
+	use_qos_list = new_qos_ptr ? new_qos_list : job_ptr->qos_list;
 
 	if (job_desc->bitflags & RESET_ACCRUE_TIME) {
 		if (!IS_JOB_PENDING(job_ptr) || !detail_ptr) {
@@ -14158,13 +14159,16 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 			}
 
 			assoc_mgr_lock(&assoc_mgr_read_lock);
-			error_code = _valid_job_part(
-				msg, job_desc,
-				job_ptr->details->req_node_bitmap,
-				use_part_ptr,
-				new_part_ptr ? part_ptr_list :
-					       job_ptr->part_ptr_list,
-				use_assoc_ptr, use_qos_ptr, NULL);
+			error_code =
+				_valid_job_part(msg, job_desc,
+						job_ptr->details
+							->req_node_bitmap,
+						use_part_ptr,
+						new_part_ptr ?
+							part_ptr_list :
+							job_ptr->part_ptr_list,
+						use_assoc_ptr, use_qos_ptr,
+						use_qos_list);
 			assoc_mgr_unlock(&assoc_mgr_read_lock);
 
 			if (min_reset)
