@@ -982,6 +982,18 @@ def classify_failure(failure, report):
             )
             if found:
                 logging.warning(f"{reason}: JobId={job_id}")
+        if (
+            not found
+            and "Condition was not met" in failure
+            and atf.get_config_parameter(
+                "TLSType", default="tls/none", live=False, quiet=True
+            ).casefold()
+            != "tls/none"
+        ):
+            wake = ctld_log.rfind("Spawning RPC agent for msg_type SRUN_STEP_SIGNAL")
+            found = wake >= 0 and "REQUEST_JOB_STEP_CREATE" not in ctld_log[wake:]
+            if found:
+                logging.warning(f"{reason}: no step create after the last wake-up")
         if found:
             # TODO: Add version when i51370 is fixed
             return False, reason
