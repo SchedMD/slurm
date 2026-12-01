@@ -1323,15 +1323,6 @@ static int _single_node_name2bitmap(char *node_name, bool test_alias,
 	return rc;
 }
 
-/*
- * node_name2bitmap - given a node name regular expression, build a bitmap
- *	representation
- * IN node_names  - list of nodes
- * IN: test_alias - if set, also test NodeHostName value
- * OUT bitmap     - set to bitmap, may not have all bits set on error
- * RET 0 if no error, otherwise EINVAL
- * NOTE: call FREE_NULL_BITMAP() to free bitmap memory when no longer required
- */
 extern int node_name2bitmap(char *node_names, bool test_alias,
 			    bitstr_t **bitmap, hostlist_t **invalid_hostlist)
 {
