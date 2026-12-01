@@ -519,6 +519,9 @@ edit:
 
 		_expand_variables(entry, env_vars);
 
+		if (line_start == -1)
+			line_start = lineno;
+
 		if (cli_filter_g_pre_submit(&opt, 0)) {
 			free_cron_entry(entry);
 			badline = xstrdup_printf("%d-%d", line_start, lineno);
@@ -530,10 +533,7 @@ edit:
 		 * track lines associated with this job submission, starting
 		 * starting at the first SCRON directive and completing here
 		 */
-		if (line_start != -1)
-			entry->line_start = line_start;
-		else
-			entry->line_start = lineno;
+		entry->line_start = line_start;
 		line_start = -1;
 
 		entry->line_end = lineno;
