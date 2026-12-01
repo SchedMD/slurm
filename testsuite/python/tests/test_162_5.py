@@ -497,7 +497,9 @@ def test_subscriber_slots_full():
         f"echo REJECTED=$(grep -l '^1$' {slots_dir}/*.rc 2>/dev/null | wc -l); "
         f"echo ACCEPTED=$(grep -l '^0$' {slots_dir}/*.rc 2>/dev/null | wc -l); "
         f"echo SLOTSMSG=$(grep -l 'subscriber slots full' {slots_dir}/*.out "
-        f"2>/dev/null | wc -l)"
+        f"2>/dev/null | wc -l); "
+        # Show why a subscriber may have not been notified (Issue 51370)
+        f"grep -h 'S2N_ERR_CLOSED' {slots_dir}/*.out 2>/dev/null | head -1"
     )
     # Headroom over the inner --timeout (90s), so an unnotified subscriber
     # still yields counts rather than an outer kill.
