@@ -6148,6 +6148,8 @@ extern bool fed_mgr_sibs_synced(void)
 	slurmdb_cluster_rec_t *sib;
 	int dummy = 1;
 
+	xassert(verify_lock(FED_LOCK, READ_LOCK));
+
 	if (!fed_mgr_fed_rec)
 		return true;
 
