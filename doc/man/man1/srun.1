@@ -1150,7 +1150,9 @@ https://slurm.schedmd.com/dist_plane.html
 The arbitrary method of distribution will allocate processes in\-order
 as listed in file designated by the environment variable
 SLURM_HOSTFILE. If this variable is listed it will override any
-other method specified. If not set the method will default to block.
+other method specified. A host list given with \fB\-w\fR, \fB\-\-nodelist\fR
+or \fB\-F\fR, \fB\-\-nodefile\fR is used instead of SLURM_HOSTFILE. If no
+host list is given, the request is rejected.
 Inside the hostfile must contain at minimum the number of hosts
 requested and be one per line or comma separated. If specifying a
 task count (\fB\-n\fR, \fB\-\-ntasks\fR=<\fInumber\fR>), your tasks

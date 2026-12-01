@@ -351,6 +351,7 @@ extern srun_job_t *job_step_create_allocation(
 			xfree(node_name);
 		}
 		hostlist_destroy(exc_hl);
+		FREE_NULL_HOSTLIST(inc_hl);
 
 		/* we need to set this here so if there are more nodes
 		 * available than we requested we can set it
@@ -376,42 +377,10 @@ extern srun_job_t *job_step_create_allocation(
 		    (opt_local->max_nodes < ai->nnodes))
 			ai->nnodes = opt_local->max_nodes;
 
-		count = hostlist_count(hl);
-		if (!count) {
+		if (!hostlist_count(hl)) {
 			error("Hostlist is empty!  Can't run job.");
 			hostlist_destroy(hl);
 			goto error;
-		}
-		if (inc_hl) {
-			count = hostlist_count(inc_hl);
-			if (count < ai->nnodes) {
-				/* add more nodes to get correct number for
-				   allocation */
-				hostlist_t *tmp_hl = hostlist_copy(hl);
-				int i = 0;
-				int diff = ai->nnodes - count;
-				buf = hostlist_ranged_string_xmalloc(inc_hl);
-				hostlist_delete(tmp_hl, buf);
-				xfree(buf);
-				while ((i < diff) &&
-				       (node_name = hostlist_shift(tmp_hl))) {
-					hostlist_push_host(inc_hl, node_name);
-					xfree(node_name);
-					i++;
-				}
-				hostlist_destroy(tmp_hl);
-			}
-			buf = hostlist_ranged_string_xmalloc(inc_hl);
-			hostlist_destroy(inc_hl);
-			xfree(opt_local->nodelist);
-			opt_local->nodelist = buf;
-		} else {
-			/* remove more nodes than needed for allocation */
-			for (int i = count; i > ai->nnodes; i--) {
-				hostlist_delete_nth(hl, i - 1);
-			}
-			xfree(opt_local->nodelist);
-			opt_local->nodelist = hostlist_ranged_string_xmalloc(hl);
 		}
 
 		hostlist_destroy(hl);
@@ -442,6 +411,19 @@ extern srun_job_t *job_step_create_allocation(
 		if ((opt_local->distribution & SLURM_DIST_STATE_BASE) !=
 		    SLURM_DIST_ARBITRARY)
 			hostlist_uniq(hl);
+		/*
+		 * SLURM_ARBITRARY_NODELIST is the allocation's task layout, so
+		 * drop every entry of the nodes this step excludes from it.
+		 */
+		if (!opt_local->nodelist && !local_het_step &&
+		    opt_local->exclude) {
+			int removed;
+
+			do {
+				removed =
+					hostlist_delete(hl, opt_local->exclude);
+			} while (removed > 0);
+		}
 		if (!hostlist_count(hl)) {
 			error("Hostlist is empty!  Can not run job.");
 			hostlist_destroy(hl);
