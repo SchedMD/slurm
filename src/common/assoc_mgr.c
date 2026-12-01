@@ -7498,6 +7498,34 @@ static bool _check_incr(uint32_t new_limit, uint32_t parent_limit,
 }
 
 /*
+ * Check if a new limit is a decrease below the parent's, for a limit where a
+ * higher value is the more restrictive one.
+ * IN new_limit - limit the request leaves the association with
+ * IN parent_limit - limit to stay within
+ * IN cur_limit - limit the association has now
+ * RET true if new_limit is below both parent_limit and cur_limit
+ *
+ * Raising a limit that is already below the parent's is not a decrease.
+ */
+static bool _check_decr(uint32_t new_limit, uint32_t parent_limit,
+			uint32_t cur_limit)
+{
+	/*
+	 * NO_VAL - nothing set so no comparison needed
+	 * INFINITE - if parent, no limit so can't be decreased,
+	 *	      if new, it will just inherit the parent's limit anyway
+	 */
+	if ((new_limit == NO_VAL) || (new_limit == INFINITE) ||
+	    (parent_limit == NO_VAL) || (parent_limit == INFINITE))
+		return false;
+	/* Not lowered from what it is now */
+	if ((cur_limit != NO_VAL) && (cur_limit != INFINITE) &&
+	    (new_limit >= cur_limit))
+		return false;
+	return (new_limit < parent_limit);
+}
+
+/*
  * A coordinator may not end up less constrictive than the parent. For a decay
  * half-life that is inverted from every other limit: a longer half-life makes
  * the quota replenish more slowly, and 0 means it never replenishes at all, so
@@ -7782,7 +7810,8 @@ extern bool assoc_mgr_check_assoc_lim_incr(slurmdb_assoc_rec_t *assoc,
 			*str = xstrdup("MaxJobsAccrue");
 		goto end_it;
 	}
-	if ((rc = _check_incr(assoc->min_prio_thresh, parent->min_prio_thresh,
+	/* A higher MinPrioThreshold is more restrictive, so it can't go down */
+	if ((rc = _check_decr(assoc->min_prio_thresh, parent->min_prio_thresh,
 			      curr->min_prio_thresh))) {
 		if (str)
 			*str = xstrdup("MinPrioThreshold");
