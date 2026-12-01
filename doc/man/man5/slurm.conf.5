@@ -4029,8 +4029,8 @@ Prevents users from viewing partition state information.
 \fBreservations\fR
 Prevents regular users from viewing reservations which they can not use.
 
-\fBNOTE\fR: QOS and AllowedPartitions restrictions on the reservation do not
-apply to this option.
+\fBNOTE\fR: The \fBQOS\fR and \fBAllowedPartitions\fR fields are not considered
+when determining who may view a reservation.
 .IP
 
 .TP
@@ -6630,6 +6630,9 @@ The default value is 128.
 .TP
 \fBuser_resv_delete\fR
 Allow any user able to run in a reservation to delete it.
+
+\fBNOTE\fR: The \fBQOS\fR and \fBAllowedPartitions\fR fields are not considered
+when determining who may delete a reservation.
 .IP
 
 .TP

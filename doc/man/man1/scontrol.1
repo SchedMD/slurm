@@ -3383,6 +3383,8 @@ If this flag is set, a job using this reservation may use the associated
 burst buffers and/or licenses plus any compute nodes.
 If this flag is not set, a job using this reservation may use only the nodes
 and licenses associated with the reservation.
+If combined with the \fBOVERLAP\fR flag, jobs will be allowed to use any nodes
+except for those in \fBMAINT\fR reservations.
 .IP
 
 .TP
@@ -3393,28 +3395,15 @@ Repeat the reservation at the same time every day.
 .TP
 \fBFLEX\fR
 Permit jobs requesting the reservation to begin prior to the reservation's
-start time, end after the reservation's end time, and use any resources inside
-and/or outside of the reservation regardless of any constraints possibly set in
-the reservation. A typical use case is to prevent jobs not explicitly
-requesting the reservation from using those reserved resources rather than
-forcing jobs requesting the reservation to use those resources in the time
-frame reserved. Another use case could be to always have a particular number of
-nodes with a specific feature reserved for a specific account so users in this
-account may use this nodes plus possibly other nodes without this feature.
-
-Unless this reservation also has the \fBMAINT\fR flag, resources held by other
-reservations are still off limits. A reservation that reserves whole nodes
-keeps those nodes excluded, unless this reservation also has the \fBOVERLAP\fR
-flag and the nodes belong to both reservations. When the other reservation
-reserves only part of each node, its reserved cores are excluded instead of its
-nodes, so a job may still be allocated the unreserved cores on those nodes.
-\fBOVERLAP\fR never grants access to another reservation that has the
-\fBMAINT\fR flag: if it reserves whole nodes those nodes stay excluded, and if
-it reserves only part of each node its reserved cores do. A
-reservation that holds no nodes of its own (a license or burst buffer
-reservation created with \fBANY_NODES\fR) and that also has the \fBOVERLAP\fR
-flag keeps the full \fBOVERLAP\fR grant: its jobs may use any node that is not
-in a \fBMAINT\fR reservation.
+start time, end after the reservation's end time, and use additional resources
+outside of the reservation if required and available (excluding resources held
+by other reservations that overlap the job's run time).
+A typical use case is to prevent jobs not explicitly requesting the reservation
+from using those reserved resources rather than forcing jobs requesting the
+reservation to use those resources in the time frame reserved.
+Another use case could be to always have a particular number of nodes with a
+specific feature reserved for a specific account so users in this account may
+use this nodes plus possibly other nodes without this feature.
 .IP
 
 .TP
@@ -3439,7 +3428,7 @@ for maintenance.
 
 .TP
 \fBLICENSE_ONLY\fR
-See \fIANY_NODES\fR.
+Alias for \fBANY_NODES\fR.
 .IP
 
 .TP
@@ -3451,31 +3440,29 @@ request it.
 .TP
 \fBMAINT\fR
 Maintenance mode, receives special accounting treatment.
-This reservation is permitted to use resources that are already in another
-reservation. The MAINT flag behaves similar to STATIC_ALLOC (see below) in
-that it will not replace nodes once they are set.
+This reservation is permitted to use nodes that are already in another
+reservation. Jobs cannot run on the nodes this reservation holds unless they run
+through this reservation or another \fBMAINT\fR reservation. The \fBMAINT\fR
+flag behaves similar to \fBSTATIC_ALLOC\fR (see below) in that it will not
+replace nodes once they are set.
 .IP
 
 .TP
-\fBNO_HOLD_JOBS_AFTER\fR
-By default, when a reservation ends the reservation request will be removed from
-any pending jobs submitted to the reservation and will be put into a held state.
-Use this flag to let jobs run outside of the reservation after the reservation
-is gone. Flag removal with '\-=' is not supported.
+\fBNO_HOLD_JOBS_AFTER_END\fR
+By default, when a reservation ends, any pending jobs requesting the reservation
+will have their reservation request removed and will be put into a held state.
+If the jobs are then released, they will run outside of the reservation.
+Use this flag to let jobs run outside of the reservation automatically after the
+reservation is gone.
+Flag removal with '\-=' is not supported.
 .IP
 
 .TP
 \fBOVERLAP\fR
-This reservation can be allocated resources that are already in another
-reservation. Resources held by a reservation with the \fBMAINT\fR flag are the
-exception: the whole nodes it reserves, or the cores it reserves on partial
-nodes, stay excluded with or without \fBFLEX\fR. When combined with the
-\fBFLEX\fR flag, jobs requesting this reservation may use another reservation's
-whole nodes only if those nodes belong to both reservations; see \fBFLEX\fR for
-reservations that reserve only part of each node. That last
-restriction does not apply when this reservation holds no nodes of its own
-(see \fBANY_NODES\fR), in which case its jobs may use any node outside a
-\fBMAINT\fR reservation. Flag removal with '\-=' is not supported.
+This reservation can be allocated nodes that are already in another reservation.
+However, nodes that are also in a \fBMAINT\fR reservation cannot be allocated to
+jobs through this reservation.
+Flag removal with '\-=' is not supported.
 .IP
 
 .TP
@@ -3540,18 +3527,23 @@ and one goes down the reservation will select a new node to fill the spot.
 \fBTIME_FLOAT\fR
 The reservation start time is relative to the current time and moves forward
 through time (e.g. a StartTime=now+10minutes will always be 10 minutes in the
-future). A StartTime given in days or weeks is Daylight Saving Time aware when
-the reservation is created.
+future).
 Repeating (e.g. DAILY) floating reservations are not supported. Flag
 cannot be added to or removed from an existing reservation.
+
+\fBNOTE\fR: With this flag set, the \fBStartTime\fR offset represents the
+maximum run time for jobs on the reserved nodes.
+This means that the normal DST-aware calculation used when the offset is in days
+or weeks can lead to the limit being increased or decreased by 1 hour.
+You can avoid this by using units of hours, minutes, or seconds in the offset.
 .IP
 
 .TP
 \fBUSER_DELETE\fR
 Allow any user able to run in the reservation to delete it.
 
-\fBNOTE\fR: QOS and AllowedPartitions restrictions on the reservation do not
-apply to this option.
+\fBNOTE\fR: The \fBQOS\fR and \fBAllowedPartitions\fR fields are not considered
+when determining who may delete a reservation.
 .IP
 
 .TP
@@ -3645,7 +3637,7 @@ after the resource, for example "Licenses=power(rack1):10". See
 A new reservation must specify one or more resource to be included: NodeCnt,
 Nodes and/or Licenses.
 If a reservation includes Licenses, but no NodeCnt or Nodes, then the option
-\fIFlags=LICENSE_ONLY\fP must also be specified.
+\fBFlags=ANY_NODES\fR (or its \fBLICENSE_ONLY\fR alias) must also be specified.
 Jobs using this reservation are not restricted to these licenses, but may
 use these reserved licenses plus any which are generally available.
 .IP
@@ -3754,6 +3746,11 @@ in \fIACTIVE\fP state.
 A reservation with the \fBWEEKDAY\fR or \fBWEEKEND\fR flag must start on a
 day that flag covers. See \fBFlags\fR.
 The start day is determined in the local time zone of the slurmctld host.
+
+\fBNOTE\fR: If a relative time (\fInow + count time\-units\fR) is given with an
+offset in days or weeks, the real start time will be calculated with awareness
+of any Daylight Saving Time (DST) changes in that period so the start occurs at
+the same time of day.
 .IP
 
 .TP
@@ -3787,8 +3784,9 @@ one partition, and can't span resources over multiple partitions.
 The only exception from this is when
 the reservation is created with explicitly requested nodes.
 
+GRES can only be requested when \fBselect/cons_tres\fR is used.
 Note that if GRES is requested those GRES must be TRES listed in
-AccountingStorageTRES to be valid.
+\fBAccountingStorageTRES\fR to be valid.
 
 .br
 \fBNOTE\fR: Reservations will automatically attempt to enforce binding on GRES.
