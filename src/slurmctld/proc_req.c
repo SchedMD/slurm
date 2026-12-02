@@ -6055,7 +6055,6 @@ static void _slurm_rpc_reboot_nodes(slurm_msg_t *msg)
 		last_node_update = time(NULL);
 		schedule_node_save();
 	}
-	unlock_slurmctld(node_job_write_lock);
 	if (want_nodes_reboot == true) {
 		nodelist = bitmap2node_name(bitmap);
 		info("reboot request queued for nodes %s", nodelist);
@@ -6067,6 +6066,7 @@ static void _slurm_rpc_reboot_nodes(slurm_msg_t *msg)
 			   nodelist);
 		xfree(nodelist);
 	}
+	unlock_slurmctld(node_job_write_lock);
 	FREE_NULL_BITMAP(cannot_reboot_nodes);
 	FREE_NULL_BITMAP(bitmap);
 	rc = SLURM_SUCCESS;
