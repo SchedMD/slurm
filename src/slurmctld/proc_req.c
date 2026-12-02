@@ -5935,17 +5935,20 @@ static void _slurm_rpc_reboot_nodes(slurm_msg_t *msg)
 	/* do RPC call */
 	if (reboot_msg)
 		nodelist = reboot_msg->node_list;
+	lock_slurmctld(node_job_write_lock);
 	if (!nodelist || !xstrcasecmp(nodelist, "ALL")) {
 		bitmap = node_conf_get_active_bitmap();
 	} else {
 		hostlist_t *hostlist;
 		if (!(hostlist =
 		      nodespec_to_hostlist(nodelist, true, NULL))) {
+			unlock_slurmctld(node_job_write_lock);
 			error("%s: Bad node list in REBOOT_NODES request: \"%s\"",
 			      __func__, nodelist);
 			slurm_send_rc_msg(msg, ESLURM_INVALID_NODE_NAME);
 			return;
 		} else if ((rc = hostlist2bitmap(hostlist, true, &bitmap))) {
+			unlock_slurmctld(node_job_write_lock);
 			error("%s: Can't find nodes requested in REBOOT_NODES request: \"%s\"",
 			      __func__, nodelist);
 			FREE_NULL_BITMAP(bitmap);
@@ -5957,7 +5960,6 @@ static void _slurm_rpc_reboot_nodes(slurm_msg_t *msg)
 	}
 
 	cannot_reboot_nodes = bit_alloc(node_record_count);
-	lock_slurmctld(node_job_write_lock);
 	for (int i = 0; (node_ptr = next_node_bitmap(bitmap, &i)); i++) {
 		if (IS_NODE_FUTURE(node_ptr)) {
 			bit_clear(bitmap, node_ptr->index);
