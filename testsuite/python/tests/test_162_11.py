@@ -25,8 +25,6 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 # Enough CPUs that a 1-CPU step is distinguishable from a whole-node one.
 # The scripts size their steps from $SLURM_CPUS_ON_NODE rather than assuming
 # this exact width, so a wider node still works.

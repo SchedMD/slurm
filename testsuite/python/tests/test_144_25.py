@@ -14,8 +14,6 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 DEVICES = 4
 
 

@@ -23,8 +23,6 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 NODE = "node1"  # require_nodes(1, ...) yields node1
 
 # Far above any host this suite runs on, so reported physical memory is

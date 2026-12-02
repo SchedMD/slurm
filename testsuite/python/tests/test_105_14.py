@@ -42,8 +42,6 @@ CTLD_SHUTDOWN_BOUND = atf.default_polling_timeout
 # seconds to fire.
 SHUTDOWN_BOUND = 150
 
-pytestmark = [pytest.mark.slow]
-
 
 @pytest.fixture(scope="module", autouse=True)
 def setup():

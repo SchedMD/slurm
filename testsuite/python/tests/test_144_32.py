@@ -14,8 +14,6 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 CHUNK_GPUS = 4
 BAD_COUNT = 3
 DYN_SIZES = "2"

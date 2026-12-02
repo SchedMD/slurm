@@ -10,8 +10,6 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 CLOUD_NODE = "node1"
 LAYOUT = "tpu7x=2x2x4,foo=bar"
 # Characters that JSON has to escape, and some a shell treats specially

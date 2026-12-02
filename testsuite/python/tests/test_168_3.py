@@ -18,8 +18,6 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 HET_OPTS = "--stepmgr -N1 --ntasks=1 -t2 --exclusive : -N1 --ntasks=1 -t2 --exclusive"
 
 

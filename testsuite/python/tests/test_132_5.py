@@ -19,8 +19,6 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 # Allow for a periodic scheduling pass, not only an event-triggered one, to
 # pick the requeued job back up.
 RETRY_TIMEOUT = 120

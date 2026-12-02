@@ -7,8 +7,6 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 # MODE_3 hierarchy where each node has plenty of the "power" resource but the
 # root layer only has enough for 100 units in total. Jobs landing on different
 # nodes still collide at the root, so a higher-priority job must preempt
