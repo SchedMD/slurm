@@ -1648,8 +1648,10 @@ extern void slurm_free_job_state_response_msg(job_state_response_msg_t *msg)
 	if (!msg)
 		return;
 
-	for (int i = 0; i < msg->jobs_count; i++)
-		FREE_NULL_BITMAP(msg->jobs[i].array_task_id_bitmap);
+	if (msg->jobs) {
+		for (int i = 0; i < msg->jobs_count; i++)
+			FREE_NULL_BITMAP(msg->jobs[i].array_task_id_bitmap);
+	}
 
 	xfree(msg->jobs);
 	xfree(msg);
