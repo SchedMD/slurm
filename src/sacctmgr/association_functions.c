@@ -416,10 +416,10 @@ extern int sacctmgr_set_assoc_rec(slurmdb_assoc_rec_t *assoc,
 				tres_flags);
 			xfree(tmp_char);
 		}
-	} else if (!xstrncasecmp(type, "MinPrioThresh",
+	} else if (!xstrncasecmp(type, "MinPrioThreshold",
 				 MAX(command_len, 4))) {
 		if (get_uint(value, &assoc->min_prio_thresh,
-			     "MinPrioThresh") == SLURM_SUCCESS)
+			     "MinPrioThreshold") == SLURM_SUCCESS)
 			set = 1;
 	} else if (!xstrncasecmp(type, "MaxSubmitJobs", MAX(command_len, 4))) {
 		if (get_uint(value, &assoc->max_submit_jobs,

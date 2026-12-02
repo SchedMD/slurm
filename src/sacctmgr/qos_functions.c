@@ -559,10 +559,10 @@ extern int sacctmgr_set_qos_rec(slurmdb_qos_rec_t *qos,
 				&qos->min_tres_pj, tmp_char, tres_flags);
 			xfree(tmp_char);
 		}
-	} else if (!xstrncasecmp(type, "MinPrioThresh",
+	} else if (!xstrncasecmp(type, "MinPrioThreshold",
 				 MAX(command_len, 4))) {
 		if (get_uint(value, &qos->min_prio_thresh,
-			     "MinPrioThresh") == SLURM_SUCCESS)
+			     "MinPrioThreshold") == SLURM_SUCCESS)
 			set = 1;
 	} else if (!xstrncasecmp(type, "MinTRESPerJob",
 				 MAX(command_len, 7))) {
