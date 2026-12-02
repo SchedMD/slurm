@@ -241,16 +241,19 @@ START_TEST(test_bit_unfmt_step)
 	/* An end on the step belongs to the range: "1-17:4" is 1,5,9,13,17 */
 	ck_assert_msg(bit_unfmt(bs, "1-17:4") != -1, "bit_unfmt step");
 	ck_assert_msg(bit_set_count(bs) == 5, "bit_unfmt step count");
-	ck_assert_msg(bit_test(bs, 13) && bit_test(bs, 17), "bit_unfmt step end");
+	ck_assert_msg(bit_test(bs, 13) && bit_test(bs, 17),
+		      "bit_unfmt step end");
 
 	/* An end off the step does not: "0-15:4" is 0,4,8,12 */
 	bit_clear_all(bs);
 	ck_assert_msg(bit_unfmt(bs, "0-15:4") != -1, "bit_unfmt step");
 	ck_assert_msg(bit_set_count(bs) == 4, "bit_unfmt step count");
-	ck_assert_msg(bit_test(bs, 12) && !bit_test(bs, 15), "bit_unfmt step end");
+	ck_assert_msg(bit_test(bs, 12) && !bit_test(bs, 15),
+		      "bit_unfmt step end");
 
 	bit_free(bs);
 }
+
 END_TEST
 
 START_TEST(test_bit_overlap)
