@@ -981,7 +981,13 @@ def classify_failure(failure, report):
                 f"[{job_id}.extern stepmgr] debug:  Handling REQUEST_STEPS_DRAINED_SUBSCRIBE"
                 in slurmd_logs
                 and steps
-                and all(f"[{step}] done with step" in slurmd_logs for step in steps)
+                and all(
+                    re.search(
+                        rf"\[{re.escape(step)}\] (?:stepd_cleanup: )?done with step",
+                        slurmd_logs,
+                    )
+                    for step in steps
+                )
             )
             if found:
                 logging.warning(f"{reason}: JobId={job_id}")
