@@ -40,7 +40,7 @@ def setup():
 
 def metric_value():
     """Current value of METRIC for PARTITION, or None if it is missing."""
-    output = atf.request_slurmctld("metrics/partitions").text
+    output = atf.request_component("sbin/slurmctld", "metrics/partitions").text
     for line in output.splitlines():
         if line.startswith(f'{METRIC}{{partition="{PARTITION}"}} '):
             return int(line.split()[-1])

@@ -98,8 +98,8 @@ def setup_metrics_test_case(request):
     # Allow slurmctld to update metrics after jobs submission
     # Note: Always execute this as admin user to ensure access to both jobs
     for t in atf.timer():
-        resp = atf.request_slurmctld(
-            "metrics/jobs", user=atf.properties["slurm-user"]
+        resp = atf.request_component(
+            "sbin/slurmctld", "metrics/jobs", user=atf.properties["slurm-user"]
         ).text
         metric = _get_metric_value(resp, "slurm_jobs")
         if metric and int(metric) == 2:
@@ -190,12 +190,14 @@ def test_http_metrics_openmetrics_endpoints(setup_metrics_test_case):
 
     if not xfail:
         # Root endpoint: print available metric endpoints
-        r = atf.request_slurmctld("metrics", user=username)
+        r = atf.request_component("sbin/slurmctld", "metrics", user=username)
         assert r.status_code == 200, "Expected HTTP access to metrics endpoints"
         assert r.text is not None, "Root endpoint is empty"
 
         # Partitions endpoint: expect slurm_partitions 2
-        parts_output = atf.request_slurmctld("metrics/partitions", user=username).text
+        parts_output = atf.request_component(
+            "sbin/slurmctld", "metrics/partitions", user=username
+        ).text
         parts_val = _get_metric_value(parts_output, "slurm_partitions")
         assert (
             parts_val is not None
@@ -203,13 +205,17 @@ def test_http_metrics_openmetrics_endpoints(setup_metrics_test_case):
         assert int(parts_val) == 2, f"Expected slurm_partitions 2, got {parts_val}"
 
         # Nodes endpoint: expect slurm_nodes 3
-        nodes_output = atf.request_slurmctld("metrics/nodes", user=username).text
+        nodes_output = atf.request_component(
+            "sbin/slurmctld", "metrics/nodes", user=username
+        ).text
         nodes_val = _get_metric_value(nodes_output, "slurm_nodes")
         assert nodes_val is not None, f"Missing slurm_nodes in output:\n{nodes_output}"
         assert int(nodes_val) == 3, f"Expected slurm_nodes 3, got {nodes_val}"
 
         # Scheduler endpoint: expect a timestamp value
-        sched_output = atf.request_slurmctld("metrics/scheduler", user=username).text
+        sched_output = atf.request_component(
+            "sbin/slurmctld", "metrics/scheduler", user=username
+        ).text
         sched_val = _get_metric_value(sched_output, "slurm_sched_stats_timestamp")
         assert (
             sched_val is not None
@@ -217,14 +223,16 @@ def test_http_metrics_openmetrics_endpoints(setup_metrics_test_case):
         assert int(sched_val) > 0, f"Expected positive timestamp, got {sched_val}"
 
         # Jobs endpoint: expect total jobs == 2
-        jobs_output = atf.request_slurmctld("metrics/jobs", user=username).text
+        jobs_output = atf.request_component(
+            "sbin/slurmctld", "metrics/jobs", user=username
+        ).text
         jobs_val = _get_metric_value(jobs_output, "slurm_jobs")
         assert jobs_val is not None, f"Missing slurm_jobs in output:\n{jobs_output}"
         assert int(jobs_val) == 2, f"Expected slurm_jobs == 2, got {jobs_val}"
 
         # Jobs-users-accts endpoint: expect current slurm-user shows 1 job
-        jobs_ua_output = atf.request_slurmctld(
-            "metrics/jobs-users-accts", user=username
+        jobs_ua_output = atf.request_component(
+            "sbin/slurmctld", "metrics/jobs-users-accts", user=username
         ).text
         jobs_ua_val = _get_labeled_metric_value(
             jobs_ua_output, "slurm_user_jobs", "username", username
@@ -237,29 +245,31 @@ def test_http_metrics_openmetrics_endpoints(setup_metrics_test_case):
         ), f'Expected slurm_user_jobs{{username="{username}"}} == 1, got {jobs_ua_val}'
     else:
         # Root endpoint: expect no access (FORBIDDEN)
-        r = atf.request_slurmctld("metrics", user=username)
+        r = atf.request_component("sbin/slurmctld", "metrics", user=username)
         assert (
             r.status_code == 403
         ), "Expected HTTP FORBIDDEN code for metrics root endpoint"
 
         # Partitions endpoint: expect no access (FORBIDDEN)
-        r = atf.request_slurmctld("metrics/partitions", user=username)
+        r = atf.request_component("sbin/slurmctld", "metrics/partitions", user=username)
         assert r.status_code == 403, "Expected HTTP FORBIDDEN code for slurm_partitions"
 
         # Nodes endpoint: expect no access (FORBIDDEN)
-        r = atf.request_slurmctld("metrics/nodes", user=username)
+        r = atf.request_component("sbin/slurmctld", "metrics/nodes", user=username)
         assert r.status_code == 403, "Expected HTTP FORBIDDEN code for slurm_nodes"
 
         # Scheduler endpoint: expect no access (FORBIDDEN)
-        r = atf.request_slurmctld("metrics/scheduler", user=username)
+        r = atf.request_component("sbin/slurmctld", "metrics/scheduler", user=username)
         assert (
             r.status_code == 403
         ), "Expected HTTP FORBIDDEN code for slurm_sched_stats"
 
         # Jobs endpoint: expect no access (FORBIDDEN)
-        r = atf.request_slurmctld("metrics/jobs", user=username)
+        r = atf.request_component("sbin/slurmctld", "metrics/jobs", user=username)
         assert r.status_code == 403, "Expected HTTP FORBIDDEN code for slurm_jobs"
 
         # Jobs-users-accts endpoint: expect no access (FORBIDDEN)
-        r = atf.request_slurmctld("metrics/jobs-users-accts", user=username)
+        r = atf.request_component(
+            "sbin/slurmctld", "metrics/jobs-users-accts", user=username
+        )
         assert r.status_code == 403, "Expected HTTP FORBIDDEN code for slurm_user_jobs"

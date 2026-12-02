@@ -252,7 +252,7 @@ def test_plaintext_http_still_served():
 
     slurmctld.8 promises HTTP on SlurmctldPort with TLS wrapping optional and
     without requiring TLSType, so this pins the documented exception to the
-    rejection asserted above. atf.request_slurmctld() speaks plain http://.
+    rejection asserted above. atf.request_component() speaks plain http://.
 
     Requests the endpoint index rather than a liveness probe: slurmctld.8
     documents "GET /" as returning the list of endpoints, so asserting on the
@@ -265,7 +265,7 @@ def test_plaintext_http_still_served():
     readyz?verbose need a token, neither of which this module otherwise
     requires.
     """
-    resp = atf.request_slurmctld("")
+    resp = atf.request_component("sbin/slurmctld", "")
 
     assert (
         resp.ok
