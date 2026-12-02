@@ -1461,7 +1461,7 @@ extern void purge_node_rec(void *in)
 	xfree(node_ptr->reason);
 	xfree(node_ptr->resv_name);
 	xfree(node_ptr->version);
-	acct_gather_energy_destroy(node_ptr->energy);
+	FREE_NULL_ENERGY(node_ptr->energy);
 	xfree(node_ptr->topology_str);
 	xfree(node_ptr->topology_orig_str);
 	xfree(node_ptr->tres_str);

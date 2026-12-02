@@ -483,7 +483,7 @@ static int _get_joules_task(uint16_t delta)
 	if (gpu_cnt != gpus_len) {
 		error("%s: received %u sensors, %u expected",
 		      __func__, gpu_cnt, gpus_len);
-		acct_gather_energy_destroy(energies);
+		FREE_NULL_ENERGY(energies);
 		return SLURM_ERROR;
 	}
 
@@ -560,7 +560,7 @@ static int _get_joules_task(uint16_t delta)
 			 new->base_consumed_energy, new->current_watts);
 	}
 
-	acct_gather_energy_destroy(energies);
+	FREE_NULL_ENERGY(energies);
 
 	stepd_first = false;
 

@@ -984,7 +984,7 @@ static int _get_joules_task(uint16_t delta)
 	if (sensor_cnt != sensors_len) {
 		error("_get_joules_task: received %u sensors, %u expected",
 		      sensor_cnt, sensors_len);
-		acct_gather_energy_destroy(energies);
+		FREE_NULL_ENERGY(energies);
 		return SLURM_ERROR;
 	}
 
@@ -1120,7 +1120,7 @@ static int _get_joules_task(uint16_t delta)
 	}
 
 end_it:
-	acct_gather_energy_destroy(energies);
+	FREE_NULL_ENERGY(energies);
 
 	first = false;
 
