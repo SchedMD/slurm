@@ -41,6 +41,7 @@
 #include <signal.h>
 
 #include "preempt.h"
+#include "src/common/assoc_mgr.h"
 #include "src/common/log.h"
 #include "src/common/parse_value.h"
 #include "src/common/plugrack.h"
@@ -430,6 +431,7 @@ extern int preempt_g_fini(void)
 extern list_t *slurm_find_preemptable_jobs(job_record_t *job_ptr)
 {
 	preempt_candidates_t candidates	= { .preemptor = job_ptr };
+	assoc_mgr_lock_t qos_read_lock = { .qos = READ_LOCK };
 
 	/* Validate the preemptor job */
 
@@ -483,8 +485,16 @@ extern list_t *slurm_find_preemptable_jobs(job_record_t *job_ptr)
 		 * with NULL (preemption not configured or not evaluated)
 		 */
 		candidates.preemptee_job_list = list_create(NULL);
+
+		/*
+		 * The preempt plugin, the PreemptExemptTime check and the sort
+		 * by priority read the QOS records of the jobs. An accounting
+		 * update can free or reallocate a QOS preempt_bitstr while
+		 * holding only the assoc_mgr locks, so hold the QOS read lock
+		 * across the scan and the sort.
+		 */
+		assoc_mgr_lock(&qos_read_lock);
 		list_for_each(job_list, _add_preemptable_job, &candidates);
-		FREE_NULL_BITMAP(node_mask);
 
 		if (!list_is_empty(candidates.preemptee_job_list)) {
 			if (youngest_order)
@@ -494,6 +504,9 @@ extern list_t *slurm_find_preemptable_jobs(job_record_t *job_ptr)
 				list_sort(candidates.preemptee_job_list,
 					  _sort_by_prio);
 		}
+		assoc_mgr_unlock(&qos_read_lock);
+
+		FREE_NULL_BITMAP(node_mask);
 	}
 
 	return candidates.preemptee_job_list;

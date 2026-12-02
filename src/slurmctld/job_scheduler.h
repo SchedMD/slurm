@@ -269,11 +269,14 @@ extern void set_job_elig_time(void);
 /*
  * sort_job_queue - sort job_queue in descending priority order
  * IN/OUT job_queue - sorted job queue previously made by build_job_queue()
+ * NOTE: Takes the assoc_mgr QOS read lock, so the caller must not hold any
+ *	assoc_mgr lock.
  */
 extern void sort_job_queue(list_t *job_queue);
 
 /* Note this differs from the ListCmpF typedef since we want jobs sorted
- *	in order of decreasing priority */
+ *	in order of decreasing priority
+ * NOTE: Caller must hold the assoc_mgr QOS read lock. */
 extern int sort_job_queue2(void *x, void *y);
 
 /*
