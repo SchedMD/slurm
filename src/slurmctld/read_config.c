@@ -1615,6 +1615,9 @@ extern int read_slurm_conf(int recover)
 
 	_init_all_slurm_conf();
 
+	if (mcs_g_init() != SLURM_SUCCESS)
+		fatal("failed to initialize mcs plugin");
+
 	cgroup_conf_init();
 
 	cgroup_mem_confinement = cgroup_memcg_job_confinement();
