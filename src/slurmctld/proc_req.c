@@ -3537,6 +3537,9 @@ static void _slurm_rpc_sbcast_cred_no_job(slurm_msg_t *msg)
 	sbcast_cred_arg_t sbcast_arg = { { 0 } };
 	sbcast_cred_t *sbcast_cred;
 	hostlist_t *req_node_list;
+	slurmctld_lock_t node_read_lock = {
+		.node = READ_LOCK,
+	};
 	char *node_name;
 	bool node_exists = false;
 	int rc;
@@ -3545,6 +3548,7 @@ static void _slurm_rpc_sbcast_cred_no_job(slurm_msg_t *msg)
 	START_TIMER;
 
 	req_node_list = hostlist_create(cred_req_msg->node_list);
+	lock_slurmctld(node_read_lock);
 	while ((node_name = hostlist_shift(req_node_list))) {
 		node_exists = find_node_record(node_name);
 
@@ -3556,6 +3560,7 @@ static void _slurm_rpc_sbcast_cred_no_job(slurm_msg_t *msg)
 		}
 		xfree(node_name);
 	}
+	unlock_slurmctld(node_read_lock);
 	FREE_NULL_HOSTLIST(req_node_list);
 
 	if (!node_exists) {
