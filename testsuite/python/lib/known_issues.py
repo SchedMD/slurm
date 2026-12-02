@@ -936,7 +936,10 @@ def classify_failure(failure, report):
     ):
         slurmd_logs = atf.get_log("slurmd")
         for step in re.findall(r"_handle_attach for StepId=(\S+)", slurmd_logs):
-            if f"[{step}] done with step" in slurmd_logs:
+            if re.search(
+                rf"\[{re.escape(step)}\] (?:stepd_cleanup: )?done with step",
+                slurmd_logs,
+            ):
                 logging.warning(f"{reason}: StepId={step}")
                 return False, reason
 
