@@ -42,6 +42,7 @@
 
 #include "slurm/slurm_errno.h"
 
+#include "src/common/assoc_mgr.h"
 #include "src/common/bitstring.h"
 #include "src/common/list.h"
 #include "src/common/log.h"
@@ -136,6 +137,9 @@ extern bool preempt_p_preemptable(
 {
 	slurmdb_qos_rec_t *qos_ee = preemptee->qos_ptr;
 	slurmdb_qos_rec_t *qos_or = preemptor->qos_ptr;
+
+	/* An accounting update can free or reallocate preempt_bitstr */
+	xassert(verify_assoc_lock(QOS_LOCK, READ_LOCK));
 
 	if (!qos_ee || !qos_or) {
 		return false;

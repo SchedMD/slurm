@@ -2167,7 +2167,15 @@ out:
  */
 extern void sort_job_queue(list_t *job_queue)
 {
+	/*
+	 * sort_job_queue2() asks the preempt plugin whether one job can
+	 * preempt the other, which reads the QOS preempt_bitstr.
+	 */
+	assoc_mgr_lock_t qos_read_lock = { .qos = READ_LOCK };
+
+	assoc_mgr_lock(&qos_read_lock);
 	list_sort(job_queue, sort_job_queue2);
+	assoc_mgr_unlock(&qos_read_lock);
 }
 
 /* Note this differs from the ListCmpF typedef since we want jobs sorted

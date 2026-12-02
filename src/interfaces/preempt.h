@@ -64,6 +64,8 @@ extern int preempt_g_fini(void);
  *	from most desirable to least desirable to preempt.
  * NOTE: Returns NULL if no preemptable jobs are found.
  * NOTE: Caller must list_destroy() any list returned.
+ * NOTE: Takes the assoc_mgr QOS read lock, so the caller must not hold any
+ *	assoc_mgr lock.
  */
 extern list_t *slurm_find_preemptable_jobs(job_record_t *job_ptr);
 
