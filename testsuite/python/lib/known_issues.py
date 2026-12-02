@@ -743,6 +743,11 @@ def classify_failure(failure, report):
         freed_crypto_lock = "rwlock=0x0" in bt and any(
             f"in CRYPTO_THREAD_{lock}_lock (" in bt for lock in ("read", "write")
         )
+        heap_corrupted = "in malloc_printerr (" in bt and re.search(
+            r"CRYPTO_THREAD_\w+_lock \((?:(?!\nThread ).)*?__nptl_deallocate_tsd",
+            bt,
+            re.S,
+        )
         if (
             component_match
             and any(f"Program terminated with signal {s}" in bt for s in signals)
@@ -755,6 +760,7 @@ def classify_failure(failure, report):
                     )
                 )
                 or freed_crypto_lock
+                or heap_corrupted
             )
         ):
             if atf.get_version(component_match, slurm_prefix=slurm_prefix) >= (26, 11):
@@ -936,7 +942,10 @@ def classify_failure(failure, report):
     ):
         slurmd_logs = atf.get_log("slurmd")
         for step in re.findall(r"_handle_attach for StepId=(\S+)", slurmd_logs):
-            if f"[{step}] done with step" in slurmd_logs:
+            if re.search(
+                rf"\[{re.escape(step)}\] (?:stepd_cleanup: )?done with step",
+                slurmd_logs,
+            ):
                 logging.warning(f"{reason}: StepId={step}")
                 return False, reason
 
@@ -978,7 +987,13 @@ def classify_failure(failure, report):
                 f"[{job_id}.extern stepmgr] debug:  Handling REQUEST_STEPS_DRAINED_SUBSCRIBE"
                 in slurmd_logs
                 and steps
-                and all(f"[{step}] done with step" in slurmd_logs for step in steps)
+                and all(
+                    re.search(
+                        rf"\[{re.escape(step)}\] (?:stepd_cleanup: )?done with step",
+                        slurmd_logs,
+                    )
+                    for step in steps
+                )
             )
             if found:
                 logging.warning(f"{reason}: JobId={job_id}")

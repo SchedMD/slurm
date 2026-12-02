@@ -173,7 +173,19 @@ def test_scontrol_show_federation(federation_setup):
     check_fed_status(3, clusters_info)
 
 
-def test_remove_and_add_clusters(federation_setup):
+@pytest.fixture
+def restore_federation_members():
+    """Leave the federation with all the clusters after the test, even if it
+    failed midway removing or adding them."""
+    yield
+    atf.run_command(
+        f"sacctmgr -i modify federation {fed_name} set clusters={cls1},{cls2},{cls3}",
+        user=atf.properties["slurm-user"],
+    )
+    atf.wait_for_federation_sync()
+
+
+def test_remove_and_add_clusters(federation_setup, restore_federation_members):
     """
     Test removing and adding clusters, verifying scontrol show federation updates.
 
