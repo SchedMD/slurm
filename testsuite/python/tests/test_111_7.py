@@ -16,6 +16,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 test_name = os.path.splitext(os.path.basename(__file__))[0]
 extra_part_name = f"{test_name}_partition"
 

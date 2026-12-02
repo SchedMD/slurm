@@ -36,6 +36,8 @@ import yaml
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 # A dependent must be provably blocked by its dependency rather than by a lack
 # of CPUs, so the node has to be able to run two one-CPU steps at once.
 MIN_NODE_CPUS = 2

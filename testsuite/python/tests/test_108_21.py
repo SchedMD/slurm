@@ -16,6 +16,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 test_account = "acct_auth_test"
 other_account = "acct_auth_other"
 part_name = "part_auth_test"

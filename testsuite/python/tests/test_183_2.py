@@ -15,6 +15,8 @@ from relay_io_scraper import Scraper, make_socket_dir, remove_socket_dir
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 
 @pytest.fixture(scope="module", autouse=True)
 def setup(scraper, socket_path):

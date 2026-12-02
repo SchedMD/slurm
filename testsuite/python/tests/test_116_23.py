@@ -8,6 +8,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 suser = atf.properties["slurm-user"]
 
 

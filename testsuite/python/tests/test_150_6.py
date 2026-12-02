@@ -26,6 +26,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 # Two leaf switches with no common root.
 DISCONNECTED_LEAVES = """\
 - topology: poc

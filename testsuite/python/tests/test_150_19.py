@@ -7,6 +7,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 NODE_COUNT = 16
 
 TPU_YAML_16NODE_SEG = """tpu_types:

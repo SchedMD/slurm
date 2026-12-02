@@ -14,6 +14,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 NODE_COUNT = 3
 
 SHARED_DIR = None

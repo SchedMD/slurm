@@ -20,6 +20,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 PORT_BASE = 61500
 
 

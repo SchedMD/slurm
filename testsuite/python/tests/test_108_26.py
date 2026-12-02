@@ -28,6 +28,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 TEST_NAME = "test_108_26"
 
 SETTINGS = ["SuspendExcNodes", "SuspendExcParts", "SuspendExcStates"]

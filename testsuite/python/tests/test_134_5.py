@@ -10,6 +10,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 NODE_COUNT = 2
 
 # Switch deadlines and retries are acted on every PERIODIC_TIMEOUT.

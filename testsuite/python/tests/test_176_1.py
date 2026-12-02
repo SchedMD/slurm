@@ -15,6 +15,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 # Scheduling and teardown slack.
 GRACE_SECONDS = 15
 ANNOUNCED_PAYLOAD = 64

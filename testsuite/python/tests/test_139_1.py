@@ -7,6 +7,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 # Note that node_prefix needs to be known or handled properly in s2n variant
 node_prefix = "node"
 suspend_time = 10

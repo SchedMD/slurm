@@ -17,6 +17,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 # test_150_5 owns 61500-61519, so start this module above that range.
 PORT_BASE = 61520
 

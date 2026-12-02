@@ -9,6 +9,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 test_account = "acct_show_auth_test"
 other_account = "acct_show_auth_other"
 resv_access = "resv_show_auth_access"

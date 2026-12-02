@@ -8,6 +8,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 OUTPUT_FILE = "./file.out"
 ERROR_FILE = "./file.err"
 

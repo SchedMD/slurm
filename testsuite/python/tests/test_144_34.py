@@ -13,6 +13,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 GPUS = 8
 SIZES = "2,4,8"
 NEST_PAIRS = [{0, 1}, {2, 3}, {4, 5}, {6, 7}]

@@ -17,6 +17,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 NODE_CPUS = 4
 NODES = 4
 
