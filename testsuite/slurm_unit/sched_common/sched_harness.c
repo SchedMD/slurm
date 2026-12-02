@@ -22,6 +22,7 @@
 #include "src/common/xmalloc.h"
 #include "src/common/xstring.h"
 #include "src/interfaces/jobcomp.h"
+#include "src/interfaces/mcs.h"
 #include "src/interfaces/node_features.h"
 #include "src/interfaces/select.h"
 #include "src/interfaces/switch.h"
@@ -322,6 +323,7 @@ extern void sched_harness_init(char *log_name, int argc, char **argv)
 	select_g_node_init();
 	node_features_g_init();
 	jobcomp_g_init();
+	mcs_g_init();
 
 	asap_node_bitmap = bit_alloc(node_record_count);
 	rs_node_bitmap = bit_alloc(node_record_count);
