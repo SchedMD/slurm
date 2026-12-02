@@ -47,6 +47,7 @@
 #include "src/common/slurm_xlator.h"
 
 #include "src/common/fd.h"
+#include "src/common/node_conf.h"
 #include "src/common/slurm_protocol_defs.h"
 #include "src/common/threadpool.h"
 #include "src/common/xrandom.h"
@@ -557,6 +558,7 @@ static void _sd650_update_node_energy(xcc_raw_single_data_t *xcc_raw)
 	}
 
 	xcc_energy.poll_time = xcc_raw->s;
+	xcc_energy.slurmd_start_time = slurmd_start_time;
 
 	if (elapsed && xcc_energy.base_consumed_energy) {
 		static uint64_t readings = 0;
@@ -619,6 +621,7 @@ static void _sd650v2_update_node_energy(xcc_raw_single_data_t *xcc_raw)
 	}
 
 	xcc_energy.poll_time = xcc_raw->s;
+	xcc_energy.slurmd_start_time = slurmd_start_time;
 
 	log_flag(ENERGY, "XCC current_watts: %u consumed energy last interval: %"PRIu64"(current reading %"PRIu64") Joules, elapsed time: %u seconds, ave watts: %u",
 		 xcc_energy.current_watts, xcc_energy.base_consumed_energy,
@@ -814,6 +817,7 @@ static int _get_joules_task(uint16_t delta)
 	uint16_t sensor_cnt = 0;
 	static bool first = true;
 	static uint64_t first_consumed_energy = 0;
+	static uint64_t restart_last_energy = 0;
 
 	xassert(context_id != -1);
 
@@ -840,14 +844,25 @@ static int _get_joules_task(uint16_t delta)
 	new->previous_consumed_energy = xcc_energy.consumed_energy;
 
 	if (!first) {
-		/* if slurmd is reloaded while the step is alive */
-		if (xcc_energy.consumed_energy > new->consumed_energy)
-			new->base_consumed_energy = new->consumed_energy;
-		else {
-			new->consumed_energy -= first_consumed_energy;
+		if ((xcc_energy.slurmd_start_time != new->slurmd_start_time) ||
+		    (new->consumed_energy < first_consumed_energy) ||
+		    ((new->consumed_energy - first_consumed_energy) <
+		     (xcc_energy.consumed_energy - restart_last_energy))) {
+			/*
+			 * The node energy counter starts over with slurmd, or
+			 * ran backwards, so anchor the step on this reading,
+			 * keep what it consumed before, and charge nothing
+			 * for this poll.
+			 */
+			log_flag(ENERGY, "slurmd restart detected, resetting initial energies.");
+			first_consumed_energy = new->consumed_energy;
+			restart_last_energy = xcc_energy.consumed_energy;
+			new->base_consumed_energy = 0;
+		} else {
 			new->base_consumed_energy =
-				new->consumed_energy -
-				new->previous_consumed_energy;
+				(new->consumed_energy - first_consumed_energy) -
+				(xcc_energy.consumed_energy -
+				 restart_last_energy);
 		}
 	} else {
 		if (!new->consumed_energy) {
