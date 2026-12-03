@@ -57,6 +57,14 @@ extern int acct_gather_energy_init(void); /* load the plugin */
 extern int acct_gather_energy_fini(void); /* unload the plugin */
 extern acct_gather_energy_t *acct_gather_energy_alloc(uint16_t cnt);
 extern void acct_gather_energy_destroy(acct_gather_energy_t *energy);
+
+#define FREE_NULL_ENERGY(_X) \
+	do { \
+		if (_X) \
+			acct_gather_energy_destroy(_X); \
+		_X = NULL; \
+	} while (0)
+
 extern void acct_gather_energy_pack(acct_gather_energy_t *energy, buf_t *buffer,
 				    uint16_t protocol_version);
 extern int acct_gather_energy_unpack(acct_gather_energy_t **energy,

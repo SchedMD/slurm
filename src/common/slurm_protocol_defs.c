@@ -4540,7 +4540,7 @@ extern void slurm_free_node_info_members(node_info_t * node)
 		xfree(node->cluster_name);
 		xfree(node->comment);
 		xfree(node->cpu_spec_list);
-		acct_gather_energy_destroy(node->energy);
+		FREE_NULL_ENERGY(node->energy);
 		xfree(node->extra);
 		xfree(node->features);
 		xfree(node->features_act);
