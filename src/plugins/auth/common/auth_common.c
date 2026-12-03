@@ -253,22 +253,45 @@ extern identity_t *auth_common_extract_identity(char *json, uid_t uid,
 	return id;
 }
 
+static char *_get_string_field(data_t *data_id, const char *key)
+{
+	data_t *field = data_key_get(data_id, key);
+
+	if (!field || (data_get_type(field) != DATA_TYPE_STRING))
+		return NULL;
+
+	return xstrdup(data_get_string(field));
+}
+
 static identity_t *_extract_identity_from_data(data_t *data_id, uid_t uid,
 					       gid_t gid)
 {
 	data_t *groups = NULL, *gids = NULL;
 	int ngids;
-	identity_t *id = xmalloc(sizeof(*id));
+	identity_t *id = NULL;
+
+	if (data_get_type(data_id) != DATA_TYPE_DICT) {
+		error("%s: identity is not a dictionary", __func__);
+		return NULL;
+	}
+
+	id = xmalloc(sizeof(*id));
 
 	id->uid = uid;
 	id->gid = gid;
 
-	id->pw_name = xstrdup(data_get_string(data_key_get(data_id, "name")));
-	id->pw_gecos = xstrdup(data_get_string(data_key_get(data_id, "gecos")));
-	id->pw_dir = xstrdup(data_get_string(data_key_get(data_id, "dir")));
-	id->pw_shell = xstrdup(data_get_string(data_key_get(data_id, "shell")));
+	id->pw_name = _get_string_field(data_id, "name");
+	id->pw_gecos = _get_string_field(data_id, "gecos");
+	id->pw_dir = _get_string_field(data_id, "dir");
+	id->pw_shell = _get_string_field(data_id, "shell");
 
 	if ((groups = data_key_get(data_id, "groups"))) {
+		if (data_get_type(groups) != DATA_TYPE_DICT) {
+			error("%s: groups is not a dictionary", __func__);
+			FREE_NULL_IDENTITY(id);
+			return NULL;
+		}
+
 		ngids = data_get_dict_length(groups);
 		id->gids = xcalloc(ngids, sizeof(gid_t));
 		id->gr_names = xcalloc(ngids, sizeof(char *));
@@ -279,6 +302,12 @@ static identity_t *_extract_identity_from_data(data_t *data_id, uid_t uid,
 			return NULL;
 		}
 	} else if ((gids = data_key_get(data_id, "gids"))) {
+		if (data_get_type(gids) != DATA_TYPE_LIST) {
+			error("%s: gids is not a list", __func__);
+			FREE_NULL_IDENTITY(id);
+			return NULL;
+		}
+
 		ngids = data_get_list_length(gids);
 		id->gids = xcalloc(ngids, sizeof(gid_t));
 		if (data_list_for_each_const(gids, _for_each_gid, id) < 0) {
