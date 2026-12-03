@@ -216,8 +216,7 @@ extern void fini(void)
 	if (!running_in_slurmd_stepd())
 		return;
 
-	acct_gather_energy_destroy(local_energy);
-	local_energy = NULL;
+	FREE_NULL_ENERGY(local_energy);
 }
 
 extern int acct_gather_energy_p_get_data(enum acct_energy_type data_type,

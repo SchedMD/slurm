@@ -837,7 +837,7 @@ static int _get_joules_task(uint16_t delta)
 	if (sensor_cnt != 1) {
 		error("%s: received %u XCC sensors expected 1",
 		      __func__, sensor_cnt);
-		acct_gather_energy_destroy(new);
+		FREE_NULL_ENERGY(new);
 		return SLURM_ERROR;
 	}
 
@@ -888,7 +888,7 @@ static int _get_joules_task(uint16_t delta)
 		 xcc_energy.current_watts);
 
 end_it:
-	acct_gather_energy_destroy(new);
+	FREE_NULL_ENERGY(new);
 
 	return SLURM_SUCCESS;
 }

@@ -275,10 +275,9 @@ extern int acct_gather_energy_unpack(acct_gather_energy_t **energy,
 	return SLURM_SUCCESS;
 
 unpack_error:
-	if (need_alloc) {
-		acct_gather_energy_destroy(energy_ptr);
-		*energy = NULL;
-	} else
+	if (need_alloc)
+		FREE_NULL_ENERGY(*energy);
+	else
 		memset(energy_ptr, 0, sizeof(acct_gather_energy_t));
 
 	return SLURM_ERROR;
@@ -350,7 +349,7 @@ extern int acct_gather_energy_g_get_sum(enum acct_energy_type data_type,
 
 	}
 	slurm_mutex_unlock(&g_context_lock);
-	acct_gather_energy_destroy(energy_array);
+	FREE_NULL_ENERGY(energy_array);
 
 	return retval;
 }

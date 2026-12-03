@@ -3046,7 +3046,7 @@ static void _rpc_acct_gather_update(slurm_msg_t *msg)
 
 	slurm_send_node_msg(msg->conn, &resp_msg);
 
-	acct_gather_energy_destroy(acct_msg.energy);
+	FREE_NULL_ENERGY(acct_msg.energy);
 }
 
 static void _rpc_acct_gather_energy(slurm_msg_t *msg)
@@ -3135,7 +3135,7 @@ static void _rpc_acct_gather_energy(slurm_msg_t *msg)
 
 		slurm_send_node_msg(msg->conn, &resp_msg);
 
-		acct_gather_energy_destroy(acct_msg.energy);
+		FREE_NULL_ENERGY(acct_msg.energy);
 	}
 end:
 	if (req_added) {
