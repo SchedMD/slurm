@@ -1609,6 +1609,7 @@ See <https://slurm.schedmd.com/relay_io.html>.
 .TP
 \fBReqCores\fR=<\fIcount\fR>
 Change the job's requested Cores count.
+In \fBshow job\fR output, this is the "C" value of \fBReqB:S:C:T\fR.
 .IP
 
 .TP
@@ -1631,12 +1632,14 @@ See NumTasks.
 
 .TP
 \fBReqSockets\fR=<\fIcount\fR>
-Change the job's requested socket count.
+Change the job's requested socket count per node.
+In \fBshow job\fR output, this is \fBSocks/Node\fR.
 .IP
 
 .TP
 \fBReqThreads\fR=<\fIcount\fR>
 Change the job's requested threads count.
+In \fBshow job\fR output, this is the "T" value of \fBReqB:S:C:T\fR.
 .IP
 
 .TP
