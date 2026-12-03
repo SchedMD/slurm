@@ -201,7 +201,7 @@ void pack_header(header_t *header, buf_t *buffer)
  *			automatically updated
  * RET 0 or error code
  */
-int unpack_header(header_t *header, buf_t *buffer)
+int unpack_header(header_t *header, buf_t *buffer, bool allow_ret_list)
 {
 	memset(header, 0, sizeof(header_t));
 
