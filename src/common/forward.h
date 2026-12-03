@@ -111,7 +111,21 @@ extern list_t *start_msg_tree(hostlist_t *hl, slurm_msg_t *msg, int timeout);
  */
 extern void mark_as_failed_forward(list_t **ret_list, char *node_name, int err);
 
+/*
+ * Wait for every forward of msg to reply or fail and for its forward threads
+ * to exit. The forward state is kept, so a copy of msg sharing it stays valid
+ * and this may be called again.
+ * IN msg - request received with slurm_unpack_msg_and_forward()
+ */
 extern void forward_wait(slurm_msg_t *msg);
+
+/*
+ * Wait for the forwards of msg as forward_wait() does, then free its forward
+ * state. Must be called before msg->ret_list is freed, since the forward
+ * threads add their replies to it.
+ * IN msg - request received with slurm_unpack_msg_and_forward()
+ */
+extern void forward_free(slurm_msg_t *msg);
 
 extern void fwd_set_alias_addrs(slurm_node_alias_addrs_t *node_alias);
 

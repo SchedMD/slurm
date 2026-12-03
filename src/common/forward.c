@@ -1291,9 +1291,14 @@ extern void forward_wait(slurm_msg_t * msg)
 		}
 		debug2("Got them all");
 		slurm_mutex_unlock(&msg->forward_struct->forward_mutex);
-		_destroy_forward_struct(msg->forward_struct);
-		msg->forward_struct = NULL;
 	}
+}
+
+extern void forward_free(slurm_msg_t *msg)
+{
+	forward_wait(msg);
+	_destroy_forward_struct(msg->forward_struct);
+	msg->forward_struct = NULL;
 }
 
 extern void fwd_set_alias_addrs(slurm_node_alias_addrs_t *alias_addrs)
