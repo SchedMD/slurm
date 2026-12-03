@@ -4806,7 +4806,7 @@ extern void slurm_free_node_info_members(node_info_t * node)
 		FREE_NULL_DATA(node->kv);
 		xfree(node->cpu_spec_list);
 		FREE_NULL_LIST(node->drained_tres);
-		acct_gather_energy_destroy(node->energy);
+		FREE_NULL_ENERGY(node->energy);
 		xfree(node->extra);
 		xfree(node->features);
 		xfree(node->features_act);
