@@ -1451,6 +1451,10 @@ static int _unpack(persist_conn_ctx_t *pcon_ctx, buf_t *frame,
 		return SLURM_SUCCESS;
 	}
 
+	/* _on_frame() rejects any other type before REQUEST_PERSIST_INIT. */
+	if (!pcon_ctx->auth.ids_set)
+		return SLURM_SUCCESS;
+
 	/* unpack_slurmdbd_msg() reads the type itself. */
 	set_buf_offset(frame, 0);
 	rc = unpack_slurmdbd_msg(&dbd_msg, pcon_ctx->version, frame);
