@@ -238,6 +238,11 @@ def test_groups_update_on_users_resv(resv):
 
 def test_groups_and_partitions(resv, partition):
     """Verify that a job needs both Groups and AllowedPartitions to allow it"""
+    atf.require_version(
+        (25, 11),
+        "bin/scontrol",
+        reason="Ticket 23173: AllowedPartitions was added in 25.11",
+    )
     create_resv(f"groups={GROUP_IN} allowedpartitions={partition}", fatal=True)
 
     default_part = atf.default_partition()
@@ -259,6 +264,11 @@ def test_groups_and_partitions(resv, partition):
 
 def test_unset_groups(resv, partition):
     """Verify that group='' removes the Groups access field"""
+    atf.require_version(
+        (25, 11),
+        "bin/scontrol",
+        reason="Ticket 23173: AllowedPartitions was added in 25.11",
+    )
     create_resv(f"groups={GROUP_OUT} allowedpartitions={partition}", fatal=True)
     result = srun_in_resv(partition=partition)
     assert result["exit_code"] != 0, f"{test_user} should be denied"
