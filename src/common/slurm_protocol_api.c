@@ -868,7 +868,8 @@ fini:
 	return tls_conn;
 }
 
-extern int slurm_unpack_received_msg(slurm_msg_t *msg, int fd, buf_t *buffer)
+extern int slurm_unpack_received_msg(slurm_msg_t *msg, int fd, buf_t *buffer,
+				     bool require_auth)
 {
 	header_t header;
 	int rc;
@@ -1079,7 +1080,7 @@ extern int slurm_receive_msg(void *tls_conn, slurm_msg_t *msg, int timeout)
 	log_flag_hex(NET_RAW, buf, buflen, "%s: read", __func__);
 	buffer = create_buf(buf, buflen);
 
-	rc = slurm_unpack_received_msg(msg, fd, buffer);
+	rc = slurm_unpack_received_msg(msg, fd, buffer, false);
 
 	if (keep_buffer)
 		msg->buffer = buffer;
