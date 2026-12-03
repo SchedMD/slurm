@@ -883,8 +883,17 @@ extern int slurm_unpack_received_msg(slurm_msg_t *msg, int fd, buf_t *buffer)
 		peer = fd_resolve_peer(fd);
 	}
 
-	if ((rc = unpack_header(&header, buffer, true)))
+	if ((rc = unpack_header(&header, buffer, false))) {
+		if (header.ret_cnt) {
+			/* peer may have not been resolved already */
+			if (!peer)
+				peer = fd_resolve_peer(fd);
+
+			error("%s: [%s] rejecting message with %hu responses in header",
+			      __func__, peer, header.ret_cnt);
+		}
 		goto total_return;
+	}
 
 	log_flag(NET_RAW, "%s: [%s] header version=0x%hx flags=0x%hx msg_type=%s(0x%hx) body_length=%ub ret_cnt=%hx forward.cnt=%hu forward.init=0x%hx forward.nodelist=%s forward.timeout=%u forward.tree_width=%hu orig_addr=%pA",
 		 __func__, peer, header.version, header.flags,
@@ -893,18 +902,6 @@ extern int slurm_unpack_received_msg(slurm_msg_t *msg, int fd, buf_t *buffer)
 		 header.forward.init, header.forward.nodelist,
 		 header.forward.timeout, header.forward.tree_width,
 		 &header.orig_addr);
-
-	if (header.ret_cnt > 0) {
-		/* peer may have not been resolved already */
-		if (!peer)
-			peer = fd_resolve_peer(fd);
-
-		error("%s: [%s] we received more than one message back use slurm_receive_msgs instead",
-		      __func__, peer);
-		header.ret_cnt = 0;
-		FREE_NULL_LIST(header.ret_list);
-		header.ret_list = NULL;
-	}
 
 	/* Forward message to other nodes */
 	if (header.forward.cnt > 0) {
@@ -1488,19 +1485,16 @@ extern int slurm_unpack_msg_and_forward(slurm_msg_t *msg,
 
 	msg->ret_list = list_create(destroy_data_info);
 
-	if ((rc = unpack_header(&header, buffer, true)))
+	if ((rc = unpack_header(&header, buffer, false))) {
+		if (header.ret_cnt) {
+			/* peer may have not been resolved already */
+			if (!peer)
+				peer = fd_resolve_peer(fd);
+
+			error("%s: [%s] rejecting request with %hu responses in header",
+			      __func__, peer, header.ret_cnt);
+		}
 		goto total_return;
-
-	if (header.ret_cnt > 0) {
-		/* peer may have not been resolved already */
-		if (!peer)
-			peer = fd_resolve_peer(fd);
-
-		error("%s: [%s] we received more than one message back use slurm_receive_msgs instead",
-		      __func__, peer);
-		header.ret_cnt = 0;
-		FREE_NULL_LIST(header.ret_list);
-		header.ret_list = NULL;
 	}
 
 	/*
