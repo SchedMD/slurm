@@ -242,7 +242,9 @@ int unpack_header(header_t *header, buf_t *buffer, bool allow_ret_list)
 		}
 
 		safe_unpack16(&header->ret_cnt, buffer);
-		if (header->ret_cnt > 0) {
+		if (header->ret_cnt && !allow_ret_list) {
+			goto unpack_error;
+		} else if (header->ret_cnt > 0) {
 			if (_unpack_ret_list(&(header->ret_list),
 					     header->ret_cnt, buffer,
 					     header->version))
@@ -268,7 +270,9 @@ int unpack_header(header_t *header, buf_t *buffer, bool allow_ret_list)
 		}
 
 		safe_unpack16(&header->ret_cnt, buffer);
-		if (header->ret_cnt > 0) {
+		if (header->ret_cnt && !allow_ret_list) {
+			goto unpack_error;
+		} else if (header->ret_cnt > 0) {
 			if (_unpack_ret_list(&(header->ret_list),
 					     header->ret_cnt, buffer,
 					     header->version))
