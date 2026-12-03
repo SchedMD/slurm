@@ -4823,6 +4823,7 @@ extern void slurm_free_node_info_members(node_info_t * node)
 		xfree(node->node_addr);
 		xfree(node->node_hostname);
 		xfree(node->os);
+		xfree(node->parameters);
 		xfree(node->partitions);
 		xfree(node->reason);
 		xfree(node->resv_name);
