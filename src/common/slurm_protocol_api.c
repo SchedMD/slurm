@@ -1481,6 +1481,12 @@ extern int slurm_unpack_msg_and_forward(slurm_msg_t *msg,
 	if ((rc = unpack_header(&header, buffer)))
 		goto total_return;
 
+	/*
+	 * Set before authenticating, so that a reply to a request that fails
+	 * authentication is packed at the version of the sender.
+	 */
+	msg->protocol_version = header.version;
+
 	if (header.ret_cnt > 0) {
 		/* peer may have not been resolved already */
 		if (!peer)
@@ -1567,7 +1573,6 @@ extern int slurm_unpack_msg_and_forward(slurm_msg_t *msg,
 
 skip_auth:
 	/* Unpack message body */
-	msg->protocol_version = header.version;
 	msg->msg_type = header.msg_type;
 	msg->flags = header.flags;
 
