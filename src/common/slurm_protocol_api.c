@@ -2749,6 +2749,8 @@ extern void slurm_free_msg_members(slurm_msg_t *msg)
 	FREE_NULL_BUFFER(msg->buffer);
 	FREE_NULL_MSG_DATA(msg->msg_type, msg->data);
 	msg->msg_type = NO_VAL16;
+	/* The forward threads use msg->ret_list until they exit */
+	forward_free(msg);
 	FREE_NULL_LIST(msg->ret_list);
 	xfree(msg->tls_cert);
 	/* msg->tls_conn is always a symlink and not free()ed */
