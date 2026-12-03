@@ -884,7 +884,7 @@ extern int slurm_unpack_received_msg(slurm_msg_t *msg, int fd, buf_t *buffer)
 		peer = fd_resolve_peer(fd);
 	}
 
-	if ((rc = unpack_header(&header, buffer)))
+	if ((rc = unpack_header(&header, buffer, true)))
 		goto total_return;
 
 	log_flag(NET_RAW, "%s: [%s] header version=0x%hx flags=0x%hx msg_type=%s(0x%hx) body_length=%ub ret_cnt=%hx forward.cnt=%hu forward.init=0x%hx forward.nodelist=%s forward.timeout=%u forward.tree_width=%hu orig_addr=%pA",
@@ -1190,7 +1190,7 @@ extern list_t *slurm_receive_msgs(void *conn, int steps, int timeout)
 	log_flag_hex(NET_RAW, buf, buflen, "%s: [%s] read", __func__, peer);
 	buffer = create_buf(buf, buflen);
 
-	if ((rc = unpack_header(&header, buffer))) {
+	if ((rc = unpack_header(&header, buffer, true))) {
 		FREE_NULL_BUFFER(buffer);
 		goto total_return;
 	}
@@ -1375,7 +1375,7 @@ extern list_t *slurm_receive_resp_msgs(void *conn, int steps, int timeout)
 	log_flag_hex(NET_RAW, buf, buflen, "%s: [%s] read", __func__, peer);
 	buffer = create_buf(buf, buflen);
 
-	if ((rc = unpack_header(&header, buffer))) {
+	if ((rc = unpack_header(&header, buffer, true))) {
 		FREE_NULL_BUFFER(buffer);
 		goto total_return;
 	}
@@ -1498,7 +1498,7 @@ extern int slurm_unpack_msg_and_forward(slurm_msg_t *msg,
 
 	msg->ret_list = list_create(destroy_data_info);
 
-	if ((rc = unpack_header(&header, buffer)))
+	if ((rc = unpack_header(&header, buffer, true)))
 		goto total_return;
 
 	if (header.ret_cnt > 0) {
