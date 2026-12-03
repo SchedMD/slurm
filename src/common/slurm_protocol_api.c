@@ -1504,6 +1504,18 @@ extern int slurm_unpack_msg_and_forward(slurm_msg_t *msg,
 		memcpy(&header.orig_addr, orig_addr, sizeof(slurm_addr_t));
 	}
 
+	if (header.flags & SLURM_NO_AUTH_CRED) {
+		/* peer may have not been resolved already */
+		if (!peer)
+			peer = fd_resolve_peer(fd);
+
+		error("%s: [%s] rejecting %s(%u) without a credential",
+		      __func__, peer, rpc_num2string(header.msg_type),
+		      header.msg_type);
+		rc = SLURM_PROTOCOL_AUTHENTICATION_ERROR;
+		goto total_return;
+	}
+
 	/* Forward message to other nodes */
 	if (header.forward.cnt > 0) {
 		log_flag(NET, "%s: [%s] forwarding to %u nodes",
@@ -1530,9 +1542,6 @@ extern int slurm_unpack_msg_and_forward(slurm_msg_t *msg,
 			      __func__, peer);
 		}
 	}
-
-	if (header.flags & SLURM_NO_AUTH_CRED)
-		goto skip_auth;
 
 	if (!(auth_cred = auth_g_unpack(buffer, header.version))) {
 		/* peer may have not been resolved already */
@@ -1565,7 +1574,6 @@ extern int slurm_unpack_msg_and_forward(slurm_msg_t *msg,
 
 	auth_g_get_ids(auth_cred, &msg->auth);
 
-skip_auth:
 	/* Unpack message body */
 	msg->msg_type = header.msg_type;
 	msg->flags = header.flags;
