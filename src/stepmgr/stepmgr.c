@@ -6650,7 +6650,7 @@ extern int step_create_from_msg(slurm_msg_t *msg, int slurmd_fd,
 	    (req_step_msg->step_id.step_id != NO_VAL))
 		step_rec = find_step_record(job_ptr, &req_step_msg->step_id);
 
-	if (step_rec &&
+	if (step_rec && !(step_rec->flags & SSF_ASYNC) &&
 	    (IS_STEP_CONFIGURING(step_rec) ||
 	     (IS_STEP_RUNNING(step_rec) && !IS_STEP_COMPLETING(step_rec)))) {
 		/*
