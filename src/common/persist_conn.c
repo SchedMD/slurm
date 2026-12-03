@@ -1443,7 +1443,7 @@ static int _unpack(persist_conn_ctx_t *pcon_ctx, buf_t *frame,
 
 		slurm_msg_t_init(msg);
 		(void) conmgr_con_get_input_fd(pcon_ctx->ref, &fd);
-		if ((rc = slurm_unpack_received_msg(msg, fd, frame))) {
+		if ((rc = slurm_unpack_received_msg(msg, fd, frame, false))) {
 			slurm_free_msg(msg);
 			return rc;
 		}

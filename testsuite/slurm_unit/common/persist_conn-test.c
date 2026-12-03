@@ -1170,7 +1170,7 @@ static int _unpack_noauth(uint16_t msg_type, buf_t *body)
 	/* Exactly one RPC, as conmgr passes it. */
 	rpc = create_shadow_buf(get_buf_data(buffer), get_buf_offset(buffer));
 	slurm_msg_t_init(&msg);
-	rc = slurm_unpack_received_msg(&msg, -1, rpc);
+	rc = slurm_unpack_received_msg(&msg, -1, rpc, false);
 	slurm_free_msg_members(&msg);
 
 	FREE_NULL_BUFFER(rpc);
