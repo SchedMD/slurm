@@ -1646,6 +1646,20 @@ extern int job_mgr_load_job_state(buf_t *buffer,
 		job_ptr->node_cnt_wag = job_ptr->total_nodes;
 
 	/*
+	 * A 26.11.0 slurmctld enabled the stepmgr for het jobs with
+	 * switch/hpe_slingshot. Disable it while such a job is pending, so its
+	 * steps are created by slurmctld like those of a new het job.
+	 * Remove this when 26.11 is no longer supported.
+	 */
+	if (IS_JOB_PENDING(job_ptr) && job_ptr->het_job_id &&
+	    (job_ptr->bit_flags & STEPMGR_ENABLED) &&
+	    xstrstr(slurm_conf.switch_type, "hpe_slingshot")) {
+		verbose("STEP_MGR not supported for heterogeneous jobs with switch/hpe_slingshot, disabling it for %pJ",
+			job_ptr);
+		job_ptr->bit_flags &= ~STEPMGR_ENABLED;
+	}
+
+	/*
 	 * Drop a resize_time left set by a requeue on an unpatched controller,
 	 * which already pushed submit_time past it. A requeue still completing
 	 * has not, so batch_requeue_fini() is still the one to clear that.
@@ -7509,6 +7523,19 @@ static void _enable_stepmgr(job_record_t *job_ptr, job_desc_msg_t *job_desc)
 	if ((job_ptr->bit_flags & STEPMGR_ENABLED) &&
 	    !(slurm_conf.prolog_flags & PROLOG_FLAG_CONTAIN)) {
 		error("STEP_MGR not supported without PrologFlags=contain");
+		job_ptr->bit_flags &= ~STEPMGR_ENABLED;
+	}
+
+	/*
+	 * Each het component has its own stepmgr, which only knows its own
+	 * job record. switch/hpe_slingshot needs to share VNIs across all the
+	 * components of a het step, so the steps must be created by slurmctld.
+	 */
+	if ((job_ptr->bit_flags & STEPMGR_ENABLED) &&
+	    (job_desc->het_job_offset != NO_VAL) &&
+	    xstrstr(slurm_conf.switch_type, "hpe_slingshot")) {
+		verbose("STEP_MGR not supported for heterogeneous jobs with switch/hpe_slingshot, disabling it for %pJ",
+			job_ptr);
 		job_ptr->bit_flags &= ~STEPMGR_ENABLED;
 	}
 }

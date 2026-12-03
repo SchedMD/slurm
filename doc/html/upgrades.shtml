@@ -560,6 +560,12 @@ SlurmctldParameters=enable_stepmgr</a>
 or <code>--stepmgr</code>). In older versions, heterogeneous jobs always had
 their steps managed by slurmctld, regardless of this setting.</p>
 
+<p>This does not apply when
+<a href="slurm.conf.html#OPT_SwitchType">SwitchType</a> is
+<i>switch/hpe_slingshot</i>. Steps of heterogeneous jobs are always managed by
+slurmctld on those systems, so the version requirements below do not apply to
+them.</p>
+
 <p>Steps of heterogeneous jobs managed by the step manager can only be
 launched when both the slurmd on the compute nodes and the <code>srun</code>
 that launches them are 26.11 or later. During a rolling upgrade with a 26.11+
