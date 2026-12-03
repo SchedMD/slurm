@@ -674,8 +674,8 @@ def test_loaded_versions():
 def test_specification(openapi_spec):
     base_path = "/components/schemas/v0.0.46_"
 
-    if atf.get_version("sbin/slurmrestd") >= (26, 11, 2):
-        # NODE.parameters was added to v0.0.46 after 26.11.1
+    if atf.get_version("sbin/slurmrestd") >= (26, 11, 1):
+        # NODE.parameters was added to v0.0.46 in 26.11.1
         path = base_path + "node/properties/parameters"
         patch = jsonpatch.JsonPatch(
             [
