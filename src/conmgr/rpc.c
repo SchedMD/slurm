@@ -127,7 +127,8 @@ static int _try_parse_rpc(conmgr_fd_t *con, slurm_msg_t **msg_ptr)
 			 __func__, con->name, slurm_strerror(rc));
 		}
 	} else {
-		if ((rc = slurm_unpack_received_msg(msg, con->input_fd, rpc))) {
+		if ((rc = slurm_unpack_received_msg(msg, con->input_fd, rpc,
+						    false))) {
 			log_flag(NET, "%s: [%s] slurm_unpack_received_msg() failed: %s",
 			 __func__, con->name, slurm_strerror(rc));
 		}

@@ -1858,8 +1858,8 @@ extern int unpack_slurmdbd_msg(persist_msg_t *resp, uint16_t rpc_version,
 	case REQUEST_PERSIST_INIT:
 		resp->data = xmalloc(sizeof(slurm_msg_t));
 		slurm_msg_t_init(resp->data);
-		rc = slurm_unpack_received_msg(
-			(slurm_msg_t *)resp->data, 0, buffer);
+		rc = slurm_unpack_received_msg((slurm_msg_t *) resp->data, 0,
+					       buffer, false);
 		break;
 	case DBD_ADD_ACCOUNTS:
 	case DBD_ADD_TRES:
