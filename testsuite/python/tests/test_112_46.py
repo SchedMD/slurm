@@ -11,6 +11,7 @@ import random
 import shlex
 import time
 
+import jsonpatch
 import pytest
 import requests
 import yaml
@@ -671,6 +672,25 @@ def test_loaded_versions():
 )
 @pytest.mark.parametrize("openapi_spec", ["46"], indirect=True)
 def test_specification(openapi_spec):
+    base_path = "/components/schemas/v0.0.46_"
+
+    if atf.get_version("sbin/slurmrestd") >= (26, 11, 2):
+        # NODE.parameters was added to v0.0.46 after 26.11.1
+        path = base_path + "node/properties/parameters"
+        patch = jsonpatch.JsonPatch(
+            [
+                {
+                    "op": "add",
+                    "path": path,
+                    "value": {
+                        "$ref": "#/components/schemas/v0.0.46_csv_string",
+                        "description": "Node-specific additions to SlurmdParameters",
+                    },
+                }
+            ]
+        )
+        patch.apply(openapi_spec, in_place=True)
+
     if atf.get_version("sbin/slurmrestd") >= (28, 5):
         # This is expected to be deprecated in 28.05+
         patch = atf.get_deprecated_openapi_spec_patch(openapi_spec)
