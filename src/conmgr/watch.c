@@ -603,6 +603,50 @@ extern void queue_on_quiesce(conmgr_fd_t *con)
 		 __func__, con->name);
 }
 
+/* Stop reading one side of a relay while the other has this much to write */
+#define RELAY_MAX_BACKLOG (1024 * 1024)
+
+static int _foreach_add_backlog(void *x, void *arg)
+{
+	buf_t *buf = x;
+	size_t *bytes = arg;
+
+	*bytes += remaining_buf(buf);
+
+	return (*bytes >= RELAY_MAX_BACKLOG) ? -1 : 0;
+}
+
+static bool _is_relay_full(conmgr_fd_t *con)
+{
+	size_t bytes = 0;
+
+	if (!con->relay_peer)
+		return false;
+
+	(void) list_for_each_ro(con->relay_peer->out, _foreach_add_backlog,
+				&bytes);
+	if (con->relay_peer->tls_out)
+		(void) list_for_each_ro(con->relay_peer->tls_out,
+					_foreach_add_backlog, &bytes);
+
+	return (bytes >= RELAY_MAX_BACKLOG);
+}
+
+/*
+ * A relay must keep reading while it waits to write, as the remote end may not
+ * read again until its own write completes.
+ */
+static bool _is_relay_wait_write(conmgr_fd_t *con)
+{
+	list_t *out = con->tls ? con->tls_out : con->out;
+
+	return (con->relay_peer && !con_flag(con, FLAG_READ_EOF) &&
+		!con_flag(con, FLAG_WRITE_EOF) &&
+		!con_flag(con, FLAG_CAN_WRITE) &&
+		(con->polling_output_fd != PCTL_TYPE_UNSUPPORTED) && out &&
+		!list_is_empty(out));
+}
+
 static int _handle_connection_wait_write(conmgr_fd_t *con,
 					 handle_connection_args_t *args,
 					 list_t *out)
@@ -920,6 +964,7 @@ static void _check_on_quiesce_flags(const conmgr_fd_t *con)
 static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 {
 	int count;
+	bool relay_full, relay_wait;
 	const bool is_tls = (con_flag(con, FLAG_TLS_SERVER) ||
 			     con_flag(con, FLAG_TLS_CLIENT));
 	handle_connection_args_t local_args = {
@@ -1076,8 +1121,11 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		return 0;
 	}
 
+	relay_full = _is_relay_full(con);
+	relay_wait = _is_relay_wait_write(con);
+
 	/* handle out going data */
-	if (!con_flag(con, FLAG_WRITE_EOF) && con->tls_out &&
+	if (!relay_wait && !con_flag(con, FLAG_WRITE_EOF) && con->tls_out &&
 	    !list_is_empty(con->tls_out)) {
 		if (con_flag(con, FLAG_CAN_WRITE) ||
 		    (con->polling_output_fd == PCTL_TYPE_UNSUPPORTED)) {
@@ -1091,7 +1139,8 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		}
 	}
 
-	if (!con_flag(con, FLAG_WRITE_EOF) && !list_is_empty(con->out)) {
+	if (!relay_wait && !con_flag(con, FLAG_WRITE_EOF) &&
+	    !list_is_empty(con->out)) {
 		if (con->tls) {
 			if (con_flag(con, FLAG_IS_TLS_CONNECTED)) {
 				log_flag(CONMGR, "%s: [%s] %u pending writes to encrypt",
@@ -1110,7 +1159,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		}
 	}
 
-	if ((count = list_count(con->write_complete_work))) {
+	if (!relay_wait && (count = list_count(con->write_complete_work))) {
 		bool queue_work = false;
 
 		xassert(!con_flag(con, FLAG_TLS_FINGERPRINT));
@@ -1161,7 +1210,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 	}
 
 	/* read as much data as possible before processing */
-	if (!con_flag(con, FLAG_READ_EOF) &&
+	if (!relay_full && !con_flag(con, FLAG_READ_EOF) &&
 	    (con_flag(con, FLAG_CAN_READ) ||
 	     (con->polling_input_fd == PCTL_TYPE_UNSUPPORTED))) {
 		/*
@@ -1270,7 +1319,14 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		xassert(con->input_fd != -1);
 
 		/* must wait until poll allows read from this socket */
-		con_set_polling(con, PCTL_TYPE_READ_ONLY, __func__);
+		if (relay_wait && relay_full)
+			con_set_polling(con, PCTL_TYPE_WRITE_ONLY, __func__);
+		else if (relay_wait)
+			con_set_polling(con, PCTL_TYPE_READ_WRITE, __func__);
+		else if (relay_full)
+			con_set_polling(con, PCTL_TYPE_NONE, __func__);
+		else
+			con_set_polling(con, PCTL_TYPE_READ_ONLY, __func__);
 
 		if (!timespec_is_infinite(con->timeouts->read) &&
 		    list_is_empty(con->write_complete_work) &&
@@ -1343,6 +1399,11 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		log_flag(CONMGR, "%s: [%s] waiting for on_finish()",
 			 __func__, con->name);
 		return 0;
+	}
+
+	if (con->relay_peer) {
+		con->relay_peer->relay_peer = NULL;
+		con->relay_peer = NULL;
 	}
 
 	if (con->arg) {
