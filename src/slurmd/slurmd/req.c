@@ -1345,10 +1345,6 @@ static int _check_job_credential(launch_tasks_request_msg_t *req,
 		goto fail;
 	}
 
-	/* Check that the credential cache doesn't have any concerns. */
-	if (!cred_cache_valid(cred))
-		goto fail;
-
 	xassert(arg->job_mem_alloc);
 
 	if ((arg->step_id.job_id != jobid) || (arg->step_id.step_id != stepid)) {
@@ -1747,6 +1743,21 @@ _rpc_launch_tasks(slurm_msg_t *msg)
 	env_array_overwrite(&req->env, "SLURM_SRUN_COMM_HOST", host);
 	req->envc = envcount(req->env);
 
+	/*
+	 * Verify the credential before waiting for the prolog, so a failed
+	 * wait is only reported for a job the sender owns. Defer
+	 * cred_cache_valid() until after the wait and the other checks. It
+	 * adds the job to the credential cache, which would end the wait early
+	 * and make a later launch skip the prolog if this one is rejected.
+	 */
+	if (_check_job_credential(req, msg->auth_uid, msg->auth_gid, node_id,
+				  &step_hset, msg->protocol_version) < 0) {
+		errnum = errno;
+		error("Invalid job credential from %u@%s: %m",
+		      msg->auth_uid, host);
+		goto done;
+	}
+
 	slurm_mutex_lock(&prolog_mutex);
 	first_job_run = !cred_jobid_cached(req->step_id.job_id);
 
@@ -1758,17 +1769,16 @@ _rpc_launch_tasks(slurm_msg_t *msg)
 		goto done;
 	}
 
-	if (_check_job_credential(req, msg->auth_uid, msg->auth_gid, node_id,
-				  &step_hset, msg->protocol_version) < 0) {
-		errnum = errno;
-		error("Invalid job credential from %u@%s: %m",
-		      msg->auth_uid, host);
+	/* Must follow _check_job_credential(), which sets some req fields */
+	if ((errnum = task_g_slurmd_launch_request(req, node_id, &errmsg))) {
 		slurm_mutex_unlock(&prolog_mutex);
 		goto done;
 	}
 
-	/* Must follow _check_job_credential(), which sets some req fields */
-	if ((errnum = task_g_slurmd_launch_request(req, node_id, &errmsg))) {
+	if (!(req->flags & LAUNCH_NO_ALLOC) && !cred_cache_valid(req->cred)) {
+		errnum = ESLURMD_INVALID_JOB_CREDENTIAL;
+		error("Invalid job credential from %u@%s: %s",
+		      msg->auth_uid, host, slurm_strerror(errno));
 		slurm_mutex_unlock(&prolog_mutex);
 		goto done;
 	}
