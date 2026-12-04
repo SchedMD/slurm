@@ -307,6 +307,18 @@ static int _unpack_persist_init(slurmdbd_conn_t *slurmdbd_conn,
 	persist_init_req_msg_t *req_msg = smsg->data;
 	char *comment = NULL;
 
+	/* Outer type is unauthenticated; inner type is not. */
+	if (smsg->msg_type != REQUEST_PERSIST_INIT) {
+		comment = "Invalid REQUEST_PERSIST_INIT";
+		error("CONN:%d %s",
+		      conn_g_get_fd(slurmdbd_conn->pcon->conn), comment);
+		rc = ESLURM_ACCESS_DENIED;
+		*out_buffer = slurm_persist_make_rc_msg(slurmdbd_conn->pcon, rc,
+							comment,
+							REQUEST_PERSIST_INIT);
+		return rc;
+	}
+
 	req_msg->uid = auth_g_get_uid(slurmdbd_conn->pcon->auth_cred);
 
 	rc = _handle_init_msg(slurmdbd_conn, req_msg);
