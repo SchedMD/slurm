@@ -954,7 +954,7 @@ skip_auth:
 	    _check_hash(buffer, &header, msg, auth_cred) ||
 	    (unpack_msg(msg, buffer) != SLURM_SUCCESS)) {
 		rc = ESLURM_PROTOCOL_INCOMPLETE_PACKET;
-		auth_g_destroy(auth_cred);
+		FREE_NULL_AUTH(auth_cred);
 		goto total_return;
 	}
 

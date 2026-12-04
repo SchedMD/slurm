@@ -100,6 +100,8 @@ typedef struct {
 	int rc;
 } pack_list_t;
 
+static __thread unsigned int unpack_msg_depth = 0;
+
 static int _unpack_node_info_members(node_info_t *node, buf_t *buffer,
 				     uint16_t protocol_version);
 
@@ -6418,9 +6420,15 @@ static void _pack_sib_msg(const slurm_msg_t *smsg, buf_t *buffer)
 	}
 }
 
+/*
+ * Unpack a sibling message without allowing nested sibling envelopes.
+ * IN/OUT smsg - RPC type/version and decoded sibling data
+ * IN/OUT buffer - source buffer
+ * RET SLURM_SUCCESS or SLURM_ERROR
+ */
 static int _unpack_sib_msg(slurm_msg_t *smsg, buf_t *buffer)
 {
-	uint16_t tmp_uint16;
+	uint16_t tmp_uint16 = 0;
 	sib_msg_t *msg = xmalloc(sizeof(*msg));
 
 	if (smsg->protocol_version >= SLURM_26_11_PROTOCOL_VERSION) {
@@ -6445,7 +6453,14 @@ static int _unpack_sib_msg(slurm_msg_t *smsg, buf_t *buffer)
 
 		safe_unpack16(&tmp_uint16, buffer);
 		if (tmp_uint16) {
-			slurm_msg_t tmp_msg;
+			slurm_msg_t tmp_msg = { { 0 } };
+
+			if ((msg->data_type == REQUEST_SIB_JOB_LOCK) ||
+			    (msg->data_type == REQUEST_SIB_JOB_UNLOCK) ||
+			    (msg->data_type == REQUEST_SIB_MSG)) {
+				goto unpack_error;
+			}
+
 			slurm_msg_t_init(&tmp_msg);
 			tmp_msg.msg_type = msg->data_type;
 			tmp_msg.protocol_version = msg->data_version;
@@ -6487,7 +6502,14 @@ static int _unpack_sib_msg(slurm_msg_t *smsg, buf_t *buffer)
 
 		safe_unpack16(&tmp_uint16, buffer);
 		if (tmp_uint16) {
-			slurm_msg_t tmp_msg;
+			slurm_msg_t tmp_msg = { { 0 } };
+
+			if ((msg->data_type == REQUEST_SIB_JOB_LOCK) ||
+			    (msg->data_type == REQUEST_SIB_JOB_UNLOCK) ||
+			    (msg->data_type == REQUEST_SIB_MSG)) {
+				goto unpack_error;
+			}
+
 			slurm_msg_t_init(&tmp_msg);
 			tmp_msg.msg_type = msg->data_type;
 			tmp_msg.protocol_version = msg->data_version;
@@ -13990,25 +14012,16 @@ pack_msg(slurm_msg_t *msg, buf_t *buffer)
 	return SLURM_SUCCESS;
 }
 
-/* unpack_msg
- * unpacks a generic slurm protocol message body
- * OUT msg - the body structure to unpack (note: includes message type)
- * IN/OUT buffer - source of the unpack, contains pointers that are
- *			automatically updated
- * RET 0 or error code
+/*
+ * Decode a generic RPC body after unpack_msg() checks the protocol version
+ * and the nesting depth.
+ * IN/OUT msg - RPC type/version and decoded body
+ * IN/OUT buffer - source buffer
+ * RET SLURM_SUCCESS or error code
  */
-int
-unpack_msg(slurm_msg_t * msg, buf_t *buffer)
+static int _unpack_msg(slurm_msg_t *msg, buf_t *buffer)
 {
 	int rc = SLURM_SUCCESS;
-	msg->data = NULL;	/* Initialize to no data for now */
-
-	if (msg->protocol_version < SLURM_MIN_PROTOCOL_VERSION) {
-		error("%s: Invalid message version=%hu, type:%s",
-		      __func__, msg->protocol_version,
-		      rpc_num2string(msg->msg_type));
-		return SLURM_ERROR;
-	}
 
 	if ((msg->msg_type > SLURM_DBD_MESSAGES_START) &&
 	    (msg->msg_type < SLURM_DBD_MESSAGES_END) &&
@@ -14595,6 +14608,38 @@ cleanup:
 		xassert(!msg->data);
 		msg->data = NULL;
 	}
+	return rc;
+}
+
+/*
+ * Unpack a generic RPC body. Reject unsupported protocol versions and bound
+ * recursive decoding across sibling, relay and header payloads.
+ * IN/OUT msg - RPC type/version and decoded body
+ * IN/OUT buffer - source buffer
+ * RET SLURM_SUCCESS or error code
+ */
+extern int unpack_msg(slurm_msg_t *msg, buf_t *buffer)
+{
+	int rc = SLURM_ERROR;
+
+	msg->data = NULL;
+
+	if (msg->protocol_version < SLURM_MIN_PROTOCOL_VERSION) {
+		error("%s: Invalid message version=%hu, type:%s",
+		      __func__, msg->protocol_version,
+		      rpc_num2string(msg->msg_type));
+		return SLURM_ERROR;
+	}
+
+	if (unpack_msg_depth >= MAX_UNPACK_MSG_DEPTH) {
+		error("%s: RPC nesting exceeds %u", __func__,
+		      MAX_UNPACK_MSG_DEPTH);
+		return SLURM_ERROR;
+	}
+
+	unpack_msg_depth++;
+	rc = _unpack_msg(msg, buffer);
+	unpack_msg_depth--;
 	return rc;
 }
 
