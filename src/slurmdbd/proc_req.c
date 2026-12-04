@@ -1607,10 +1607,13 @@ is_same_user:
 	/* same_user can only alter the default account, default wckey
 	 * nothing else */
 	if (same_user) {
+		char *name = list_peek(user_cond->assoc_cond->user_list);
+
 		/* If we add anything else here for the user we will
 		 * need to document it
 		 */
-		if ((user_rec->admin_level != AUTH_LEVEL_NOTSET)) {
+		if ((user_rec->admin_level != AUTH_LEVEL_NOTSET) ||
+		    (user_rec->name && xstrcmp(user_rec->name, name))) {
 			comment = "You can only change your own default account, default wckey nothing else";
 			error("[%s] %s",
 			      conmgr_con_get_name(msg->conmgr_con),
