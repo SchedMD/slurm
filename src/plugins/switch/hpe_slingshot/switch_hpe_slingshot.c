@@ -429,6 +429,12 @@ static bool _copy_het_job_stepinfo(slingshot_stepinfo_t *stepinfo,
 	if (!(het_job_leader = find_job_record(job_ptr->het_job_id)))
 		return false;
 
+	if (!het_job_leader->het_job_list) {
+		error("%s: Heterogeneous step for %pJ launched without all the heterogeneous job context, VNI allocation may be incorrect",
+		      __func__, job_ptr);
+		return false;
+	}
+
 	/* Loop through all heterogeneous job components */
 	job_iter = list_iterator_create(het_job_leader->het_job_list);
 	while ((het_job_ptr = list_next(job_iter))) {
@@ -477,6 +483,9 @@ static uint32_t _get_het_job_node_cnt(step_record_t *step_ptr)
 
 	job_ptr = step_ptr->job_ptr;
 	if (!(het_job_leader = find_job_record(job_ptr->het_job_id)))
+		return job_ptr->node_cnt;
+
+	if (!het_job_leader->het_job_list)
 		return job_ptr->node_cnt;
 
 	/* Loop through all heterogeneous job components */
