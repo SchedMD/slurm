@@ -123,7 +123,7 @@ extern int cred_g_init(void)
 	 */
 	if (getenv("SLURM_CONFIG_FETCH")) {
 		xfree(slurm_conf.cred_type);
-		goto done;
+		return SLURM_SUCCESS;
 	}
 
 	/*					 123456789012 */
