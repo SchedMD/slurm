@@ -409,6 +409,8 @@ static int _send_to_slurmscriptd(uint32_t msg_type, void *msg_data, bool wait,
 
 	if (slurmscriptd_pack_msg(&msg, buffer) != SLURM_SUCCESS) {
 		rc = SLURM_ERROR;
+		if (wait)
+			_script_resp_map_remove(script_resp->key);
 		goto cleanup;
 	}
 	if (msg_type == SLURMSCRIPTD_REQUEST_RUN_SCRIPT) {
@@ -1424,6 +1426,7 @@ static void _kill_slurmscriptd(void)
 			 * shutdown signal to slurmscriptd; kill it so we know
 			 * that we won't wait forever.
 			 */
+			kill(slurmscriptd_pid, SIGKILL);
 			run_command_waitpid_timeout("slurmscriptd",
 						    slurmscriptd_pid, false,
 						    &status, 10 * MSEC_IN_SEC,
@@ -2009,14 +2012,14 @@ extern int slurmscriptd_init(char **argv, char *binary_path)
 		 */
 		if (close(to_slurmscriptd[0]) < 0) {
 			rc = errno;
-			killpg(slurmscriptd_pid, SIGKILL);
+			kill(slurmscriptd_pid, SIGKILL);
 			errno = rc;
 			fatal("%s: slurmctld: Unable to close read to_slurmscriptd in parent: %m",
 			      __func__);
 		}
 		if (close(to_slurmctld[1]) < 0) {
 			rc = errno;
-			killpg(slurmscriptd_pid, SIGKILL);
+			kill(slurmscriptd_pid, SIGKILL);
 			errno = rc;
 			fatal("%s: slurmctld: Unable to close write to_slurmctld in parent: %m",
 			      __func__);
@@ -2026,19 +2029,19 @@ extern int slurmscriptd_init(char **argv, char *binary_path)
 		i = read(slurmctld_readfd, &rc, sizeof(int));
 		if (i < 0) {
 			rc = errno;
-			killpg(slurmscriptd_pid, SIGKILL);
+			kill(slurmscriptd_pid, SIGKILL);
 			errno = rc;
 			fatal_abort("%s: slurmctld: Can not read return code from slurmscriptd: %m",
 				    __func__);
 		} else if (i != sizeof(int)) {
 			rc = errno;
-			killpg(slurmscriptd_pid, SIGKILL);
+			kill(slurmscriptd_pid, SIGKILL);
 			errno = rc;
 			fatal_abort("%s: slurmctld: slurmscriptd failed to send return code: %m",
 				    __func__);
 		}
 		if (rc != SLURM_SUCCESS) {
-			killpg(slurmscriptd_pid, SIGKILL);
+			kill(slurmscriptd_pid, SIGKILL);
 			fatal_abort("%s: slurmctld: slurmscriptd did not initialize",
 				    __func__);
 		}
@@ -2046,7 +2049,7 @@ extern int slurmscriptd_init(char **argv, char *binary_path)
 		i = write(slurmctld_writefd, &ack, sizeof(int));
 		if (i != sizeof(int)) {
 			rc = errno;
-			killpg(slurmscriptd_pid, SIGKILL);
+			kill(slurmscriptd_pid, SIGKILL);
 			errno = rc;
 			fatal_abort("%s: slurmctld: failed to send ack to slurmscriptd: %m",
 				    __func__);
