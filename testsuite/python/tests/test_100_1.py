@@ -71,6 +71,14 @@ if atf.get_version() < (27, 5):
                 "Bug 6997556: RPC nesting protection introduced in Slurm 27.05",
             )
         )
+if (26, 11) <= atf.get_version() < (27, 5):
+    xfail_tests.append(
+        (
+            "conmgr/test_conmgr.c",
+            "test_tls_input_shift",
+            "Issue 50743: buffered TLS input is shifted with memmove() starting at 27.05",
+        )
+    )
 if atf.get_version() < (26, 11):
     skip_tests.append(
         (
