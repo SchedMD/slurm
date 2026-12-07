@@ -17,7 +17,6 @@ import atf
 NODE_COUNT = 3
 
 SHARED_DIR = None
-GATE_FILE = None
 FAST_DONE_FILE = None
 DRAINED_FILE = None
 
@@ -31,10 +30,9 @@ TRIGGER_DELAY = 19
 # Setup
 @pytest.fixture(scope="module", autouse=True)
 def setup():
-    global SHARED_DIR, GATE_FILE, FAST_DONE_FILE, DRAINED_FILE
+    global SHARED_DIR, FAST_DONE_FILE, DRAINED_FILE
 
     SHARED_DIR = f"{atf.module_tmp_path}/shared"
-    GATE_FILE = f"{SHARED_DIR}/gate"
     FAST_DONE_FILE = f"{SHARED_DIR}/fast_epilog_done"
     DRAINED_FILE = f"{SHARED_DIR}/drained"
 
@@ -79,14 +77,15 @@ def nodes(setup):
 def gate():
     """Hold the slow node's epilog until the test lets it go."""
 
-    path = pathlib.Path(GATE_FILE)
-    path.touch()
-    os.chmod(GATE_FILE, 0o666)
     pathlib.Path(FAST_DONE_FILE).unlink(missing_ok=True)
 
-    yield lambda: path.unlink(missing_ok=True)
+    def release():
+        for path in pathlib.Path(SHARED_DIR).glob("gate_*"):
+            path.unlink(missing_ok=True)
 
-    path.unlink(missing_ok=True)
+    yield release
+
+    release()
 
 
 @pytest.fixture(scope="function")
@@ -107,7 +106,7 @@ fi
 
 # Capped in case a test fails.
 deadline=$((SECONDS + 120))
-while [ -e {GATE_FILE} ] && [ $SECONDS -lt $deadline ]; do
+while [ -e {SHARED_DIR}/gate_$SLURM_JOB_ID ] && [ $SECONDS -lt $deadline ]; do
     sleep 0.2
 done
 exit 0
@@ -159,6 +158,7 @@ def held(nodes, epilog, gate):
         fatal=True,
     )
     atf.wait_for_job_state(job_id, "RUNNING", fatal=True)
+    pathlib.Path(f"{SHARED_DIR}/gate_{job_id}").touch()
 
     atf.run_command(
         f"scontrol update nodename={failed} state=down reason=test_node_failure",
