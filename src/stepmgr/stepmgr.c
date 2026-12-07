@@ -6321,6 +6321,9 @@ static int _build_ext_launcher_step(step_record_t **step_rec,
 		return ESLURM_STEP_LIMIT;
 	}
 
+	if ((rc = _test_strlen(step_specs->network, "network", 1024)))
+		return rc;
+
 	/* Reset some fields we're going to ignore in _pick_step_nodes. */
 	step_specs->flags = SSF_EXT_LAUNCHER;
 	step_specs->cpu_count = 0;
@@ -6401,6 +6404,8 @@ static int _build_ext_launcher_step(step_record_t **step_rec,
 	/* The step needs to run on all the cores. */
 	step_ptr->core_bitmap_job = bit_copy(job_ptr->job_resrcs->core_bitmap);
 	step_ptr->name = xstrdup(step_specs->name);
+	if (step_specs->network && step_specs->network[0])
+		step_ptr->network = xstrdup(step_specs->network);
 	step_ptr->state = JOB_RUNNING;
 	step_ptr->start_time = job_ptr->start_time;
 	step_ptr->time_last_active = time(NULL);
