@@ -45,7 +45,7 @@ Slurm via a REST API (in addition to the command line interface (CLI) or C API).
 <li><a href="#python-setup">Setup</a></li>
 <li><a href="#python-usage-overview">Usage Overview</a></li>
 <li><a href="#python-job-submission">Job Submission</a></li>
-<li><a href="#python-entity-control">Job, Node, and Reservation Control</a></li>
+<li><a href="#python-entity-control">Entity Control</a></li>
 <li><a href="#python-system-management">System Management</a></li>
 </ul>
 </li>
@@ -372,52 +372,36 @@ my_job = V0047JobSubmitReq(script='#!/bin/bash\nsrun sleep 300',
 submit_response = slurm.slurm_v0047_post_job_submit(my_job)
 </pre>
 
-<h3 id="python-entity-control">Job, Node, and Reservation Control
+<h3 id="python-entity-control">Entity Control
 <a class="slurm_link" href="#python-entity-control"></a>
 </h3>
 
 <p>
-Jobs, nodes, and reservations can be managed through the Python client in
-similar ways. Each entity requires its own imports, and each has similar
-functions for viewing, modifying, and deleting. The GET functions and some of
-the POST/DELETE functions can also be used in the <b>plural</b> form, for
-example <code>slurm_v0047_get_jobs()</code>, to affect more than one entity.
-The relevant imports and functions are listed below.
+Jobs, nodes, partitions, and reservations can be managed through the
+Python client in similar ways. Each entity requires its own imports, and
+each has similar functions for viewing, creating, modifying, and
+deleting. The GET functions and some of the POST/DELETE functions can
+also be used in the <b>plural</b> form, for example
+<code>slurm_v0047_get_jobs()</code>, to affect more than one entity. To
+find the functions and models for an entity, look up its paths in
+<a href="rest_api.html">REST API Methods and Models</a>, then convert them
+by following the <a href="#python-usage-overview">naming conventions</a>.
+As an example, the relevant imports and functions for job control are
+listed below.
 </p>
 
 <ul>
-<li><b>Job Control</b>
-  <ul>
-    <li>Imports: <code>V0047JobSubmitReq</code>,
-      <code>V0047JobDescMsg</code></li>
-    <li>View: <code>slurm_v0047_get_job()</code>
-    <li>Add (submit): <code>slurm_v0047_post_job_submit()</code></li>
-    <li>Modify: <code>slurm_v0047_post_job()</code></li>
-    <li>Delete (cancel): <code>slurm_v0047_delete_job()</code>
-  </ul>
-</li>
-<li><b>Node Control</b>
-  <ul>
-    <li>Imports: <code>V0047UpdateNodeMsg</code></li>
-    <li>View: <code>slurm_v0047_get_node()</code>
-    <li>Add (create): <b>N/A</b></li>
-    <li>Modify: <code>slurm_v0047_post_node()</code>
-    <li>Delete: <code>slurm_v0047_delete_node()</code></li>
-  </ul>
-</li>
-<li><b>Reservation Control</b>
-  <ul>
-    <li>Imports: <code>V0047ReservationDescMsg</code></li>
-    <li>View: <code>slurm_v0047_get_reservation()</code>
-    <li>Add (create): <code>slurm_v0047_post_reservation()</code>
-    <li>Modify: <code>slurm_v0047_post_reservation()</code>
-    <li>Delete: <code>slurm_v0047_delete_reservation()</code></li>
-  </ul>
-</li>
+<li>Imports: <code>V0047JobSubmitReq</code>,
+<code>V0047JobDescMsg</code></li>
+<li>View: <code>slurm_v0047_get_job()</code></li>
+<li>Add (submit): <code>slurm_v0047_post_job_submit()</code></li>
+<li>Modify: <code>slurm_v0047_post_job()</code></li>
+<li>Delete (cancel): <code>slurm_v0047_delete_job()</code></li>
 </ul>
 
 <p>
-Here is an example for viewing, deleting, adding, and modifying reservations:
+Reservations follow the same pattern. Here is an example for viewing,
+deleting, adding, and modifying reservations:
 </p>
 
 <pre>
@@ -462,26 +446,10 @@ viewed with the following API functions:
 </p>
 
 <ul>
-<li><code>slurm.slurm_v0047_get_partitions()</code></li>
+<li><code>slurm.slurm_v0047_get_conf()</code></li>
 <li><code>slurm.slurm_v0047_get_diag()</code></li>
 <li><code>slurm.slurm_v0047_get_licenses()</code></li>
 </ul>
-
-<p>Here is an example for viewing partition info:</p>
-
-<pre>
-# GET request to query partitions
-resp = slurm.slurm_v0047_get_partitions()
-
-# Examine request output to filter on a specific partition QOS
-qos_parts = [part for part in resp.partitions if 'sample' == part.qos.assigned]
-
-# GET request to query partitions with a specific name
-defq = slurm.slurm_v0047_get_partition("defq")
-
-# Examine request output to grab the nodes on a partition
-configured_nodes = defq.partitions[0].nodes.configured
-</pre>
 
 <hr size=4 width="100%">
 
