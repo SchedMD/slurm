@@ -258,8 +258,8 @@ typedef struct slingshot_stepinfo {
 #define SLINGSHOT_TC_LOW_LATENCY SLURM_BIT(1)
 #define SLINGSHOT_TC_BULK_DATA SLURM_BIT(2)
 #define SLINGSHOT_TC_BEST_EFFORT SLURM_BIT(3)
-#define SLINGSHOT_TC_DEFAULT          (SLINGSHOT_TC_LOW_LATENCY | \
-				       SLINGSHOT_TC_BEST_EFFORT)
+#define SLINGSHOT_TC_DEFAULT \
+	(SLINGSHOT_TC_LOW_LATENCY | SLINGSHOT_TC_BEST_EFFORT)
 
 /* Values for slingshot_stepinfo_t.flags */
 /*
