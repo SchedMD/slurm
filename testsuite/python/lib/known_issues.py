@@ -726,6 +726,7 @@ def classify_failure(failure, report):
     components = [
         "sbin/slurmd",
         "sbin/slurmctld",
+        "sbin/slurmrestd",
         "bin/srun",
         "bin/salloc",
         "bin/sbatch",
