@@ -272,10 +272,15 @@ typedef struct slingshot_stepinfo {
  *
  * If SLINGSHOT_FLAGS_DISABLE_RDZV_GET is set, slurmd will disable rendezvous
  * gets in the Cassini NIC for the duration of the application
+ *
+ * If SLINGSHOT_FLAGS_EXTERNAL_LAUNCHER_FULL_NODE is set, steps launched with
+ * --external-launcher will size their CXI services for all the cpus the job
+ * has on the node rather than only the cpus requested by the step
  */
 #define SLINGSHOT_FLAGS_ADJUST_LIMITS SLURM_BIT(0)
 #define SLINGSHOT_FLAGS_ENABLE_MTLS SLURM_BIT(1)
 #define SLINGSHOT_FLAGS_DISABLE_RDZV_GET SLURM_BIT(2)
+#define SLINGSHOT_FLAGS_EXTERNAL_LAUNCHER_FULL_NODE SLURM_BIT(3)
 #define SLINGSHOT_FLAGS_DEFAULT SLINGSHOT_FLAGS_ADJUST_LIMITS
 
 /* Environment variables set for applications */

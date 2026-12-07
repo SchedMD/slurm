@@ -1814,6 +1814,24 @@ certain applications.
 .IP
 
 .TP
+\fBexternal_launcher_full_node\fR
+If set, steps launched with \fBsrun \-\-external\-launcher\fR (for example those
+launched by \fBmpirun\fR) size their Slingshot network resource reservations
+for all of the CPUs the job has on each node.
+By default, these steps reserve resources only for the step's own task on
+each node.
+An administrator can also enable this for all jobs with
+\fBSwitchParameters=external_launcher_full_node\fR in \fBslurm.conf\fR(5).
+It then cannot be disabled for a job.
+Use this option when the external launcher will start more processes than the
+step itself requests.
+The CPU count is also used to decide how many processes may share a NIC
+resource group (RGID).
+If \fBdepth\fR is also set, it is used instead of the CPU count when sizing
+per-CPU resource reservations.
+.IP
+
+.TP
 \fBnic_distribution_count\fR=<\fIval\fR>
 The number of NICs the user will evenly distribute their tasks over.
 Defaults to the number of NICs on each node.
