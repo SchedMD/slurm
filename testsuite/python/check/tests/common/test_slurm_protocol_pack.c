@@ -52,6 +52,18 @@
 #define MAX_UNPACK_MSG_DEPTH 4U
 #endif
 
+#if (SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(26, 11, 1)) || \
+	((SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(26, 5, 7)) && \
+	 (SLURM_VERSION_NUMBER < SLURM_VERSION_NUM(26, 11, 0))) || \
+	((SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(25, 11, 10)) && \
+	 (SLURM_VERSION_NUMBER < SLURM_VERSION_NUM(26, 5, 0))) || \
+	((SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(25, 5, 10)) && \
+	 (SLURM_VERSION_NUMBER < SLURM_VERSION_NUM(25, 11, 0)))
+#define UNPACK_HEADER(header, buffer) unpack_header(header, buffer, true)
+#else
+#define UNPACK_HEADER(header, buffer) unpack_header(header, buffer)
+#endif
+
 static const uint16_t protocol_versions[] = {
 	SLURM_PROTOCOL_VERSION,
 	SLURM_ONE_BACK_PROTOCOL_VERSION,
@@ -254,7 +266,7 @@ START_TEST(test_return_list_nesting)
 		slurm_pack_addr(&address, buffer);
 		_rewind_buffer(buffer);
 
-		ck_assert_int_eq(unpack_header(&header, buffer),
+		ck_assert_int_eq(UNPACK_HEADER(&header, buffer),
 				 SLURM_COMMUNICATIONS_RECEIVE_ERROR);
 		ck_assert_ptr_null(header.ret_list);
 		destroy_forward(&header.forward);
@@ -305,7 +317,7 @@ START_TEST(test_return_list_payload)
 	slurm_pack_addr(&address, buffer);
 	_rewind_buffer(buffer);
 
-	ck_assert_int_eq(unpack_header(&header, buffer), SLURM_SUCCESS);
+	ck_assert_int_eq(UNPACK_HEADER(&header, buffer), SLURM_SUCCESS);
 	ck_assert_int_eq(list_count(header.ret_list), 2);
 	ck_assert_uint_eq(remaining_buf(buffer), 0);
 	FREE_NULL_LIST(header.ret_list);
@@ -346,7 +358,7 @@ START_TEST(test_indirect_nesting)
 
 		if (return_list) {
 			ck_assert_int_eq(
-				unpack_header(&header, buffer),
+				UNPACK_HEADER(&header, buffer),
 				(levels[i] > max_levels) ?
 					SLURM_COMMUNICATIONS_RECEIVE_ERROR :
 					SLURM_SUCCESS);
