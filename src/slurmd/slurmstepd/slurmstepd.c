@@ -992,6 +992,7 @@ extern int main(int argc, char **argv)
 		 */
 		rc = SLURM_ERROR;
 		_send_fail_to_slurmd(STDOUT_FILENO, setup_rc);
+		_got_ack_from_slurmd(STDIN_FILENO);
 		goto ending;
 	}
 
