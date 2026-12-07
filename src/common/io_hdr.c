@@ -236,7 +236,9 @@ extern int io_init_msg_write_to_fd(int fd, conn_t *conn, io_init_msg_t *msg)
 		goto rwfail;
 
 	if (conn_tls_enabled()) {
-		conn_g_send(conn, buf->head, get_buf_offset(buf));
+		if (conn_g_send(conn, buf->head, get_buf_offset(buf)) !=
+		    get_buf_offset(buf))
+			goto rwfail;
 	} else {
 		safe_write(fd, buf->head, get_buf_offset(buf));
 	}
