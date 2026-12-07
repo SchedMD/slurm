@@ -1615,6 +1615,50 @@ static bool _equivalent_node_state(node_record_t *node_ptr, uint32_t new_state)
 	return false;
 }
 
+/*
+ * Report whether a valid state request from update_node() leaves the node as
+ * it is. Each case mirrors a branch of the state handling in update_node()
+ * that skips the node or rewrites what it already has.
+ * IN node_ptr - node the request is for
+ * IN state_val - requested state, after _valid_node_state_change()
+ * RET true if the request changes nothing on the node
+ */
+static bool _noop_state_request(node_record_t *node_ptr, uint32_t state_val)
+{
+	/*
+	 * POWER_DOWN on a node already powering down, with no power up to
+	 * abort, no reboot to cancel and no next_state to reset
+	 */
+	if ((state_val & NODE_STATE_POWER_DOWN) &&
+	    IS_NODE_POWERING_DOWN(node_ptr) &&
+	    !((state_val & NODE_STATE_POWER_UP) &&
+	      IS_NODE_POWERING_UP(node_ptr)) &&
+	    !IS_NODE_REBOOT_REQUESTED(node_ptr) &&
+	    !IS_NODE_REBOOT_ISSUED(node_ptr) &&
+	    (node_ptr->next_state == NO_VAL))
+		return true;
+
+	/* POWER_UP, not forced, on a node already up and not powering up */
+	if (!(state_val & NODE_STATE_POWER_DOWN) &&
+	    (state_val & NODE_STATE_POWER_UP) &&
+	    !(state_val & NODE_STATE_POWERED_DOWN) &&
+	    !IS_NODE_POWERED_DOWN(node_ptr) && !IS_NODE_POWERING_UP(node_ptr))
+		return true;
+
+	/*
+	 * NoResp on a node already not responding and already out of
+	 * avail_node_bitmap, with no next_state or rs_node_bitmap to reset
+	 */
+	if ((state_val == NODE_STATE_NO_RESPOND) &&
+	    IS_NODE_NO_RESPOND(node_ptr) &&
+	    !bit_test(avail_node_bitmap, node_ptr->index) &&
+	    !bit_test(rs_node_bitmap, node_ptr->index) &&
+	    (node_ptr->next_state == NO_VAL))
+		return true;
+
+	return false;
+}
+
 /* Confirm that the selected ActiveFeatures are a subset of AvailableFeatures */
 static bool _valid_features_act(char *features_act, char *features)
 {
@@ -1733,11 +1777,14 @@ static char *_node_changeable_features(char *all_features)
 	return changeable_features;
 }
 
-extern void cancel_power_down_undrain(node_record_t *node_ptr)
+extern bool cancel_power_down_undrain(node_record_t *node_ptr)
 {
 	if (IS_NODE_POWER_DOWN(node_ptr) &&
-	    (node_ptr->next_state == NODE_STATE_UNDRAIN))
+	    (node_ptr->next_state == NODE_STATE_UNDRAIN)) {
 		node_ptr->next_state = NO_VAL;
+		return true;
+	}
+	return false;
 }
 
 static void _undo_reboot_asap(node_record_t *node_ptr)
@@ -2623,7 +2670,7 @@ static void _record_absent_gres_note(char *list, char **user_msg)
 }
 
 extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
-		       char **user_msg)
+		       char **user_msg, bool *modified)
 {
 	int error_code = 0, node_cnt;
 	node_record_t *node_ptr = NULL;
@@ -2643,6 +2690,7 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 	data_t *kv_set_doc = NULL;
 	char *absent_note = NULL;
 
+	*modified = false;
 	if (user_msg)
 		*user_msg = NULL;
 
@@ -2862,10 +2910,12 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 		if (hostaddr_list) {
 			xfree(node_ptr->comm_name);
 			node_ptr->comm_name = hostlist_shift(hostaddr_list);
+			*modified = true;
 		}
 		if (hostname_list) {
 			xfree(node_ptr->node_hostname);
 			node_ptr->node_hostname = hostlist_shift(hostname_list);
+			*modified = true;
 		}
 		if (hostaddr_list || hostname_list) {
 			/* This updates the lookup table addresses */
@@ -2878,6 +2928,7 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 			if (update_node_msg->cert_token[0])
 				node_ptr->cert_token = xstrdup(
 					update_node_msg->cert_token);
+			*modified = true;
 		}
 
 		if (update_node_msg->cpu_bind) {
@@ -2890,6 +2941,7 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 				node_ptr->cpu_bind = 0;
 			else
 				node_ptr->cpu_bind = update_node_msg->cpu_bind;
+			*modified = true;
 		}
 
 		if (update_node_msg->features || update_node_msg->features_act) {
@@ -2938,6 +2990,7 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 					node_features_g_node_xlate2(
 						update_node_msg->features);
 			}
+			*modified = true;
 			/*
 			 * update_node_avail_features() logs and updates
 			 * avail_feature_list below
@@ -2951,6 +3004,7 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 					node_ptr->index);
 			xfree(node_ptr->features_act);
 			node_ptr->features_act = tmp_feature;
+			*modified = true;
 			error_code = update_node_active_features(
 						node_ptr->name,
 						node_ptr->features_act,
@@ -2962,6 +3016,7 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 			xfree(node_ptr->gres);
 			if (update_node_msg->gres[0])
 				node_ptr->gres = xstrdup(update_node_msg->gres);
+			*modified = true;
 			/* _update_node_gres() logs and updates config */
 		}
 
@@ -2984,6 +3039,7 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 					node_ptr->extra =
 						xstrdup(update_node_msg->extra);
 				}
+				*modified = true;
 				/*
 				 * Skip db updates for extra field changes,
 				 * otherwise we'll overwhelm it with event records
@@ -2998,6 +3054,7 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 			if (update_node_msg->comment[0])
 				node_ptr->comment =
 					xstrdup(update_node_msg->comment);
+			*modified = true;
 		}
 
 		/*
@@ -3008,19 +3065,24 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 		if ((kv_rc = _update_node_kv(node_ptr, update_node_msg,
 					     kv_set_doc)))
 			error_code = kv_rc;
+		else if (update_node_msg->kv_op != KV_OP_NONE)
+			*modified = true;
 
 		if (instance_id_broadcast) {
 			xfree(node_ptr->instance_id);
 			node_ptr->instance_id = xstrdup(instance_id_broadcast);
 			update_db = true;
+			*modified = true;
 		} else if (instance_id_list) {
 			xfree(node_ptr->instance_id);
 			node_ptr->instance_id =
 				hostlist_shift(instance_id_list);
 			update_db = true;
+			*modified = true;
 		} else if (update_node_msg->instance_id) {
 			xfree(node_ptr->instance_id);
 			update_db = true;
+			*modified = true;
 		}
 
 		if (instance_type_broadcast) {
@@ -3028,14 +3090,17 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 			node_ptr->instance_type =
 				xstrdup(instance_type_broadcast);
 			update_db = true;
+			*modified = true;
 		} else if (instance_type_list) {
 			xfree(node_ptr->instance_type);
 			node_ptr->instance_type =
 				hostlist_shift(instance_type_list);
 			update_db = true;
+			*modified = true;
 		} else if (update_node_msg->instance_type) {
 			xfree(node_ptr->instance_type);
 			update_db = true;
+			*modified = true;
 		}
 
 		if (update_db) {
@@ -3056,36 +3121,46 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 		if (update_node_msg->topology_str) {
 			int rc = SLURM_SUCCESS;
 			if ((rc = node_mgr_set_node_topology(
-				     node_ptr, update_node_msg->topology_str)))
+				     node_ptr,
+				     update_node_msg->topology_str))) {
 				error_code = rc;
-			else
+			} else {
 				node_ptr->invalid_topo = false;
+				*modified = true;
+			}
 		}
 
 		state_val = update_node_msg->node_state;
 		if (_equivalent_node_state(node_ptr, state_val)) {
-			if (state_val == NODE_STATE_DRAIN)
-				cancel_power_down_undrain(node_ptr);
+			if ((state_val == NODE_STATE_DRAIN) &&
+			    cancel_power_down_undrain(node_ptr))
+				*modified = true;
 
 			/* Update resume time if another equivalent update */
 			if (resume_after != NO_VAL) {
 				node_ptr->resume_after = resume_after;
+				*modified = true;
 				info("update_node: node %s will be resumed on %lu",
 				     this_node_name, node_ptr->resume_after);
 			}
 
 			/*
 			 * No accounting update if node state and reason are
-			 * unchanged
+			 * unchanged. Non down, drain, or fail nodes can't have
+			 * a reason set.
 			 */
-			if(!xstrcmp(node_ptr->reason,
-				    update_node_msg->reason)) {
+			if (!xstrcmp(node_ptr->reason,
+				     update_node_msg->reason) ||
+			    (!IS_NODE_DOWN(node_ptr) &&
+			     !IS_NODE_DRAIN(node_ptr) &&
+			     !IS_NODE_FAIL(node_ptr))) {
 				xfree(this_node_name);
 				continue;
 			}
 		} else if (resume_after != NO_VAL) {
 			/* Set resume time for the 1st time */
 			node_ptr->resume_after = resume_after;
+			*modified = true;
 			info("update_node: node %s will be resumed on %lu",
 			     this_node_name, node_ptr->resume_after);
 		} else if (node_ptr->resume_after) {
@@ -3094,6 +3169,7 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 			 * different from down or drain
 			 */
 			node_ptr->resume_after = 0;
+			*modified = true;
 			info("update_node: ResumeAfter reset for node %s after a state change",
 			     this_node_name);
 		}
@@ -3104,6 +3180,7 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 			node_ptr->reason = xstrdup(update_node_msg->reason);
 			node_ptr->reason_time = now;
 			node_ptr->reason_uid = msg->auth.uid;
+			*modified = true;
 			info ("update_node: node %s reason set to: %s",
 				this_node_name, node_ptr->reason);
 		}
@@ -3124,6 +3201,14 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 			}
 			base_state &= NODE_STATE_BASE;
 		}
+
+		/*
+		 * Any valid state request below may change the node, except
+		 * the ones that leave it as it is.
+		 */
+		if ((state_val != NO_VAL) &&
+		    !_noop_state_request(node_ptr, state_val))
+			*modified = true;
 
 		/*
 		 * RESUME_KEEP_TRES is RESUME without the drained TRES coming
@@ -3342,7 +3427,8 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 				/* Notify of strigger event */
 				if (state_val == NODE_STATE_DRAIN) {
 					trigger_node_draining(node_ptr);
-					cancel_power_down_undrain(node_ptr);
+					(void) cancel_power_down_undrain(
+						node_ptr);
 				} else {
 					trigger_node_failing(node_ptr);
 				}
@@ -3361,6 +3447,12 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 						node_ptr->reason_uid);
 				}
 			} else if (state_val & NODE_STATE_POWER_DOWN) {
+				/*
+				 * If power down's case is changed or added to,
+				 * make sure to keep _noop_state_request() in
+				 * sync.
+				 */
+
 				if ((state_val & NODE_STATE_POWER_UP) &&
 				    (IS_NODE_POWERING_UP(node_ptr))) {
 					/* Clear any reboot op in progress */
@@ -3476,6 +3568,12 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 				xfree(this_node_name);
 				continue;
 			} else if (state_val & NODE_STATE_POWER_UP) {
+				/*
+				 * If power up's case is changed or added to,
+				 * make sure to keep _noop_state_request() in
+				 * sync.
+				 */
+
 				if (state_val & NODE_STATE_POWERED_DOWN) {
 					info("force power up request for node %s",
 					     this_node_name);
@@ -3535,6 +3633,11 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 				xfree(this_node_name);
 				continue;
 			} else if (state_val == NODE_STATE_NO_RESPOND) {
+				/*
+				 * If this case is changed or added to, make
+				 * sure to keep _noop_state_request() in sync.
+				 */
+
 				node_ptr->node_state |= NODE_STATE_NO_RESPOND;
 				state_val = base_state;
 				bit_clear(avail_node_bitmap, node_ptr->index);
@@ -3570,6 +3673,10 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 				error_code = ESLURM_INVALID_NODE_STATE;
 			}
 
+			/*
+			 * If this logic is changed or added to, make
+			 * sure to keep _noop_state_request() in sync.
+			 */
 			if (err_code == 0) {
 				node_ptr->node_state = state_val |
 						(node_ptr->node_state &
@@ -3610,6 +3717,9 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 
 		if (!acct_updated && !IS_NODE_DOWN(node_ptr) &&
 		    !IS_NODE_DRAIN(node_ptr) && !IS_NODE_FAIL(node_ptr)) {
+			if (node_ptr->reason)
+				*modified = true; /* reason cleared below */
+
 			if (IS_NODE_DEGRADED(node_ptr)) {
 				/*
 				 * node_up() would also end the drained-TRES
@@ -3648,21 +3758,22 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 	/* Write/clear log */
 	(void)update_node_active_features(NULL, NULL, FEATURE_MODE_PEND);
 
-	last_node_update = now;
-
 	if ((error_code == SLURM_SUCCESS) && (update_node_msg->features)) {
+		/* modified set earlier */
 		error_code = update_node_avail_features(
 					update_node_msg->node_names,
 					update_node_msg->features,
 					FEATURE_MODE_IND);
 	}
 	if ((error_code == SLURM_SUCCESS) && (update_node_msg->gres)) {
+		/* modified set earlier */
 		error_code =
 			_update_node_gres(update_node_msg->node_names,
 					  update_node_msg->gres, msg->auth.uid);
 	}
 	if ((error_code == SLURM_SUCCESS) &&
 	    (update_node_msg->suspend_time != NO_VAL)) {
+		*modified = true;
 		error_code =
 			_update_node_suspend_time(update_node_msg->node_names,
 						  update_node_msg
@@ -3690,14 +3801,20 @@ extern int update_node(slurm_msg_t *msg, update_node_msg_t *update_node_msg,
 		if (error_code == SLURM_SUCCESS) {
 			/* sort config_list by weight for scheduling */
 			list_sort(config_list, &list_compare_config);
+			*modified = true;
 		}
 	}
 
-	if ((error_code == SLURM_SUCCESS) && update_node_msg->hres_list)
+	if ((error_code == SLURM_SUCCESS) && update_node_msg->hres_list) {
 		hres_set_nodes(node_bitmap, hres_layers);
+		*modified = true;
+	}
 
 	if ((error_code == SLURM_SUCCESS) && update_node_msg->features)
 		_update_parts();
+
+	if (*modified)
+		last_node_update = now;
 
 end:
 	FREE_NULL_HOSTLIST(host_list);
@@ -6943,6 +7060,7 @@ extern void check_node_timers(void)
 
 	if (resume_hostlist) {
 		char *host_str;
+		bool modified = false;
 		update_node_msg_t *resume_msg = NULL;
 		slurm_msg_t msg = {
 			.auth = SLURM_MSG_AUTH_INIT_AS_INTERNAL,
@@ -6958,7 +7076,11 @@ extern void check_node_timers(void)
 		resume_msg->node_state = NODE_RESUME;
 		resume_msg->node_names = host_str;
 
-		update_node(&msg, resume_msg, NULL);
+		update_node(&msg, resume_msg, NULL, &modified);
+
+		/* update_node() skips last_node_update for a noop update */
+		if (!modified)
+			last_node_update = time(NULL);
 
 		slurm_free_update_node_msg(resume_msg);
 
