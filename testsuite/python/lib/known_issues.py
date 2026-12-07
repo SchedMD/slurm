@@ -670,6 +670,18 @@ def classify_failure(failure, report):
             logging.warning(f"{reason}: JobId={','.join(sorted(stuck))}")
             return False, reason
 
+    reason = "Issue 50963 (!4929): slurmd killed by the SIGHUP of a reconfigure received before it installed its signal handlers. Fixed in 26.11+"
+    component = "sbin/slurmd"
+    if re.search(
+        r"Processing RPC: REQUEST_RECONFIGURE(?:_WITH_CONFIG)?\s*$",
+        atf.get_log("slurmd", num_lines=1),
+        re.M,
+    ):
+        if atf.get_version(component) >= (26, 11):
+            return False, reason
+        else:
+            return True, reason
+
     reason = "Issue 50973: s2n - closing a federation sibling connection waits MessageTimeout for the peer's close_notify. Fixed in 26.05.3+"
     component = "sbin/slurmctld"
     if re.search(
@@ -714,6 +726,7 @@ def classify_failure(failure, report):
     components = [
         "sbin/slurmd",
         "sbin/slurmctld",
+        "sbin/slurmrestd",
         "bin/srun",
         "bin/salloc",
         "bin/sbatch",
