@@ -426,16 +426,20 @@ def test_coordinator_may_not_set_where_no_ancestor_has_one(coordinator):
     }, "only the inherited cpu should remain"
 
 
-def test_coordinator_may_not_remove(coordinator):
-    """Removing an override falls back to whatever an ancestor set, which may
-    be shorter (or unset), so a coordinator may not remove one either."""
+@pytest.mark.xfail(
+    atf.get_version("sbin/slurmdbd") < (26, 11, 1),
+    reason="coordinators could not remove a TresDecayHalfLife before 26.11.1",
+)
+def test_coordinator_may_remove(coordinator):
+    """A coordinator must be able to remove an override and fall back to
+    whatever an ancestor set."""
     _set("account", acct, "cpu=3600")
     _set("account", child, "cpu=7200")
     result = _coord_set(child, "cpu=-1", coordinator)
-    assert result["exit_code"] != 0, "removing should be refused"
+    assert result["exit_code"] == 0, "removing should be allowed"
     assert _as_dict(_show("account", child)) == {
-        "cpu": "7200"
-    }, "a refused modify must leave the override in place"
+        "cpu": "3600"
+    }, "an accepted modify must result in inheriting the parent's limit"
 
 
 def test_qos_set_and_show():
