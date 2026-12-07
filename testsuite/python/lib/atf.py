@@ -6215,9 +6215,9 @@ def submit_job_srun(srun_args, return_process=False, **run_command_kwargs):
 
         if get_version("bin/srun") < (25, 11):
             # Older versions may not print the jobid with -v until job is scheduled
-            verbose_arg = "--begin=now+1"
+            verbose_arg = "-v --begin=now+2"
             logging.warning(
-                "Using {verbose_arg} to be able to extract jobid when using srun background"
+                f"Using {verbose_arg} to be able to extract jobid when using srun background"
             )
 
     results = run_command(f"srun {verbose_arg} {srun_args}", **run_command_kwargs)
