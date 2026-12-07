@@ -6049,8 +6049,10 @@ static void _slurm_rpc_reboot_nodes(slurm_msg_t *msg)
 		want_nodes_reboot = true;
 	}
 
-	if (want_nodes_reboot == true)
+	if (want_nodes_reboot == true) {
+		last_node_update = time(NULL);
 		schedule_node_save();
+	}
 	unlock_slurmctld(node_job_write_lock);
 	if (want_nodes_reboot == true) {
 		nodelist = bitmap2node_name(bitmap);
