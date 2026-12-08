@@ -251,6 +251,23 @@ def classify_failure(failure, report):
             else:
                 return True, reason
 
+    reason = "Ticket Unknown: srun with s2n - slurmstepd blocks sending MESSAGE_TASK_EXIT to an srun that got SIGTERM, so its step outlives the signal. Fixed in 26.05+"
+    component = "bin/srun"
+    # Probably fixed by !3100
+    if (
+        not is_coredump
+        and "documents that the step signaled is True" in failure
+        and "FULL_JOB" in failure
+        and atf.get_config_parameter(
+            "TLSType", default="tls/none", live=False, quiet=True
+        ).casefold()
+        != "tls/none"
+    ):
+        if atf.get_version(component) >= (26, 5):
+            return False, reason
+        else:
+            return True, reason
+
     reason = "Ticket Unknown: Fixed issue in slurmdbd in 25.05: SIGABRT in _connection_fini_callback(): pthread_mutex_lock(): Invalid argument"
     component = "sbin/slurmdbd"
     for bin_path, bt, slurm_prefix in coredumps:
