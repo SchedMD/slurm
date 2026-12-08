@@ -4999,7 +4999,7 @@ end_node_set:
 			qos_cnt = bit_overlap(node_set_ptr[i].my_bitmap,
 						grp_node_bitmap);
 			if (qos_cnt == 0) {
-				node_set_ptr[node_set_inx].node_weight += 1;
+				node_set_ptr[i].node_weight++;
 				continue;	/* no nodes overlap */
 			}
 			if (qos_cnt == node_set_ptr[i].node_cnt) {
