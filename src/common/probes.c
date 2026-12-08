@@ -35,6 +35,23 @@
 
 #include <stdarg.h>
 #include <stddef.h>
+#include <string.h>
+
+/*
+ * mallinfo2() was added in glibc 2.33. Gate on the libc headers so the probe
+ * is never compiled against any other libc. <string.h> must be included first
+ * as it pulls in <features.h> which defines __GLIBC__ under glibc.
+ */
+#if defined(__GLIBC__) && !defined(__UCLIBC__) && defined(__GLIBC_PREREQ)
+#if __GLIBC_PREREQ(2, 33)
+#define PROBE_MALLINFO2
+#endif
+#endif
+
+#ifdef PROBE_MALLINFO2
+#include <dlfcn.h>
+#include <malloc.h>
+#endif
 
 #include "slurm/slurm_errno.h"
 
@@ -77,6 +94,16 @@ typedef struct probe_log_s {
 /* list_t* of probe_t* */
 static list_t *probes = NULL;
 
+#ifdef PROBE_MALLINFO2
+/*
+ * Resolved at runtime instead of called directly. A binary built against
+ * glibc may run on another libc (e.g. musl through a compatibility layer, or
+ * one loaded with LD_PRELOAD) which provides the common glibc symbols but not
+ * mallinfo2(). A direct reference would then fail to resolve at startup.
+ */
+static struct mallinfo2 (*mallinfo2_f)(void) = NULL;
+#endif
+
 static void _free_probe(void *ptr)
 {
 	probe_t *probe = ptr;
@@ -87,11 +114,54 @@ static void _free_probe(void *ptr)
 	xfree(probe);
 }
 
+#ifdef PROBE_MALLINFO2
+static probe_status_t _probe_mallinfo2(probe_log_t *log, void *arg)
+{
+	struct mallinfo2 mi = { 0 };
+
+	/* Only verbose: mallinfo2() must lock and walk every malloc arena */
+	if (!log)
+		return PROBE_RC_READY;
+
+	mi = mallinfo2_f();
+
+	probe_log(log, "mallinfo2: arena:%zu ordblks:%zu smblks:%zu hblks:%zu hblkhd:%zu usmblks:%zu fsmblks:%zu uordblks:%zu fordblks:%zu keepcost:%zu",
+		  mi.arena, mi.ordblks, mi.smblks, mi.hblks, mi.hblkhd,
+		  mi.usmblks, mi.fsmblks, mi.uordblks, mi.fordblks,
+		  mi.keepcost);
+
+	return PROBE_RC_READY;
+}
+
+/*
+ * Only register the probe when mallinfo2() can be resolved at runtime, as the
+ * running libc may not be the glibc compiled against.
+ */
+static void _register_mallinfo2(void)
+{
+	void *self = dlopen(NULL, RTLD_LAZY);
+
+	if (self) {
+		mallinfo2_f = dlsym(self, "mallinfo2");
+		dlclose(self);
+	}
+
+	debug2("%s: mallinfo2 %sfound", __func__, (mallinfo2_f ? "" : "not "));
+
+	if (mallinfo2_f)
+		probe_register("mallinfo2", _probe_mallinfo2, NULL);
+}
+#endif /* PROBE_MALLINFO2 */
+
 extern void probe_init(void)
 {
 	xassert(!probes);
 
 	probes = list_create(_free_probe);
+
+#ifdef PROBE_MALLINFO2
+	_register_mallinfo2();
+#endif
 }
 
 extern void probe_fini(void)
