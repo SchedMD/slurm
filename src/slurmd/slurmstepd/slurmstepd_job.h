@@ -161,8 +161,8 @@ typedef struct {
 	uint16_t      *task_cnts;  /* Number of tasks on each node in job   */
 	uint32_t       cpus_per_task;	/* number of cpus desired per task  */
 	uint32_t       debug;  /* debug level for job slurmd                */
-	uint64_t       job_mem;  /* MB of memory reserved for the job       */
-	uint64_t       step_mem; /* MB of memory reserved for the step      */
+	uint64_t job_mem; /* MiB of memory reserved for the job      */
+	uint64_t step_mem; /* MiB of memory reserved for the step     */
 	uint32_t max_npids; /* Maximum PIDs allowed for the step      */
 	uint32_t job_max_npids; /* Maximum PIDs allowed for the job  */
 	uint16_t       cpus;   /* number of cpus to use for this job        */

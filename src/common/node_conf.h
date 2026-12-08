@@ -72,16 +72,16 @@ typedef struct {
 	uint32_t magic;		/* magic cookie to test data integrity */
 	char *max_drained_tres; /* per-TRES limit on drained TRES before the
 				 * whole node is drained */
-	uint64_t mem_spec_limit; /* MB real memory for memory specialization */
+	uint64_t mem_spec_limit; /* MiB real memory for memory specialization */
 	bitstr_t *node_bitmap;	/* bitmap of nodes with this configuration */
 	char *nodes;		/* name of nodes with this configuration */
 	char *parameters;	/* additional node-specific SlurmdParameters */
-	uint64_t real_memory;	/* MB real memory on the node */
+	uint64_t real_memory; /* MiB real memory on the node */
 	uint16_t res_cores_per_gpu; /* number of cores per GPU to allow
 				     * to only GPU jobs */
 	uint32_t suspend_time; /* node idle time before power save mode */
 	uint16_t threads;	/* number of threads per core */
-	uint32_t tmp_disk;	/* MB total storage in TMP_FS file system */
+	uint32_t tmp_disk; /* MiB total storage in TMP_FS file system */
 	uint16_t tot_sockets;	/* number of sockets per node */
 	char *topology_str; /* topology address string */
 	double  *tres_weights;	/* array of TRES weights */
@@ -188,10 +188,10 @@ struct node_record {
 				 * restart. Live authority is
 				 * config_ptr->max_drained_tres */
 	char *mcs_label;		/* mcs_label if mcs plugin in use */
-	drain_count_t mem_drain; /* MB of RealMemory drained, and why.
+	drain_count_t mem_drain; /* MiB of RealMemory drained, and why.
 				   * count 0 means nothing is drained and
 				   * reason is NULL */
-	uint64_t mem_spec_limit;	/* MB memory limit for specialization */
+	uint64_t mem_spec_limit; /* MiB memory limit for specialization */
 	char *name;			/* name of the node. NULL==defunct */
 	uint32_t next_state;		/* state after reboot */
 	uint16_t no_share_job_cnt;	/* count of jobs running that will
@@ -220,7 +220,7 @@ struct node_record {
 	char *power_action_name; /* PowerAction name for power up/down */
 	time_t power_save_req_time;	/* Time of power_save request */
 	uint16_t protocol_version;	/* Slurm version number */
-	uint64_t real_memory;		/* MB real memory on the node */
+	uint64_t real_memory; /* MiB real memory on the node */
 	char *reason; 			/* why a node is DOWN or DRAINING */
 	time_t reason_time;		/* Time stamp when reason was
 					 * set, ignore if no reason is set. */
@@ -253,7 +253,7 @@ struct node_record {
 	char *tres_fmt_str;		/* tres this node has */
 	char *tres_str;                 /* tres this node has */
 	uint16_t threads;		/* number of threads per core */
-	uint32_t tmp_disk;		/* MB total disk in TMP_FS */
+	uint32_t tmp_disk; /* MiB total disk in TMP_FS */
 	uint16_t tot_cores;		/* number of cores per node */
 	uint16_t tot_sockets;		/* number of sockets per node */
 	uint32_t up_time;		/* seconds since node boot */

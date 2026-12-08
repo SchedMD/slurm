@@ -2021,7 +2021,7 @@ static void _apply_cpu_drain(node_record_t *node_ptr, bitstr_t *target,
 }
 
 /*
- * Resolve a memory drain selector into a count of MB. Memory is a fungible
+ * Resolve a memory drain selector into a count of MiB. Memory is a fungible
  * pool whose TRES have no individual identity, so only a count (or
  * "all") can name it.
  */
@@ -2049,7 +2049,7 @@ static int _resolve_mem_target(node_record_t *node_ptr, update_tres_msg_t *msg,
  *
  * NOTE: memory keeps a single drain reason rather than one per TRES.
  * Unlike CPUs and devices, drained memory has no identity to attach a reason
- * to (the node simply has fewer schedulable MB), so a later drain replaces
+ * to (the node simply has fewer schedulable MiB), so a later drain replaces
  * the reason.
  */
 static void _apply_mem_drain(node_record_t *node_ptr, uint64_t mb, char *reason,
@@ -2122,7 +2122,7 @@ static bool _node_local_drain_over_limit(node_record_t *node_ptr, char **reason)
 			over_limit = true;
 	}
 
-	/* Memory: MB of RealMemory administratively drained. */
+	/* Memory: MiB of RealMemory administratively drained. */
 	if ((drained = node_ptr->mem_drain.count)) {
 		limit = drained_tres_max_limit(mdt, "mem", false);
 		if (drained_tres_over_limit(reason, "mem", drained, limit))

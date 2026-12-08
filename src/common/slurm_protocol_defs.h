@@ -625,18 +625,18 @@ typedef struct {
 
 typedef struct {
 	slurm_step_id_t step_id;
-	uint64_t mem_usage; /* total RSS in MB for this job on this node */
+	uint64_t mem_usage; /* total RSS in MiB for this job on this node */
 } job_mem_usage_resp_msg_t;
 
 typedef struct update_job_mem_msg {
 	bool notify_ctld;
-	uint64_t job_mem_per_node; /* new memory limit per node in MB */
+	uint64_t job_mem_per_node; /* new memory limit per node in MiB */
 	slurm_step_id_t step_id;
 } update_job_mem_msg_t;
 
 typedef struct response_update_job_mem_msg {
 	bool all_nodes;
-	uint64_t job_mem_per_node; /* new memory limit per node in MB */
+	uint64_t job_mem_per_node; /* new memory limit per node in MiB */
 	char *node_name;
 	uint32_t return_code;
 	slurm_step_id_t step_id;
@@ -815,11 +815,11 @@ typedef struct launch_tasks_request_msg {
 				     * each socket */
 	uint32_t  ngids;
 	uint32_t *gids;
-	uint64_t  job_mem_lim;	/* MB of memory reserved by job per node OR
-				 * real memory per CPU | MEM_PER_CPU,
-				 * default=0 (no limit) */
+	uint64_t job_mem_lim; /* MiB of memory reserved by job per node OR
+			       * real memory per CPU | MEM_PER_CPU,
+			       * default=0 (no limit) */
 	slurm_step_id_t step_id;
-	uint64_t  step_mem_lim;	/* MB of memory reserved by step */
+	uint64_t step_mem_lim; /* MiB of memory reserved by step */
 	uint32_t  max_npids;	/* Maximum number of PIDs allowed in the step */
 	uint16_t  *tasks_to_launch;
 	uint32_t  envc;

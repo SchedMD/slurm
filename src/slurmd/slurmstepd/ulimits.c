@@ -140,7 +140,7 @@ extern void set_user_limits(pid_t pid)
 
 	/* Set soft and hard rss and vsize limit for this process,
 	 * handle job limit (for all spawned processes) in slurmd */
-	task_mem_bytes  = step->step_mem;	/* MB */
+	task_mem_bytes = step->step_mem; /* MiB */
 	task_mem_bytes *= (1024 * 1024);
 
 	/* Many systems, Linux included, ignore RSS limits, but set it

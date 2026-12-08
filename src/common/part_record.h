@@ -70,7 +70,7 @@ typedef struct part_record {
 	double *billing_weights;    /* array of TRES billing weights */
 	char   *billing_weights_str;/* per TRES billing weight string */
 	uint32_t cpu_bind;	/* default CPU binding type */
-	uint64_t def_mem_per_cpu; /* default MB memory per allocated CPU */
+	uint64_t def_mem_per_cpu; /* default MiB memory per allocated CPU */
 	uint32_t default_time;	/* minutes, NO_VAL or INFINITE */
 	char *deny_accounts;	/* comma delimited list of denied accounts */
 	list_t *deny_accts_list; /* List of ptrs to deny_accounts in
@@ -85,7 +85,7 @@ typedef struct part_record {
 	data_t *kv; /* KV metadata document */
 	uint32_t max_cpus_per_node; /* maximum allocated CPUs per node */
 	uint32_t max_cpus_per_socket; /*maximum allocated CPUs per socket */
-	uint64_t max_mem_per_cpu; /* maximum MB memory per allocated CPU */
+	uint64_t max_mem_per_cpu; /* maximum MiB memory per allocated CPU */
 	uint32_t max_nodes; /* per job or INFINITE */
 	uint16_t max_share;	/* number of jobs to gang schedule */
 	uint32_t max_time;	/* minutes or INFINITE */

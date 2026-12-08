@@ -161,14 +161,14 @@ typedef struct {
 	/* job constraints: */
 	uint32_t pn_min_cpus;		/* minimum processors per node */
 	uint32_t orig_pn_min_cpus;	/* requested value of pn_min_cpus */
-	uint64_t pn_min_memory;		/* minimum memory per node (MB) OR
-					 * memory per allocated
-					 * CPU | MEM_PER_CPU */
+	uint64_t pn_min_memory; /* minimum memory per node (MiB) OR
+				 * memory per allocated
+				 * CPU | MEM_PER_CPU */
 	uint64_t pn_min_memory_pre_resize; /* saved pn_min_memory to revert
 					      failed resize */
 	uint64_t orig_pn_min_memory;	/* requested value of pn_min_memory */
 	uint16_t oom_kill_step;		/* Kill whole step in case of OOM */
-	uint32_t pn_min_tmp_disk;	/* minimum tempdisk per node, MB */
+	uint32_t pn_min_tmp_disk; /* minimum tempdisk per node, MiB */
 	uint32_t max_npids;		/* maximum number of PIDs allowed for
 					 * the job, NO_VAL if unlimited */
 	list_t *prefer_list;		/* soft features with node counts */

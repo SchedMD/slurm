@@ -868,7 +868,7 @@ extern int jobacct_gather_set_mem_limit(slurm_step_id_t *step_id,
 	}
 
 	memcpy(&jobacct_step_id, step_id, sizeof(jobacct_step_id));
-	jobacct_mem_limit   = mem_limit * 1048576; /* MB to B */
+	jobacct_mem_limit = mem_limit * 1048576; /* MiB to B */
 	jobacct_vmem_limit  = jobacct_mem_limit;
 	jobacct_vmem_limit *= (slurm_conf.vsize_factor / 100.0);
 	return SLURM_SUCCESS;

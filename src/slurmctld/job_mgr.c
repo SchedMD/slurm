@@ -10471,7 +10471,7 @@ static int _validate_job_desc(slurm_msg_t *msg, job_desc_msg_t *job_desc_msg,
 	    (job_desc_msg->pn_min_cpus == 0))
 		job_desc_msg->pn_min_cpus = 1;   /* default 1 cpu per node */
 	if (job_desc_msg->pn_min_tmp_disk == NO_VAL)
-		job_desc_msg->pn_min_tmp_disk = 0;/* default 0MB disk per node */
+		job_desc_msg->pn_min_tmp_disk = 0; /* default 0 MiB per node */
 
 	return SLURM_SUCCESS;
 }

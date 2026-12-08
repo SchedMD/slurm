@@ -46,7 +46,7 @@
 #include "src/interfaces/http_parser.h"
 
 #define CRLF "\r\n"
-#define MAX_BODY_BYTES 52428800 /* 50MB */
+#define MAX_BODY_BYTES 52428800 /* 50 MiB */
 #define MAX_STATUS_BYTES 1024
 #define MAX_HEADER_BYTES 80
 /* RFC7231-6.2 Informational 1xx */
