@@ -890,6 +890,7 @@ test_115_2   Rollup arithmetic correctness: assoc, QOS, wckey, cluster utilizati
 test_115_3   sreport cluster reports with partition associations. Seeds its own
              cluster with 2008 usage and rolls that window up for every cluster
              in the accounting DB; use a throwaway DB.
+test_115_4   Test slurmdbd rewinds rollups for new or changed job records only
 
 test_116_#   Testing of srun options.
 =====================================

@@ -1463,7 +1463,7 @@ def start_slurmctld(clean=False, quiet=False, also_slurmds=False, full_recovery=
         logging.debug(f"All nodes are IDLE: {slurmd_list}")
 
 
-def start_slurmdbd(clean=False, quiet=False):
+def start_slurmdbd(clean=False, quiet=False, env_vars=None):
     """Starts the Slurm DB daemon (slurmdbd).
 
     This function may only be used in auto-config mode.
@@ -1471,6 +1471,8 @@ def start_slurmdbd(clean=False, quiet=False):
     Args:
         clean (boolean): If True, clears previous slurmdbd state.
         quiet (boolean): If True, logging is performed at the TRACE log level.
+        env_vars (string): Environment variable assignments to prepend to the
+            slurmdbd command, such as "TZ=UTC". The daemon inherits them.
 
     Returns:
         None
@@ -1502,6 +1504,7 @@ def start_slurmdbd(clean=False, quiet=False):
         user=properties["slurm-user"],
         quiet=quiet,
         fatal=True,
+        env_vars=env_vars,
     )
 
     # Verify that slurmdbd is running
