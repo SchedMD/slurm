@@ -686,7 +686,8 @@ def classify_failure(failure, report):
     component = "sbin/slurmctld"
     if re.search(
         r"is not connected to its|does not show the federation as the slurmdbd has it"
-        r"|Unexpected federation output",
+        r"|Unexpected federation output"
+        r'|Command "scontrol show federation" timed out',
         failure,
     ) and (
         atf.get_config_parameter(
