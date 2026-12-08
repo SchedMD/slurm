@@ -704,6 +704,13 @@ configured independently per component. The <i>--stepmgr</i> setting on the
 first component (the heterogeneous job leader) is applied to the whole job;
 the setting on any other component is overridden to match the leader.</p>
 
+<p>When <a href="slurm.conf.html#OPT_SwitchType">SwitchType</a> is
+<i>switch/hpe_slingshot</i>, heterogeneous jobs do not use a step manager.
+The <i>--stepmgr</i> option and
+<a href="slurm.conf.html#OPT_enable_stepmgr">
+SlurmctldParameters=enable_stepmgr</a> are ignored for them without an
+error, and their steps are managed by slurmctld.</p>
+
 <p>Heterogeneous jobs are only scheduled by the backfill scheduler plugin.
 The more frequently executed scheduling logic only starts jobs on a first-in
 first-out (FIFO) basis and lacks logic for concurrently scheduling all
