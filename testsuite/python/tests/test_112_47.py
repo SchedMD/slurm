@@ -3463,6 +3463,24 @@ def test_nodes(slurm, admin_level):
         assert node.extra == extra
 
 
+def test_node_parameters(slurm, admin_level):
+    """GET /node/{name} reports the node's Parameters as a list"""
+    node_name = "node1"
+    node_parameters = ["allow_ecores", "contain_spank"]
+
+    # Restores the original configuration after the test
+    atf.set_node_parameter(node_name, "Parameters", ",".join(node_parameters))
+    resp = slurm.slurm_v0047_get_node(node_name)
+    assert not resp.errors, f"unexpected errors: {resp.errors}"
+    assert not resp.warnings, f"unexpected warnings: {resp.warnings}"
+    assert len(resp.nodes) == 1
+    assert resp.nodes[0].name == node_name
+    assert resp.nodes[0].parameters == node_parameters, (
+        f"GET /node/{node_name} should return the Parameters from the NodeName"
+        f" line, got: {resp.nodes[0].parameters}"
+    )
+
+
 def test_slurmrestd_update_node_suspend_time_power_save_disabled(slurm, admin_level):
     """A finite suspend_time update is rejected while power save is disabled"""
     atf.require_config_parameter("SuspendProgram", None)
