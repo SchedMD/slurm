@@ -412,6 +412,7 @@ extern int as_mysql_job_start(mysql_conn_t *mysql_conn, job_record_t *job_ptr)
 	MYSQL_RES *result = NULL;
 	uint64_t kv_hash_inx = 0;
 	bool need_kv = false;
+	bool reroll = false;
 
 	if ((!job_ptr->details || !job_ptr->details->submit_time)
 	    && !job_ptr->resize_time) {
@@ -464,11 +465,15 @@ extern int as_mysql_job_start(mysql_conn_t *mysql_conn, job_record_t *job_ptr)
 	else
 		check_time = submit_time;
 
-	if (trigger_reroll(mysql_conn, check_time)) {
-		/*
-		 * Check to see if we are hearing about this time for the
-		 * first time.
-		 */
+	/*
+	 * Only rewind the rollup when the database does not already hold
+	 * this job with these times, as slurmctld re-sends job records.
+	 */
+	slurm_mutex_lock(&rollup_lock);
+	reroll = (check_time < global_last_rollup);
+	slurm_mutex_unlock(&rollup_lock);
+
+	if (reroll) {
 		query = xstrdup_printf("select job_db_inx "
 				       "from \"%s_%s\" where id_job=%u and "
 				       "time_submit=%ld and time_eligible=%ld "
@@ -485,6 +490,9 @@ extern int as_mysql_job_start(mysql_conn_t *mysql_conn, job_record_t *job_ptr)
 		if (mysql_fetch_row(result))
 			debug4("Received an update for a job (%u) already known about",
 			       job_ptr->job_id);
+		else if (!trigger_reroll(mysql_conn, check_time))
+			debug4("JobId=%u time %ld no longer before the last rollup",
+			       job_ptr->job_id, (long) check_time);
 		else if (job_ptr->start_time)
 			debug("Need to reroll usage from %s Job %u from %s started then and we are just now hearing about it.",
 			      slurm_ctime2(&check_time),
