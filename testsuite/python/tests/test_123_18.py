@@ -7,6 +7,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 
 # SETUP
 @pytest.fixture(scope="module", autouse=True)

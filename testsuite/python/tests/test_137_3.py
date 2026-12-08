@@ -9,6 +9,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 # Constants
 HELPER_FEATURES = ["help_a", "help_b", "help_c", "help_d", "help_e"]
 CONFIG_FEATURES = ["conf_a", "conf_b", "conf_c"]

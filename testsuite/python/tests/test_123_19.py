@@ -11,6 +11,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 resv_inactive = "resv_inactive"
 resv_active = "resv_active"
 part_all = "part_all"

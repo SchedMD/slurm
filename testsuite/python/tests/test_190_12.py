@@ -22,8 +22,6 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 NODE = "node1"  # require_nodes(1, ...) yields node1
 NODE_CPUS = 4
 NODE_MEM = 2048

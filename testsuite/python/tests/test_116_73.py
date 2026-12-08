@@ -7,6 +7,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 NODE_CPUS = 8
 
 

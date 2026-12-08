@@ -14,6 +14,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 # Above the width of the reverse tree that step completions go up (7)
 NODE_COUNT = 8
 # The job end goes through the first of these nodes to the second one

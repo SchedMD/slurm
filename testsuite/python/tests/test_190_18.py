@@ -13,8 +13,6 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 NODE = "node1"
 
 GPU_A = "GPU-aaaaaaaa-0000-0000-0000-000000000000"

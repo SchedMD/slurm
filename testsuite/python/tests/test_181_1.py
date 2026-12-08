@@ -33,6 +33,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 # Every Slurm error code is 1000 or greater; every exit status is below 256.
 LOWEST_SLURM_ERROR_CODE = 1000
 

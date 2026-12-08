@@ -44,8 +44,6 @@ CHILD = "test10226child"
 GRANDCHILD = "test10226grandchild"
 ASSOC_TABLE = f"{CLUSTER}_assoc_table"
 
-pytestmark = pytest.mark.slow
-
 
 @pytest.fixture(scope="module", autouse=True)
 def setup():

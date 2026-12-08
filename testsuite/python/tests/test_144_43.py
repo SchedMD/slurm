@@ -18,8 +18,6 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 NODE = "node1"
 
 SHARDS = f"NodeName={NODE} Name=shard Count=8\n"

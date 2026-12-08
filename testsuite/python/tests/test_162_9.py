@@ -58,7 +58,6 @@ def test_non_stepmgr_job_rejected():
     ), f"expected the stepmgr requirement to be named; got: {result['stderr']!r}"
 
 
-@pytest.mark.slow
 def test_per_job_stepmgr_satisfies_requirement():
     """sbatch --stepmgr satisfies the requirement without the site-wide
     setting. This is the form every swait(1) EXAMPLE uses, and it is only

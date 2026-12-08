@@ -10,6 +10,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 test_name = os.path.splitext(os.path.basename(__file__))[0]
 user_name = atf.properties["test-user"]
 account = f"{test_name}_acct"

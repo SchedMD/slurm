@@ -9,6 +9,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 # Lists containing groups of features
 HELPER_FEATURES = ["help_a", "help_b", "help_c"]
 CONFIG_FEATURES = ["conf_a", "conf_b", "conf_c"]

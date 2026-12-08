@@ -10,6 +10,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 NODE_COUNT = 2
 
 # Tests that observe a hold must drop the gate within this.

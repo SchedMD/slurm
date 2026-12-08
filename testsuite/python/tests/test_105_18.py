@@ -9,6 +9,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 # Each job takes one CPU, so a dependent can run beside its target and only
 # its dependency can hold it back.
 MIN_NODE_CPUS = 2

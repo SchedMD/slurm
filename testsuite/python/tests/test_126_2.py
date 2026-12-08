@@ -47,6 +47,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 test_name = os.path.splitext(os.path.basename(__file__))[0]
 # Partitions: CPU (2 nodes), GPU (2 nodes)
 p_cpu = f"{test_name}_p_cpu"

@@ -7,6 +7,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 NODE_COUNT = 12
 
 # In 25.05 the topology/default was renamed to topology/flat

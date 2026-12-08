@@ -54,6 +54,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 # Allowed token sets for display
 JOB_OVERSUBSCRIBE_TOKENS = {"NO", "YES", "OK"}
 JOB_EXCLUSIVE_TOKENS = {

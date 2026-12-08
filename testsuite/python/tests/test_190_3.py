@@ -8,8 +8,6 @@ import requests
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 NODE = "node1"
 
 

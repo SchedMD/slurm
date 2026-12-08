@@ -25,6 +25,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 _version = atf.get_version("sbin/slurmctld")
 _NO_FLOOD_FIXED = _version >= (26, 5, 5) or (25, 11, 9) <= _version < (26, 5)
 _NO_FLOOD = (

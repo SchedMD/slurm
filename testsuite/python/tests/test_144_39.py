@@ -45,8 +45,6 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 SOCKETS = 2
 CORES_PER_SOCKET = 16
 RES_CORES_PER_GPU = 4

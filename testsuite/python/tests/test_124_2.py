@@ -26,10 +26,13 @@ qos = "test_124_2_qos"
 grp_cpus = 10
 blocker_cpus = 3
 
-pytestmark = pytest.mark.skipif(
-    (26, 5) <= atf.get_version() < (26, 5, 6),
-    reason="Bug 25538: het submit dropped association usage until 26.05.6",
-)
+pytestmark = [
+    pytest.mark.slow,
+    pytest.mark.skipif(
+        (26, 5) <= atf.get_version() < (26, 5, 6),
+        reason="Bug 25538: het submit dropped association usage until 26.05.6",
+    ),
+]
 
 
 @pytest.fixture(scope="module", autouse=True)

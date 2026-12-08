@@ -15,6 +15,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 # Invalid for every layout below, so every chunk rule rejects it.
 BAD_COUNT = 3
 

@@ -18,8 +18,6 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 # Logged at debug2 by mysql_db_enable_streaming_replication() and
 # mysql_db_restore_streaming_replication() in src/database/mysql_common.c.
 # The wsrep_on probe is logged before the non-Galera early return, so it is

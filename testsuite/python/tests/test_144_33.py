@@ -18,8 +18,6 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
-
 CHUNK_GPUS = 4
 SHARED_PER_GPU = {"shard": 2, "mps": 100}
 

@@ -10,6 +10,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 task_limit = 3
 
 

@@ -9,6 +9,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 port_range_size = 9
 
 

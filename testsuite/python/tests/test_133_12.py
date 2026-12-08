@@ -7,6 +7,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 fed_name = "fed"
 # The names of the clusters, set by setup()
 cls1 = cls2 = cls3 = None

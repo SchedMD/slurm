@@ -12,6 +12,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 kafka = pytest.importorskip("kafka")
 
 logging.getLogger("kafka").setLevel(logging.WARNING)

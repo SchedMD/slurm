@@ -14,6 +14,8 @@ import pytest
 
 import atf
 
+pytestmark = pytest.mark.slow
+
 LICENSE = "testlic"
 skip_if_linear = pytest.mark.skipif(
     atf.get_config_parameter("SelectType", default="", live=False) == "select/linear",
