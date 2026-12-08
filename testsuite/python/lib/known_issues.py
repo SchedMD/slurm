@@ -686,7 +686,8 @@ def classify_failure(failure, report):
     component = "sbin/slurmctld"
     if re.search(
         r"is not connected to its|does not show the federation as the slurmdbd has it"
-        r"|Unexpected federation output",
+        r"|Unexpected federation output"
+        r'|Command "scontrol show federation" timed out',
         failure,
     ) and (
         atf.get_config_parameter(
@@ -1012,14 +1013,26 @@ def classify_failure(failure, report):
                 logging.warning(f"{reason}: JobId={job_id}")
         if (
             not found
-            and "Condition was not met" in failure
             and atf.get_config_parameter(
                 "TLSType", default="tls/none", live=False, quiet=True
             ).casefold()
             != "tls/none"
         ):
-            wake = ctld_log.rfind("Spawning RPC agent for msg_type SRUN_STEP_SIGNAL")
-            found = wake >= 0 and "REQUEST_JOB_STEP_CREATE" not in ctld_log[wake:]
+            # The job id of a job state wait, or of a dump of its steps
+            job = re.search(
+                r"[Jj]ob \(?(\d+)\)? (?:did not reach|should reach)", failure
+            ) or re.search(r"'StepId': '(\d+)\.", failure)
+            window = ""
+            if job:
+                job_id = job.group(1)
+                start = ctld_log.find(f"sched: Allocate JobId={job_id} ")
+                end = ctld_log.find(f"REQUEST_KILL_JOB JobId={job_id} ", start)
+                if start >= 0 and end >= 0:
+                    window = ctld_log[start:end]
+            elif "Condition was not met" in failure:
+                window = ctld_log
+            wake = window.rfind("Spawning RPC agent for msg_type SRUN_STEP_SIGNAL")
+            found = wake >= 0 and "REQUEST_JOB_STEP_CREATE" not in window[wake:]
             if found:
                 logging.warning(f"{reason}: no step create after the last wake-up")
         if found:
