@@ -566,7 +566,7 @@ extern void log_job_resources(void *void_job_ptr)
 			memory_allocated = job_resrcs_ptr->
 				memory_allocated[node_inx];
 
-		info("  Mem(MB):%"PRIu64":%"PRIu64"  Sockets:%u"
+		info("  Mem(MiB):%"PRIu64":%"PRIu64"  Sockets:%u"
 		     "  Cores:%u  CPUs:%u:%u",
 		     memory_allocated, memory_used,
 		     job_resrcs_ptr->sockets_per_node[sock_inx],

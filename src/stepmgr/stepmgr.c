@@ -4052,7 +4052,7 @@ static void _step_dealloc_lps(step_record_t *step_ptr)
 			    mem_use) {
 				job_resrcs_ptr->memory_used[job_node_inx] -=
 					mem_use;
-				log_flag(STEPS, "Deallocating %"PRIu64"MB of memory on node %d (%s) now used: %"PRIu64" of %"PRIu64,
+				log_flag(STEPS, "Deallocating %"PRIu64"MiB of memory on node %d (%s) now used: %"PRIu64" of %"PRIu64,
 					 mem_use,
 					 job_node_inx,
 					 node_ptr->name,

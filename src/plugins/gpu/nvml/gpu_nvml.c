@@ -1626,7 +1626,7 @@ static int _get_nvml_process_info(nvmlReturn_t (*get_proc)(nvmlDevice_t,
 			break;
 		}
 		xfree(proc_info);
-		log_flag(JAG, "pid %d has MemMB=%" PRIu64,
+		log_flag(JAG, "pid %d has MemMiB=%" PRIu64,
 			 pid, data[gpumem_pos].size_read / 1048576);
 	}
 	return SLURM_SUCCESS;
@@ -1919,7 +1919,7 @@ extern int gpu_p_usage_read(pid_t pid, acct_gather_data_t *data)
 				 data[gpuutil_pos].size_read);
 		}
 
-		log_flag(JAG, "pid %d has GPUUtil=%s and MemMB=%s",
+		log_flag(JAG, "pid %d has GPUUtil=%s and MemMiB=%s",
 			 pid, gpuutil_str, gpumem_str);
 	}
 

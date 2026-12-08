@@ -10492,7 +10492,7 @@ static int _foreach_valid_pn_min_mem(void *x, void *arg)
 	} else if (foreach_valid_pn_min_mem->rc) /* break, we found one! */
 		return -1;
 	else if (slurm_conf.enforce_part_limits == PARTITION_ENFORCE_ANY) {
-		debug("%s: Job requested for (%"PRIu64")MB is invalid for partition %s",
+		debug("%s: Job requested for (%"PRIu64")MiB is invalid for partition %s",
 		      __func__, job_desc_msg->pn_min_memory,
 		      part_ptr->name);
 	}
@@ -12957,7 +12957,7 @@ static int _update_job_mem_running(job_record_t *job_ptr, uint64_t new_mem)
 	if ((rc = job_mem_resize_begin(job_ptr, new_mem)))
 		return rc;
 
-	info("%s: reducing memory to %"PRIu64"MB for running %pJ",
+	info("%s: reducing memory to %"PRIu64"MiB for running %pJ",
 	     __func__, new_mem, job_ptr);
 
 	_update_job_mem_on_nodes(job_ptr);
