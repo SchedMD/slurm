@@ -294,6 +294,11 @@ def test_limited_parent_bounds_increase(
 
 def test_relative_tres_increase_checked_against_parent(accts_and_coordinator):
     """GrpTRES billing+=N is checked against the value it ends up with."""
+    atf.require_version(
+        (26, 5),
+        "bin/sacctmgr",
+        reason="Issue 50369: sacctmgr accepts TRES += and -= since 26.05",
+    )
     admin_set(acct, "GrpTRES=billing=5000")
     admin_set(child, "GrpTRES=billing=4000")
     before = show(child, "GrpTRES")
