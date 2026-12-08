@@ -99,14 +99,16 @@ struct jobacctinfo {
 	uint64_t *tres_usage_in_min; /* tres min usage in data */
 	uint64_t *tres_usage_in_min_nodeid; /* tres min usage in data node id */
 	uint64_t *tres_usage_in_min_taskid; /* tres min usage in data task id */
-	uint64_t *tres_usage_in_tot; /* total usage in, in megabytes */
+	uint64_t *tres_usage_in_tot; /* total usage in, in each TRES's own unit
+				      * (e.g. bytes for mem and fs/disk) */
 	uint64_t *tres_usage_out_max; /* tres max usage out data */
 	uint64_t *tres_usage_out_max_nodeid; /* tres max usage data node id */
 	uint64_t *tres_usage_out_max_taskid; /* tres max usage data task id */
 	uint64_t *tres_usage_out_min; /* tres min usage out data */
 	uint64_t *tres_usage_out_min_nodeid; /* tres min usage data node id */
 	uint64_t *tres_usage_out_min_taskid; /* tres min usage data task id */
-	uint64_t *tres_usage_out_tot; /* total usage out, in megabytes */
+	uint64_t *tres_usage_out_tot; /* total usage out, in each TRES's own
+				       * unit; watts for energy */
 
 	jobacct_id_t id;
 	int dataset_id; /* dataset associated to this task when profiling */
