@@ -89,11 +89,11 @@ configured in slurm.conf \fBSbcastParameters send_libs\fR. See also
 .TP
 \fB\-s\fR, \fB\-\-size\fR=<\fIsize\fR>
 Specify the block size used for file broadcast.
-The size can have a suffix of \fIk\fR or \fIm\fR for kilobytes
-or megabytes respectively (defaults to bytes).
+The size can have a suffix of \fIk\fR or \fIm\fR for kibibytes
+or mebibytes respectively (defaults to bytes).
 This size subject to rounding and range limits to maintain
 good performance.
-The default value is the file size or 8MB, whichever is smaller.
+The default value is the file size or 8 MiB, whichever is smaller.
 This value may need to be set on systems with very limited memory.
 .IP
 
