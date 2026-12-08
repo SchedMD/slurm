@@ -2409,6 +2409,12 @@ independently per component.
 The \fB\-\-stepmgr\fR setting on the first component (the heterogeneous job
 leader) is applied to the whole job; the setting on any other component is
 overridden to match the leader.
+
+\fBNOTE\fR: Heterogeneous jobs do not use a step manager when
+\fBSwitchType\fR is \fBswitch/hpe_slingshot\fR.
+This option is ignored for them without an error, and their steps are
+managed by slurmctld.
+As a result, they do not get Slingshot hardware collectives.
 .IP
 
 .TP
