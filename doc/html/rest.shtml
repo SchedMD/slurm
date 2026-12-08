@@ -269,13 +269,13 @@ differences with other versions.
 </h3>
 
 <ol>
-<li>Install <a href="https://openapi-generator.tech/docs/installation/">
-openapi-generator-cli</a></li>
+<li>Install <a href="https://github.com/openapitools/openapi-generator-cli#installation">
+openapi-generator-cli</a> with npm</li>
 
 <li>Compile the client library:
 <pre>
 slurmrestd --generate-openapi-spec &gt; openapi.json
-openapi-generator-cli generate -i openapi.json -g python -o py_api_client
+npx openapi-generator-cli generate -i openapi.json -g python -o py_api_client
 </pre>
 </li>
 
