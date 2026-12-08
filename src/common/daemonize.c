@@ -261,7 +261,7 @@ test_core_limit(void)
 	if (getrlimit(RLIMIT_CORE, rlim) < 0)
 		error("Unable to get core limit");
 	else if (rlim->rlim_cur != RLIM_INFINITY) {
-		rlim->rlim_cur /= 1024;	/* bytes to KB */
+		rlim->rlim_cur /= 1024; /* bytes to KiB */
 		if (rlim->rlim_cur < 2048) {
 			warning("Core limit is only %ld KB",
 				(long int) rlim->rlim_cur);

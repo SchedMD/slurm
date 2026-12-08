@@ -3223,7 +3223,7 @@ static void _rpc_job_mem_usage(slurm_msg_t *msg)
 		jobacctinfo_getinfo(jobacct, JOBACCT_DATA_TOT_RSS, &rss,
 				    protocol_version);
 		if (rss != INFINITE64) {
-			rss /= 1048576; /* B to MB */
+			rss /= 1048576; /* B to MiB */
 			resp->mem_usage = MAX(rss, 1);
 		}
 		jobacctinfo_destroy(jobacct);

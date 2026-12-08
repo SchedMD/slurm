@@ -392,7 +392,7 @@ static uint64_t _job_mem_local_usage(void)
 			    SLURM_PROTOCOL_VERSION);
 
 	if (mem_usage != INFINITE64) {
-		mem_usage /= 1048576; /* B to MB */
+		mem_usage /= 1048576; /* B to MiB */
 		mem_usage = MAX(mem_usage, 1);
 	} else {
 		mem_usage = 0;

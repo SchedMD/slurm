@@ -116,7 +116,7 @@ extern int task_cgroup_memory_fini(void)
 	return cgroup_g_step_destroy(CG_MEMORY);
 }
 
-/* Return configured memory limit in bytes given a memory limit in MB. */
+/* Return configured memory limit in bytes given a memory limit in MiB. */
 static uint64_t mem_limit_in_bytes(uint64_t mem, bool with_allowed)
 {
 	/*
@@ -143,7 +143,7 @@ static uint64_t mem_limit_in_bytes(uint64_t mem, bool with_allowed)
 }
 
 /*
- *  Return configured swap limit in bytes given a memory limit in MB.
+ *  Return configured swap limit in bytes given a memory limit in MiB.
  *
  *  Swap limit is calculated as:
  *  mem_limit_in_bytes + (configured_swap_percent * allocated_mem_in_bytes)

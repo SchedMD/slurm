@@ -1290,7 +1290,7 @@ static int _handle_mig(nvmlDevice_t *device, unsigned int gpu_minor,
 			xstrfmtcat(nvml_mig->profile_name, "%uc.",
 				   attributes.computeInstanceSliceCount);
 
-		/* Divide MB by 1024 (2^10) to get GB, and then round */
+		/* Divide MiB by 1024 (2^10) to get GiB, and then round */
 		xstrfmtcat(nvml_mig->profile_name, "%ug.%lugb",
 			   attributes.gpuInstanceSliceCount,
 			   (unsigned long)(ROUNDUP(attributes.memorySizeMB,
@@ -1621,7 +1621,7 @@ static int _get_nvml_process_info(nvmlReturn_t (*get_proc)(nvmlDevice_t,
 		for (int i = 0; i < proc_cnt; i++) {
 			if (proc_info[i].pid != pid)
 				continue;
-			/* Store MB usedGpuMemory is in bytes */
+			/* usedGpuMemory is in bytes */
 			data[gpumem_pos].size_read += proc_info[i].usedGpuMemory;
 			break;
 		}

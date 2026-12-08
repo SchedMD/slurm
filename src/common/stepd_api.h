@@ -110,18 +110,18 @@ typedef enum {
 } stepd_getgr_mode_t;
 
 typedef struct {
-	uint64_t job_mem_limit;		/* job's memory limit, MB */
+	uint64_t job_mem_limit; /* job's memory limit, MiB */
 	uint32_t nodeid;
 	uint16_t protocol_version;
 	slurm_step_id_t step_id;
-	uint64_t step_mem_limit;	/* step's memory limit, MB */
+	uint64_t step_mem_limit; /* step's memory limit, MiB */
 	uid_t uid;
 } slurmstepd_info_t;
 
 typedef struct {
-	uint64_t job_mem_limit;		/* job's memory limit, MB */
+	uint64_t job_mem_limit; /* job's memory limit, MiB */
 	uint32_t nodeid;
-	uint64_t step_mem_limit;	/* step's memory limit, MB */
+	uint64_t step_mem_limit; /* step's memory limit, MiB */
 } slurmstepd_mem_info_t;
 
 typedef struct {

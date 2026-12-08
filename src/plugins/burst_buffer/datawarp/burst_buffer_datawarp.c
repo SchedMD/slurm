@@ -2698,14 +2698,14 @@ extern char *bb_p_build_het_job_script(char *script, uint32_t het_job_offset)
 }
 
 /*
- * Return the total burst buffer size in MB
+ * Return the total burst buffer size in MiB
  */
 extern uint64_t bb_p_get_system_size(void)
 {
 	uint64_t size = 0;
 
 	slurm_mutex_lock(&bb_state.bb_mutex);
-	size = bb_state.total_space / (1024 * 1024);	/* bytes to MB */
+	size = bb_state.total_space / (1024 * 1024); /* bytes to MiB */
 	slurm_mutex_unlock(&bb_state.bb_mutex);
 	return size;
 }
@@ -3202,7 +3202,7 @@ static struct bb_total_size *_json_parse_real_size(json_object *j)
 }
 
 /*
- * Fill in the tres_cnt (in MB) based off the job record
+ * Fill in the tres_cnt (in MiB) based off the job record
  * NOTE: Based upon job-specific burst buffers, excludes persistent buffers
  * IN job_ptr - job record
  * IN/OUT tres_cnt - fill in this already allocated array with tres_cnts

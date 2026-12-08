@@ -2764,7 +2764,7 @@ extern int scontrol_encode_hostlist(char *arg_hostlist, bool sorted)
 		}
 
 		if (data_read >= buf_size) {
-			/* If over 1MB, the file is almost certainly invalid */
+			/* If over 1 MiB, the file is almost certainly invalid */
 			fprintf(stderr, "File %s is too large\n", hostlist);
 			xfree(io_buf);
 			return SLURM_ERROR;
