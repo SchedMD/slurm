@@ -411,7 +411,7 @@ extern int gpu_p_usage_read(pid_t pid, acct_gather_data_t *data)
  *			_read_mem(i, core_cnt, pid, data)
  *		}
  *
- *		log_flag(JAG, "pid %d has MemMB=%lu",
+ *		log_flag(JAG, "pid %d has MemMiB=%lu",
  *			 pid,
  *			 data[gpumem_pos].size_read / 1048576);
  *	}

@@ -452,7 +452,7 @@ static void *_mem_auto_reduce(void *args)
 		return NULL;
 	}
 
-	info("%s: usage=%"PRIu64"MB orig=%"PRIu64"MB margin=%u%%",
+	info("%s: usage=%"PRIu64"MiB orig=%"PRIu64"MiB margin=%u%%",
 	     __func__, new_mem, orig_mem, margin);
 
 	new_mem = new_mem * (100 + margin) / 100;
@@ -460,12 +460,12 @@ static void *_mem_auto_reduce(void *args)
 	new_mem = MAX(new_mem, 1);
 
 	if (new_mem >= orig_mem) {
-		info("%s: computed limit %"PRIu64"MB >= current %"PRIu64"MB, skipping",
+		info("%s: computed limit %"PRIu64"MiB >= current %"PRIu64"MiB, skipping",
 		     __func__, new_mem, orig_mem);
 		return NULL;
 	}
 
-	info("%s: reducing memory to %"PRIu64"MB", __func__, new_mem);
+	info("%s: reducing memory to %"PRIu64"MiB", __func__, new_mem);
 
 	if (time_limit_thread_shutdown) {
 		debug("%s: shutdown before sending update to nodes", __func__);

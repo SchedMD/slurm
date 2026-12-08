@@ -418,7 +418,7 @@ static void _adopt_mem_drain_state(node_record_t *node_ptr,
 	drained_tres_count_clear(&node_ptr->mem_drain);
 
 	if (clamped != saved)
-		info("Node %s had %"PRIu64"MB of memory drained but only has %"PRIu64"MB; clamping",
+		info("Node %s had %"PRIu64"MiB of memory drained but only has %"PRIu64"MiB; clamping",
 		     node_ptr->name, saved, node_ptr->real_memory);
 
 	if (!clamped) {

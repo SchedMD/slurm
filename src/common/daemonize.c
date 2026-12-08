@@ -263,7 +263,7 @@ test_core_limit(void)
 	else if (rlim->rlim_cur != RLIM_INFINITY) {
 		rlim->rlim_cur /= 1024; /* bytes to KiB */
 		if (rlim->rlim_cur < 2048) {
-			warning("Core limit is only %ld KB",
+			warning("Core limit is only %ld KiB",
 				(long int) rlim->rlim_cur);
 		}
 	}

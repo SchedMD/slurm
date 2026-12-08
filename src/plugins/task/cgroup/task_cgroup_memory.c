@@ -202,15 +202,15 @@ static int _memcg_initialize(stepd_step_rec_t *step, uint64_t mem_limit,
 	if (constrain_swap_space) {
 		limits.swappiness = slurm_cgroup_conf.memory_swappiness;
 		limits.memsw_limit_in_bytes = mls;
-		info("%s: alloc=%"PRIu64"MB mem.limit=%"PRIu64"MB "
-		     "memsw.limit=%"PRIu64"MB job_swappiness=%"PRIu64,
+		info("%s: alloc=%"PRIu64"MiB mem.limit=%"PRIu64"MiB "
+		     "memsw.limit=%"PRIu64"MiB job_swappiness=%"PRIu64,
 		     is_step ? "step" : "job",
 		     mem_limit,
 		     mlb/(1024*1024),
 		     mls/(1024*1024),
 		     limits.swappiness);
 	} else {
-		info("%s: alloc=%"PRIu64"MB mem.limit=%"PRIu64"MB "
+		info("%s: alloc=%"PRIu64"MiB mem.limit=%"PRIu64"MiB "
 		     "memsw.limit=unlimited", is_step ? "step" : "job",
 		     mem_limit,
 		     mlb/(1024*1024));
@@ -332,18 +332,18 @@ extern int task_cgroup_memory_update_limit(stepd_step_rec_t *step,
 	}
 
 	if (new_job_mem > step->job_mem) {
-		error("cannot increase job memory limit from %"PRIu64"MB to %"PRIu64"MB",
+		error("cannot increase job memory limit from %"PRIu64"MiB to %"PRIu64"MiB",
 		      step->job_mem, new_job_mem);
 		return SLURM_ERROR;
 	}
 
 	if (new_step_mem > step->step_mem) {
-		error("cannot increase step memory limit from %"PRIu64"MB to %"PRIu64"MB",
+		error("cannot increase step memory limit from %"PRIu64"MiB to %"PRIu64"MiB",
 		      step->step_mem, new_step_mem);
 		return SLURM_ERROR;
 	}
 
-	info("updating job memory limit from %"PRIu64"MB to %"PRIu64"MB",
+	info("updating job memory limit from %"PRIu64"MiB to %"PRIu64"MiB",
 	     step->job_mem, new_job_mem);
 
 	if (_memcg_initialize(step, new_job_mem, false) != SLURM_SUCCESS) {
@@ -351,11 +351,11 @@ extern int task_cgroup_memory_update_limit(stepd_step_rec_t *step,
 		return SLURM_ERROR;
 	}
 
-	info("updating step memory limit from %"PRIu64"MB to %"PRIu64"MB",
+	info("updating step memory limit from %"PRIu64"MiB to %"PRIu64"MiB",
 	     step->step_mem, new_step_mem);
 
 	if (_memcg_initialize(step, new_step_mem, true) != SLURM_SUCCESS) {
-		error("failed to update step memory cgroup limit; job cgroup already reduced to %"PRIu64"MB",
+		error("failed to update step memory cgroup limit; job cgroup already reduced to %"PRIu64"MiB",
 		      new_job_mem);
 		return SLURM_ERROR;
 	}
