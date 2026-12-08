@@ -279,9 +279,9 @@ into account by configuring a partition's TRESBillingWeights option. The
 TRESBillingWeights option allows you to account for consumed resources other
 than just CPUs by assigning different billing weights to different Trackable
 Resources (TRES) such as CPUs, nodes, memory, licenses and generic resources
-(GRES). For example, when billing only for CPUs, if a job requests 1CPU and 64GB
-of memory on a 16CPU, 64GiB node the job will only be billed for 1CPU when it
-really used the whole node.
+(GRES). For example, when billing only for CPUs, if a job requests 1CPU and
+64GiB of memory on a 16CPU, 64GiB node the job will only be billed for 1CPU when
+it really used the whole node.
 </P>
 
 <P> By default, when TRESBillingWeights is configured, a job is billed for each

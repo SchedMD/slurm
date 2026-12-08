@@ -1920,13 +1920,12 @@ typedef struct job_descriptor {	/* For submit, allocate, and update requests */
 	uint16_t ntasks_per_board;/* number of tasks to invoke on each board */
 	uint16_t ntasks_per_tres;/* number of tasks that can access each gpu */
 	uint16_t pn_min_cpus;    /* minimum # CPUs per node, default=0 */
-	uint64_t pn_min_memory;  /* minimum real memory per node OR
-				  * real memory per CPU | MEM_PER_CPU,
-				  * default=0 (no limit) */
+	uint64_t pn_min_memory; /* minimum MiB real memory per node OR
+				 * real memory per CPU | MEM_PER_CPU,
+				 * default=0 (no limit) */
 	uint16_t mem_update_delay; /* auto-reduce delay in minutes */
 	uint16_t mem_update_margin; /* auto-reduce margin percent */
-	uint32_t pn_min_tmp_disk;/* minimum tmp disk per node,
-				  * default=0 */
+	uint32_t pn_min_tmp_disk; /* minimum MiB tmp disk per node, default=0 */
 	uint32_t max_npids;	/* maximum number of PIDs allowed for the job,
 				 * default=NO_VAL (no limit) */
 	char *req_context;	/* requested selinux context */
@@ -2065,9 +2064,11 @@ typedef struct job_info {
 	uint16_t oversubscribe; /* JOB_OVERSUBSCRIBE_NO/YES/OK */
 	char *partition;	/* name of assigned partition */
 	char *prefer;		/* comma separated list of soft features */
-	uint64_t pn_min_memory; /* minimum real memory per node, default=0 */
+	uint64_t pn_min_memory; /* minimum MiB real memory per node OR
+				 * real memory per CPU | MEM_PER_CPU,
+				 * default=0 (no limit) */
 	uint16_t pn_min_cpus;   /* minimum # CPUs per node, default=0 */
-	uint32_t pn_min_tmp_disk; /* minimum tmp disk per node, default=0 */
+	uint32_t pn_min_tmp_disk; /* minimum MiB tmp disk per node, default=0 */
 	time_t preempt_time;	/* preemption signal time */
 	time_t preemptable_time;/* job becomes preemptable from
 				 *  PreemptExemptTime */
@@ -2556,7 +2557,7 @@ typedef struct {
 
 typedef struct node_info {
 	uint16_t alloc_cpus;	/* allocated cpus */
-	uint64_t alloc_memory;	/* allocated memory */
+	uint64_t alloc_memory; /* allocated memory in MiB */
 	char *alloc_tres_fmt_str; /* allocated TRES */
 	char *arch;		/* computer architecture */
 	char *bcast_address;	/* BcastAddr (optional) */
@@ -2589,7 +2590,7 @@ typedef struct node_info {
 	time_t last_busy;	/* time node was last busy (i.e. no jobs) */
 	char *max_drained_tres; /* MaxDrainedTres limit, or NULL when unset */
 	char *mcs_label;	/* mcs label if mcs plugin in use */
-	uint64_t mem_spec_limit; /* MB memory limit for specialization */
+	uint64_t mem_spec_limit; /* MiB memory limit for specialization */
 	char *name;		/* node name to slurm */
 	uint32_t next_state;	/* state after reboot (enum node_states) */
 	char *node_addr;	/* communication name (optional) */
@@ -2602,7 +2603,7 @@ typedef struct node_info {
 				 * this node, NOT supplied by slurmctld, but
 				 * populated by scontrol */
 	uint16_t port;		/* TCP port number of the slurmd */
-	uint64_t real_memory;	/* configured MB of real memory on the node */
+	uint64_t real_memory; /* configured MiB of real memory on the node */
 	uint16_t res_cores_per_gpu; /* number of cores per GPU to allow
 				     * to only GPU jobs */
 	char *gpu_spec;         /* node's cores reserved for GPU jobs */
@@ -2622,7 +2623,7 @@ typedef struct node_info {
 	uint16_t sockets;       /* total number of sockets per node */
 	uint32_t suspend_time; /* node idle for this long before power save */
 	uint16_t threads;       /* number of threads per core */
-	uint32_t tmp_disk;	/* configured MB of total disk in TMP_FS */
+	uint32_t tmp_disk; /* configured MiB of total disk in TMP_FS */
 	char *topology_str; /* topology address string */
 	uint32_t weight;	/* arbitrary priority of node for scheduling */
 	char *tres_fmt_str;	/* str representing configured TRES on node */
@@ -2740,7 +2741,7 @@ typedef struct partition_info {
 	char *cluster_name;	/* Cluster name ONLY set in federation */
 	uint16_t cr_type;	/* see SELECT_* values */
 	uint32_t cpu_bind;	/* Default task binding */
-	uint64_t def_mem_per_cpu; /* default MB memory per allocated CPU */
+	uint64_t def_mem_per_cpu; /* default MiB memory per allocated CPU */
 	uint32_t default_time;	/* minutes, NO_VAL or INFINITE */
 	char *deny_accounts;    /* comma delimited list of denied accounts */
 	char *deny_qos;		/* comma delimited list of denied qos */
@@ -2753,7 +2754,7 @@ typedef struct partition_info {
 				 * used only for partition update RPC */
 	uint32_t max_cpus_per_node; /* maximum allocated CPUs per node */
 	uint32_t max_cpus_per_socket; /* maximum allocated CPUs per socket */
-	uint64_t max_mem_per_cpu; /* maximum MB memory per allocated CPU */
+	uint64_t max_mem_per_cpu; /* maximum MiB memory per allocated CPU */
 	uint32_t max_nodes;	/* per job or INFINITE */
 	uint16_t max_share;	/* number of jobs to gang schedule */
 	uint32_t max_time;	/* minutes or INFINITE */
@@ -2811,9 +2812,9 @@ typedef struct resource_allocation_response_msg {
 				    * each socket */
 	uint32_t num_cpu_groups;/* size of cpus_per_node and cpu_count_reps */
 	char *partition;	/* name of partition used to run job */
-	uint64_t pn_min_memory;  /* minimum real memory per node OR
-				  * real memory per CPU | MEM_PER_CPU,
-				  * default=0 (no limit) */
+	uint64_t pn_min_memory; /* minimum MiB real memory per node OR
+				 * real memory per CPU | MEM_PER_CPU,
+				 * default=0 (no limit) */
 	char *qos;               /* allocation qos */
 	char *resv_name;         /* allocation reservation */
 	uint16_t segment_size; /* requested segment size */
@@ -3252,7 +3253,7 @@ typedef struct {
 	char *cred_type;	/* credential signature plugin */
 	char *data_parser_parameters; /* data parser parameters */
 	uint64_t debug_flags;	/* see DEBUG_FLAG_* above for values */
-	uint64_t def_mem_per_cpu; /* default MB memory per allocated CPU */
+	uint64_t def_mem_per_cpu; /* default MiB memory per allocated CPU */
 	char *def_runtime_plugin; /* default runtime plugin type */
 	char *dependency_params; /* DependencyParameters */
 	uint16_t eio_timeout;     /* timeout for the eio thread */
@@ -3327,7 +3328,7 @@ typedef struct {
 				 * is not connected */
 	uint32_t max_job_cnt;	/* maximum number of active jobs */
 	uint32_t max_job_id;	/* maximum job id before using first_job_id */
-	uint64_t max_mem_per_cpu; /* maximum MB memory per allocated CPU */
+	uint64_t max_mem_per_cpu; /* maximum MiB memory per allocated CPU */
 	uint32_t max_node_cnt;  /* max number of static + dynamic nodes */
 	uint32_t max_step_cnt;	/* maximum number of steps per job */
 	uint16_t max_tasks_per_node; /* maximum tasks per node */
@@ -3502,8 +3503,8 @@ typedef struct slurmd_status_msg {
 	uint16_t actual_sockets;	/* actual total sockets count     */
 	uint16_t actual_cores;		/* actual core per socket count   */
 	uint16_t actual_threads;	/* actual thread per core count */
-	uint64_t actual_real_mem;	/* actual real memory in MB */
-	uint32_t actual_tmp_disk;	/* actual temp disk space in MB */
+	uint64_t actual_real_mem; /* actual real memory in MiB */
+	uint32_t actual_tmp_disk; /* actual temp disk space in MiB */
 	uint32_t pid;			/* process ID */
 	char *hostname;			/* local hostname */
 	char *slurmd_logfile;		/* slurmd log file location */
