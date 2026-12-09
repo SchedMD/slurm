@@ -20,6 +20,8 @@
 #if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(26, 11, 0)
 /* Issue 50528: conmgr redesigned */
 #include "src/common/workerpool.h"
+#include "src/common/xmalloc.h"
+#include "src/interfaces/tls.h"
 #endif
 
 static slurm_addr_t listen_addr = { 0 };
@@ -982,6 +984,174 @@ START_TEST(test_on_quiesce_not_while_closing)
 END_TEST
 #endif
 
+#if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(26, 11, 0)
+/*
+ * Issue 50743: a stand-in for the TLS plugin, interposed for conmgr. A record
+ * is a length byte followed by that many bytes of data, and a record of length
+ * 0 is a close_notify.
+ */
+struct tls_conn_s {
+	conn_callbacks_t callbacks;
+};
+
+extern int tls_g_init(void)
+{
+	return SLURM_SUCCESS;
+}
+
+extern bool tls_available(void)
+{
+	return true;
+}
+
+extern void *tls_g_create_conn(const conn_args_t *tls_conn_args)
+{
+	tls_conn_t *conn = xmalloc(sizeof(*conn));
+
+	conn->callbacks = tls_conn_args->callbacks;
+	return conn;
+}
+
+extern void tls_g_destroy_conn(tls_conn_t *conn, bool close_fds)
+{
+	xfree(conn);
+}
+
+extern int tls_g_negotiate_conn(tls_conn_t *conn)
+{
+	return SLURM_SUCCESS;
+}
+
+extern timespec_t tls_g_get_delay(tls_conn_t *conn)
+{
+	return (timespec_t) { 0 };
+}
+
+extern ssize_t tls_g_recv(tls_conn_t *conn, void *buf, size_t n)
+{
+	void *ctx = conn->callbacks.io_context;
+	uint8_t len = 0;
+	int rc;
+
+	if ((rc = conn->callbacks.recv(ctx, &len, 1)) <= 0)
+		return rc;
+	if (!len)
+		return 0;
+
+	/* The tests send each record whole */
+	ck_assert_uint_ge(n, len);
+	ck_assert_int_eq(conn->callbacks.recv(ctx, buf, len), len);
+	return len;
+}
+
+extern ssize_t tls_g_send(tls_conn_t *conn, const void *buf, size_t n)
+{
+	uint8_t record[UINT8_MAX + 1];
+	uint8_t len = MIN(n, UINT8_MAX);
+
+	record[0] = len;
+	memcpy((record + 1), buf, len);
+	ck_assert_int_eq(conn->callbacks.send(conn->callbacks.io_context,
+					      record, (len + 1)),
+			 (len + 1));
+	return len;
+}
+
+extern int tls_g_shutdown_conn(tls_conn_t *conn)
+{
+	uint8_t close_notify = 0;
+
+	ck_assert_int_eq(conn->callbacks.send(conn->callbacks.io_context,
+					      &close_notify, 1),
+			 1);
+	return SLURM_SUCCESS;
+}
+
+static const char tls_expected[] = "abcdef";
+static char tls_received[16];
+static size_t tls_received_bytes = 0;
+
+static int _tls_on_data(conmgr_callback_args_t conmgr_args, void *arg)
+{
+	const void *data = NULL;
+	size_t bytes = 0;
+
+	ck_assert_int_eq(conmgr_con_get_input_buffer(conmgr_args.ref, &data,
+						     &bytes),
+			 SLURM_SUCCESS);
+	ck_assert_uint_le((tls_received_bytes + bytes), sizeof(tls_received));
+	memcpy((tls_received + tls_received_bytes), data, bytes);
+	tls_received_bytes += bytes;
+	conmgr_con_mark_consumed_input_buffer(conmgr_args.ref, bytes);
+
+	/* Do not depend on how a close_notify from the peer is handled */
+	if (tls_received_bytes >= strlen(tls_expected))
+		conmgr_request_shutdown();
+
+	return SLURM_SUCCESS;
+}
+
+static void _tls_on_finish(conmgr_callback_args_t conmgr_args, void *arg)
+{
+	conmgr_request_shutdown();
+}
+
+#endif
+
+#if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(26, 11, 0)
+/* Issue 50743: memcpy() is never given overlapping buffers */
+static bool memcpy_overlapped = false;
+
+extern void *memcpy(void *restrict dst, const void *restrict src, size_t n)
+{
+	/* volatile, or the compiler turns this loop back into memcpy() */
+	volatile unsigned char *d = dst;
+	const unsigned char *s = src;
+
+	if ((d < (s + n)) && (s < (d + n)))
+		memcpy_overlapped = true;
+	for (size_t i = 0; i < n; i++)
+		d[i] = s[i];
+	return dst;
+}
+
+START_TEST(test_tls_input_shift)
+{
+	static const conmgr_events_t events = {
+		.on_connection = _return_arg_on_connection,
+		.on_data = _tls_on_data,
+		.on_finish = _tls_on_finish,
+	};
+	/* After the first record, more is left than was read */
+	static const uint8_t records[] = { 1, 'a', 5, 'b', 'c', 'd', 'e', 'f' };
+	int sv[2] = { -1, -1 };
+
+	tls_received_bytes = 0;
+	memcpy_overlapped = false;
+	ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
+	ck_assert_int_eq(write(sv[1], records, sizeof(records)),
+			 sizeof(records));
+
+	workerpool_init(0, 0, NULL);
+	conmgr_init(0);
+	ck_assert_int_eq(conmgr_process_fd(CON_TYPE_RAW,
+					   &conmgr_timeouts_disabled, sv[0],
+					   sv[0], &events, CON_FLAG_TLS_SERVER,
+					   NULL, 0, NULL, NULL),
+			 SLURM_SUCCESS);
+	ck_assert_int_eq(conmgr_run(true), SLURM_SUCCESS);
+	conmgr_fini();
+	workerpool_fini();
+	close(sv[1]);
+
+	ck_assert_uint_eq(tls_received_bytes, strlen(tls_expected));
+	ck_assert(!memcmp(tls_received, tls_expected, strlen(tls_expected)));
+	ck_assert(!memcpy_overlapped);
+}
+
+END_TEST
+#endif
+
 extern int main(int argc, char **argv)
 {
 	int failures;
@@ -1010,6 +1180,8 @@ extern int main(int argc, char **argv)
 	tcase_add_test(tcase, test_quiesce_per_connection_without_on_quiesce);
 	tcase_add_test(tcase, test_on_quiesce_not_after_finish);
 	tcase_add_test(tcase, test_on_quiesce_not_while_closing);
+	/* Issue 50743: memcpy() is never given overlapping buffers */
+	tcase_add_test(tcase, test_tls_input_shift);
 #endif
 
 	Suite *suite = suite_create("conmgr");

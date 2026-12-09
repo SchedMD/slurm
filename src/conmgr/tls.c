@@ -65,7 +65,7 @@ static void _shift_buf_bytes(buf_t *buf, const size_t bytes)
 	xassert(remain > 0);
 	xassert(remain < size_buf(buf));
 
-	(void) memcpy(get_buf_data(buf), start, remain);
+	(void) memmove(get_buf_data(buf), start, remain);
 
 	set_buf_offset(buf, remain);
 }
