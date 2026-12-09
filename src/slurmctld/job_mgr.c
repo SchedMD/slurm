@@ -14231,6 +14231,13 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 			xfree(job_ptr->state_desc);
 		}
 
+		/* mcs/account labels must follow the job's account */
+		if (job_ptr->mcs_label &&
+		    !xstrcmp(slurm_conf.mcs_plugin, "mcs/account")) {
+			xfree(job_ptr->mcs_label);
+			job_ptr->mcs_label = xstrdup(job_ptr->account);
+		}
+
 		info("%s: setting account to %s for %pJ",
 		     __func__, job_ptr->account, job_ptr);
 	}
