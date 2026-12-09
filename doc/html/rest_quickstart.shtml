@@ -52,11 +52,12 @@ See also:
 
 <h2 id="prereq">Prerequisites
 <a class="slurm_link" href="#prereq"></a></h2>
-<p>The following development libraries are required at compile time
+<p>One of the following development libraries is required at compile time
 in order for slurmrestd to be compiled (minimum versions are on the related
 software page linked below):</p>
 <ul>
 	<li><a href="related_software.html#httpparser">HTTP Parser</a></li>
+	<li><a href="related_software.html#llhttp">llhttp</a></li>
 </ul>
 
 <p>The following development libraries are optional; if present at compile time
