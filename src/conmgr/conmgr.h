@@ -1168,7 +1168,7 @@ extern int conmgr_quiesce_fd(conmgr_fd_t *con);
 extern int conmgr_quiesce_con(conmgr_fd_ref_t *ref);
 
 /*
- * Remove queisced flag from connection
+ * Remove quiesced flag from connection
  * @see CON_FLAG_QUIESCE for details
  * IN con - connection to unset CON_FLAG_QUIESCE flag
  * RET SLURM_SUCCESS or error
@@ -1176,7 +1176,7 @@ extern int conmgr_quiesce_con(conmgr_fd_ref_t *ref);
 extern int conmgr_unquiesce_fd(conmgr_fd_t *con);
 
 /*
- * Remove queisced flag from connection
+ * Remove quiesced flag from connection
  * @see CON_FLAG_QUIESCE for details
  * IN ref - reference to connection to unset CON_FLAG_QUIESCE flag
  * RET SLURM_SUCCESS or error
