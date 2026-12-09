@@ -1269,27 +1269,11 @@ static int _open_subdir(int basefd, char *rel, const char *stop)
 	return fd;
 }
 
-extern void cleanup_container(void)
+static void _remove_step_spooldir(void)
 {
 	step_container_t *c = step->container;
 	char *parent = NULL, *stepdir = NULL, *stepname = NULL;
 	int basefd = -1, stepfd = -1;
-
-	xassert(c->magic == STEP_CONTAINER_MAGIC);
-
-	if (!oci_conf) {
-		debug("%s: OCI Container not configured. Ignoring %pS requested container: %s",
-		      __func__, step, c->bundle);
-		return;
-	}
-
-	/* cleanup may be called without ever setting up container */
-
-	_generate_patterns(NULL);
-	_kill_container(-1);
-
-	if (oci_conf->disable_cleanup)
-		goto done;
 
 	if (!c->spool_dir)
 		c->spool_dir = _generate_spooldir(NULL);
@@ -1403,7 +1387,26 @@ cleanup_fds:
 	fd_close(&basefd);
 	xfree(parent);
 	xfree(stepdir);
+}
 
-done:
+extern void cleanup_container(void)
+{
+	step_container_t *c = step->container;
+
+	xassert(c->magic == STEP_CONTAINER_MAGIC);
+
+	if (!oci_conf) {
+		debug("%s: OCI Container not configured. Ignoring %pS requested container: %s",
+		      __func__, step, c->bundle);
+		return;
+	}
+
+	/* cleanup may be called without ever setting up container */
+	_generate_patterns(NULL);
+	_kill_container(-1);
+
+	if (!oci_conf->disable_cleanup)
+		_remove_step_spooldir();
+
 	FREE_NULL_OCI_CONF(oci_conf);
 }
