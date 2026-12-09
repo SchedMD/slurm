@@ -809,13 +809,13 @@ error:
 	return rc;
 }
 
-static data_t *_get_container_state()
+static data_t *_get_container_state(int max_wait)
 {
 	int rc = SLURM_ERROR;
 	data_t *state = NULL;
 	char *out;
 	run_command_args_t run_command_args = {
-		.max_wait = -1,
+		.max_wait = max_wait,
 		.script_argv = query_argv,
 		.script_path = query_argv[0],
 		.script_type = "RunTimeQuery",
@@ -845,10 +845,10 @@ static data_t *_get_container_state()
 	return state;
 }
 
-static char *_get_container_status()
+static char *_get_container_status(int max_wait)
 {
 	char *state = NULL;
-	data_t *dstate = _get_container_state();
+	data_t *dstate = _get_container_state(max_wait);
 
 	if (!dstate)
 		return NULL;
@@ -859,16 +859,16 @@ static char *_get_container_status()
 	return state;
 }
 
-static void _kill_container()
+static void _kill_container(int max_wait)
 {
 	int stime = 2500;
 	char *status = NULL;
 	run_command_args_t run_command_args = {
-		.max_wait = -1,
+		.max_wait = max_wait,
 	};
 
 	if (!oci_conf->ignore_config_json &&
-	    !(status = _get_container_status())) {
+	    !(status = _get_container_status(max_wait))) {
 		debug("container already dead");
 	} else if (!xstrcasecmp(status, "running")) {
 		run_command_args.script_argv = kill_argv;
@@ -881,7 +881,7 @@ static void _kill_container()
 			run_command_args.status = &kill_status;
 
 			xfree(status);
-			status = _get_container_status();
+			status = _get_container_status(max_wait);
 
 			if (!oci_conf->ignore_config_json &&
 			    (!status || !xstrcasecmp(status, "stopped")))
@@ -960,7 +960,7 @@ static void _create_start(stepd_step_task_info_t *task)
 
 	/* have to wait here until state finds the container or fail out */
 	for (int t = 0; t <= 10; t++) {
-		char *status = _get_container_status();
+		char *status = _get_container_status(-1);
 
 		if (!status) {
 			if (t == 10)
@@ -1006,7 +1006,7 @@ static void _create_start(stepd_step_task_info_t *task)
 
 	stime = 2500;
 	while (true) {
-		char *status = _get_container_status();
+		char *status = _get_container_status(-1);
 
 		if (!status || xstrcasecmp(status, "running")) {
 			debug("container no longer running: %s", status);
@@ -1029,7 +1029,7 @@ static void _create_start(stepd_step_task_info_t *task)
 	 * since the parent process has exited, kill off the container to kill
 	 * any orphan processes
 	 */
-	_kill_container();
+	_kill_container(-1);
 
 	_exit(rc);
 }
@@ -1293,7 +1293,7 @@ extern void cleanup_container(void)
 	/* cleanup may be called without ever setting up container */
 
 	_generate_patterns(NULL);
-	_kill_container();
+	_kill_container(-1);
 
 	if (oci_conf->disable_cleanup)
 		goto done;
