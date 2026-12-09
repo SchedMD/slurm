@@ -57,13 +57,15 @@ in order for slurmrestd to be compiled (minimum versions are on the related
 software page linked below):</p>
 <ul>
 	<li><a href="related_software.html#httpparser">HTTP Parser</a></li>
-	<li><a href="related_software.html#json">JSON-C</a></li>
 </ul>
 
 <p>The following development libraries are optional; if present at compile time
 the related functionality will be available:</p>
 
 <ul>
+	<li><a href="related_software.html#json">JSON-C</a> (for the
+    <code>serializer/json</code> plugin; <code>serializer/xjson</code> needs
+    no library)</li>
 	<li><a href="related_software.html#yaml">YAML</a> (YAML support)</li>
 	<li><a href="related_software.html#jwt">JWT</a>
     (authentication for socket-based clients)</li>
