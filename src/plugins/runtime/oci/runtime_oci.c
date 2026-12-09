@@ -274,66 +274,138 @@ static char *_generate_pattern(slurmd_conf_t *conf, stepd_step_rec_t *step,
 	return buffer;
 }
 
-static int _mkdir(const char *pathname, mode_t mode, uid_t uid, gid_t gid)
+/*
+ * True if a user other than root may add, remove or rename entries in the
+ * directory open as fd.
+ */
+static bool _dir_is_untrusted(int fd)
 {
-	int rc;
+	struct stat st;
 
-	if ((rc = mkdir(pathname, mode)))
+	if (fstat(fd, &st))
+		return true;
+
+	return (st.st_uid || (st.st_mode & (S_IWGRP | S_IWOTH)));
+}
+
+/*
+ * Open the directory name below parentfd, creating it if it does not exist.
+ * Set the owner and mode of a new directory through its fd, never by path, so
+ * nobody can redirect them with a symlink.
+ * IN parentfd - directory holding name
+ * IN name - one path component
+ * IN follow - follow name if it is an existing symlink
+ * IN mode - mode for a new directory
+ * IN uid - owner for a new directory
+ * IN gid - group for a new directory
+ * IN path - full path for log messages
+ * RET fd of the directory, or -1 with errno set
+ */
+static int _mkdirat(int parentfd, const char *name, bool follow, mode_t mode,
+		    uid_t uid, gid_t gid, const char *path)
+{
+	int fd, rc;
+	int flags = (O_DIRECTORY | O_CLOEXEC | O_PATH);
+
+	if (!follow)
+		flags |= O_NOFOLLOW;
+
+	if ((fd = openat(parentfd, name, flags)) >= 0)
+		return fd;
+
+	if (errno != ENOENT) {
 		rc = errno;
-	else {
-		/*
-		 * Directory was successfully created so it needs user:group set
-		 */
-		if (chown(pathname, uid, gid) < 0) {
-			error("%s: chown(%s): %m", __func__, pathname);
-			return errno;
-		}
-
-		if (chmod(pathname, mode) < 0) {
-			error("%s: chmod(%s, 750): %m", __func__, pathname);
-			return errno;
-		}
-
-		debug("%s: created %s for %u:%u mode %o",
-		      __func__, pathname, uid, gid, mode);
-
-		return SLURM_SUCCESS;
+		error("%s: unable to open %s: %m", __func__, path);
+		errno = rc;
+		return -1;
 	}
 
-	if (rc == EEXIST)
-		return SLURM_SUCCESS;
+	if (mkdirat(parentfd, name, mode)) {
+		rc = errno;
 
-	error("%s: unable to mkdir(%s): %s",
-	      __func__, pathname, slurm_strerror(rc));
+		/* Lost a race with another task creating it */
+		if ((rc == EEXIST) &&
+		    ((fd = openat(parentfd, name, flags)) >= 0))
+			return fd;
 
-	return rc;
+		error("%s: unable to mkdir(%s): %s",
+		      __func__, path, slurm_strerror(rc));
+		errno = rc;
+		return -1;
+	}
+
+	/* Never follow whatever replaced the directory just created */
+	if ((fd = openat(parentfd, name,
+			 (O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW))) < 0) {
+		rc = errno;
+		error("%s: unable to open %s: %m", __func__, path);
+		errno = rc;
+		return -1;
+	}
+
+	/* Directory was successfully created so it needs user:group set */
+	if (fchown(fd, uid, gid) < 0) {
+		rc = errno;
+		error("%s: fchown(%s): %m", __func__, path);
+		goto fail;
+	}
+
+	if (fchmod(fd, mode) < 0) {
+		rc = errno;
+		error("%s: fchmod(%s, %o): %m", __func__, path, mode);
+		goto fail;
+	}
+
+	debug("%s: created %s for %u:%u mode %o",
+	      __func__, path, uid, gid, mode);
+
+	return fd;
+
+fail:
+	fd_close(&fd);
+	errno = rc;
+	return -1;
 }
 
 /*
  * Create entire directory path while setting uid:gid for every newly created
- * directory.
+ * directory. Below the first directory that a user other than root can modify,
+ * do not follow symlinks.
  */
 static int _mkpath(const char *pathname, uid_t uid, gid_t gid)
 {
 	static const mode_t mode = S_IRWXU | S_IRWXG;
-	int rc;
-	char *p, *dst;
+	int rc = SLURM_SUCCESS, fd;
+	bool follow = true;
+	char *dst = xstrdup(pathname), *save_ptr = NULL, *tok;
 
-	p = dst = xstrdup(pathname);
-
-	while ((p = xstrchr(p + 1, '/'))) {
-		*p = '\0';
-
-		if ((rc = _mkdir(dst, mode, uid, gid)))
-			goto cleanup;
-
-		*p = '/';
+	if ((fd = open(((dst[0] == '/') ? "/" : "."),
+		       (O_DIRECTORY | O_CLOEXEC | O_PATH))) < 0) {
+		rc = errno;
+		error("%s: unable to open %s: %m", __func__, pathname);
+		goto cleanup;
 	}
 
-	/* final directory */
-	rc = _mkdir(dst, mode, uid, gid);
+	for (tok = strtok_r(dst, "/", &save_ptr); tok;
+	     tok = strtok_r(NULL, "/", &save_ptr)) {
+		int next;
+
+		if (follow && _dir_is_untrusted(fd))
+			follow = false;
+
+		next = _mkdirat(fd, tok, follow, mode, uid, gid, pathname);
+		fd_close(&fd);
+
+		if (next < 0) {
+			rc = errno;
+			break;
+		}
+
+		fd = next;
+	}
 
 cleanup:
+	fd_close(&fd);
 	xfree(dst);
 	return rc;
 }
