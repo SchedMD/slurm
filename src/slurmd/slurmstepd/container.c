@@ -644,10 +644,6 @@ static int _generate_container_paths(void)
 	if (!c->spool_dir)
 		c->spool_dir = _generate_spooldir(NULL);
 
-	if ((rc = _mkpath(c->spool_dir, step->uid, step->gid)))
-		fatal("%s: unable to create spool directory %s: %s",
-		      __func__, c->spool_dir, slurm_strerror(rc));
-
 	return rc;
 }
 
@@ -843,7 +839,7 @@ static int _merge_step_config_env(void)
 	return SLURM_SUCCESS;
 }
 
-extern int setup_container(void)
+static int _load_oci_conf(void)
 {
 	step_container_t *c = step->container;
 	int rc;
@@ -864,6 +860,16 @@ extern int setup_container(void)
 
 	serializer_required(MIME_TYPE_JSON);
 
+	return SLURM_SUCCESS;
+}
+
+/* Must be called with the job user's credentials */
+static int _setup_container(void)
+{
+	int rc;
+
+	xassert(step->container->magic == STEP_CONTAINER_MAGIC);
+
 	if (!oci_conf->ignore_config_json) {
 		if ((rc = _load_config()))
 			goto error;
@@ -879,6 +885,39 @@ error:
 	if (rc)
 		error("%s: container setup failed: %s",
 		      __func__, slurm_strerror(rc));
+
+	return rc;
+}
+
+extern int setup_container(void)
+{
+	struct priv_state sprivs = { 0 };
+	int rc;
+
+	/* oci.conf may not be readable by the job user */
+	if ((rc = _load_oci_conf()))
+		return rc;
+
+	if (drop_privileges(step, true, &sprivs, true) < 0) {
+		error("%s: drop_privileges failed", __func__);
+		return SLURM_ERROR;
+	}
+	rc = _setup_container();
+	if (reclaim_privileges(&sprivs) < 0) {
+		error("%s: reclaim_privileges failed", __func__);
+		return SLURM_ERROR;
+	}
+
+	/*
+	 * The job user cannot create directories in SlurmdSpoolDir, so create
+	 * the step spool directory as root. _mkpath() gives each new directory
+	 * to the job user without following symlinks.
+	 */
+	if (!rc && (rc = _mkpath(step->container->spool_dir, step->uid,
+				 step->gid)))
+		fatal("%s: unable to create spool directory %s: %s",
+		      __func__, step->container->spool_dir,
+		      slurm_strerror(rc));
 
 	return rc;
 }
