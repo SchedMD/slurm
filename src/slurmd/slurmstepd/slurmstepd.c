@@ -1100,6 +1100,9 @@ extern void stepd_cleanup(slurm_msg_t *msg, slurm_addr_t *cli, int rc,
 	 * there the auth_g_create function is called, and that function uses
 	 * the lock. The lock is needed to ensure that the privileges are not
 	 * dropped from a different thread, like X11 shutdown thread.
+	 * Note: The runtime/oci plugin drops/reclaims privileges in
+	 * runtime_p_cleanup() using the *_locked variants. If
+	 * auth_context_lock() is ever removed then those need to be changed.
 	 */
 	auth_context_lock();
 

@@ -60,6 +60,9 @@ implementation.</p>
 All commands are called by Slurm as the user with no special
 permissions.</li>
 
+<li>During step cleanup, the OCI query, kill, and delete commands run as the
+job user and are killed after 10 seconds each.</li>
+
 <li>Custom container networks are not supported. All containers should work
 with the <a href="https://docs.docker.com/engine/network/drivers/host/">"host"
 network</a>.</li>
