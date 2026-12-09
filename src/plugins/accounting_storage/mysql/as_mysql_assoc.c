@@ -998,6 +998,18 @@ static int _setup_assoc_cond_limits(slurmdb_assoc_cond_t *assoc_cond,
 		while ((object = list_next(itr))) {
 			if (set)
 				xstrcat(*extra, " or ");
+			if ((assoc_cond->flags & ASSOC_COND_FLAG_SUB_ACCTS) &&
+			    !xstrcmp(object, "root")) {
+				/*
+				 * Every association descends from root, but
+				 * root's own lineage is "/", so the match
+				 * below would find nothing.
+				 */
+				xstrfmtcat(*extra, "%s.lineage like '/%%'",
+					   prefix);
+				set = 1;
+				continue;
+			}
 			if (assoc_cond->flags & ASSOC_COND_FLAG_SUB_ACCTS) {
 				/*
 				 * Only match the account part of the
@@ -1745,6 +1757,13 @@ static int _process_modify_assoc_results(mysql_conn_t *mysql_conn,
 						list_create(xfree_ptr);
 				slurm_addto_char_list(qos_assoc_cond->user_list,
 						      row[MASSOC_USER]);
+			} else {
+				/*
+				 * Associations under sub-accounts inherit this
+				 * QOS list and default QOS too.
+				 */
+				qos_assoc_cond->flags |=
+					ASSOC_COND_FLAG_SUB_ACCTS;
 			}
 		}
 
@@ -2685,8 +2704,10 @@ static int _add_assoc_internal(add_assoc_cond_t *add_assoc_cond)
 		DB_DEBUG(DB_ASSOC, mysql_conn->conn, "query\n%s", query);
 		result = mysql_db_query_ret(mysql_conn, query, 1);
 		xfree(query);
-		if (!result)
+		if (!result) {
+			slurmdb_destroy_assoc_rec(assoc);
 			return SLURM_ERROR;
+		}
 
 		has_def_acct = mysql_num_rows(result);
 		mysql_free_result(result);
@@ -3553,19 +3574,6 @@ extern int as_mysql_add_assocs(mysql_conn_t *mysql_conn, list_t *assoc_list)
 		xfree(add_assoc.assoc.cluster);
 		FREE_NULL_LIST(add_assoc.user_list);
 		if (add_assoc_cond.rc != SLURM_SUCCESS) {
-			goto end_it;
-		}
-	}
-
-	if (add_assoc_cond.txn_query) {
-		xstrcat(add_assoc_cond.txn_query, ";");
-		debug4("%d(%s:%d) query\n%s",
-		       mysql_conn->conn, THIS_FILE,
-		       __LINE__, add_assoc_cond.txn_query);
-		rc = mysql_db_query(mysql_conn,
-				    add_assoc_cond.txn_query);
-		if (rc != SLURM_SUCCESS) {
-			error("Couldn't add txn");
 			goto end_it;
 		}
 	}
