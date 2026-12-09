@@ -1342,27 +1342,11 @@ static int _open_subdir(int basefd, char *rel, const char *stop)
 	return fd;
 }
 
-static void _cleanup_container(slurmd_conf_t *conf, stepd_step_rec_t *step)
+static void _remove_step_spooldir(slurmd_conf_t *conf, stepd_step_rec_t *step)
 {
 	step_container_t *c = step->container;
 	char *parent = NULL, *stepdir = NULL, *stepname = NULL;
 	int basefd = -1, stepfd = -1;
-
-	xassert(c->magic == STEP_CONTAINER_MAGIC);
-
-	if (!oci_conf) {
-		debug("%s: OCI Container not configured. Ignoring %pS requested container: %s",
-		      __func__, step, c->bundle);
-		return;
-	}
-
-	/* cleanup may be called without ever setting up container */
-
-	_generate_patterns(conf, step, NULL);
-	_kill_container(-1);
-
-	if (oci_conf->disable_cleanup)
-		goto done;
 
 	if (!c->spool_dir)
 		c->spool_dir = _generate_spooldir(conf, step, NULL);
@@ -1477,9 +1461,6 @@ cleanup_fds:
 	fd_close(&basefd);
 	xfree(parent);
 	xfree(stepdir);
-
-done:
-	FREE_NULL_OCI_CONF(oci_conf);
 }
 
 extern int runtime_p_init(const int idx, runtime_context_t context)
@@ -1729,10 +1710,27 @@ extern int runtime_p_setup(slurmd_conf_t *conf, stepd_step_rec_t *step,
 
 extern void runtime_p_cleanup(slurmd_conf_t *conf, stepd_step_rec_t *step)
 {
+	step_container_t *c = step->container;
+
 	if (!step->container)
 		return;
 
-	_cleanup_container(conf, step);
+	xassert(c->magic == STEP_CONTAINER_MAGIC);
+
+	if (!oci_conf) {
+		debug("%s: OCI Container not configured. Ignoring %pS requested container: %s",
+		      __func__, step, c->bundle);
+		return;
+	}
+
+	/* cleanup may be called without ever setting up container */
+	_generate_patterns(conf, step, NULL);
+	_kill_container(-1);
+
+	if (!oci_conf->disable_cleanup)
+		_remove_step_spooldir(conf, step);
+
+	FREE_NULL_OCI_CONF(oci_conf);
 }
 
 extern void runtime_p_task_init(slurmd_conf_t *conf, stepd_step_rec_t *step,
