@@ -649,8 +649,6 @@ int main(int argc, char **argv)
 		bool tmp_exit_flag = false;
 
 		setpgid(command_pid, command_pid);
-		if (is_interactive)
-			tcsetpgrp(STDIN_FILENO, command_pid);
 
 		/* Use WUNTRACED to treat stopped children like terminated ones */
 		do {
@@ -877,6 +875,9 @@ static pid_t _fork_command(char **command)
 		}
 
 		setpgid(getpid(), 0);
+
+		if (is_interactive)
+			tcsetpgrp(STDIN_FILENO, getpid());
 
 		/*
 		 * Reset job control signals.
