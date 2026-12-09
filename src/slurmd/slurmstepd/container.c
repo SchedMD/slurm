@@ -33,6 +33,8 @@
  *  51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA.
 \*****************************************************************************/
 
+#define _GNU_SOURCE
+
 #include "config.h"
 
 #include <fcntl.h>
@@ -49,6 +51,7 @@
 #include "src/common/xstring.h"
 #include "src/interfaces/serializer.h"
 
+#include "src/slurmd/common/privileges.h"
 #include "src/slurmd/slurmstepd/container.h"
 #include "src/slurmd/slurmstepd/slurmstepd.h"
 
@@ -69,6 +72,9 @@
 #define SLURM_CONTAINER_EXTERN_STEP_PATTERN "oci-job%j-extern"
 #define SLURM_CONTAINER_STEP_PATTERN "oci-job%j-%s"
 #define SLURM_CONTAINER_TASK_PATTERN "task-%t"
+
+/* Bound cleanup commands, which the job user could otherwise stall */
+#define CLEANUP_MAX_WAIT_MSEC (10 * MSEC_IN_SEC)
 
 oci_conf_t *oci_conf = NULL;
 
@@ -1269,7 +1275,14 @@ static int _open_subdir(int basefd, char *rel, const char *stop)
 	return fd;
 }
 
-static void _remove_step_spooldir(void)
+/*
+ * Remove the step spool directory. Must be called with the job user's
+ * credentials.
+ * OUT stepname_ptr - name of the step spool directory in the returned fd
+ * RET fd of the parent directory if the step spool directory still needs to be
+ *     removed as root, or -1. Caller must close the fd and xfree() stepname.
+ */
+static int _remove_step_spooldir(char **stepname_ptr)
 {
 	step_container_t *c = step->container;
 	char *parent = NULL, *stepdir = NULL, *stepname = NULL;
@@ -1280,9 +1293,10 @@ static void _remove_step_spooldir(void)
 
 	/*
 	 * The job user owns the step spool directory and can replace any
-	 * component below it with a symlink, so never resolve these paths as
-	 * root. Descend with O_NOFOLLOW and remove relative to the directory
-	 * handles instead.
+	 * component below it with a symlink. Descend with O_NOFOLLOW and
+	 * remove relative to the directory handles. The fd of the parent is
+	 * resolved with the job user's credentials, so root never resolves a
+	 * path when it removes the step spool directory.
 	 */
 	/*
 	 * ContainerPath may hold a taskid pattern, in which case the step
@@ -1296,7 +1310,7 @@ static void _remove_step_spooldir(void)
 	parent = xdirname(stepdir);
 	stepname = xbasename(stepdir);
 
-	if ((basefd = open(parent, O_DIRECTORY)) < 0) {
+	if ((basefd = open(parent, (O_DIRECTORY | O_CLOEXEC | O_PATH))) < 0) {
 		if (errno != ENOENT)
 			error("open(%s): %m", parent);
 		goto cleanup_fds;
@@ -1379,19 +1393,26 @@ static void _remove_step_spooldir(void)
 		xfree(c->task_spool_dir);
 	}
 
-	if (unlinkat(basefd, stepname, AT_REMOVEDIR) && (errno != ENOENT))
-		error("unlinkat(%s): %m", c->spool_dir);
+	*stepname_ptr = xstrdup(stepname);
+	fd_close(&stepfd);
+	xfree(parent);
+	xfree(stepdir);
+	return basefd;
 
 cleanup_fds:
 	fd_close(&stepfd);
 	fd_close(&basefd);
 	xfree(parent);
 	xfree(stepdir);
+	return -1;
 }
 
 extern void cleanup_container(void)
 {
 	step_container_t *c = step->container;
+	struct priv_state sprivs = { 0 };
+	char *stepname = NULL;
+	int basefd = -1;
 
 	xassert(c->magic == STEP_CONTAINER_MAGIC);
 
@@ -1401,12 +1422,35 @@ extern void cleanup_container(void)
 		return;
 	}
 
+	/*
+	 * Use the *_locked variants since this is called from stepd_cleanup()
+	 * which calls auth_context_lock().
+	 */
+	if (drop_privileges_locked(step, true, &sprivs, true)) {
+		error("%s: drop_privileges_locked failed for %pS",
+		      __func__, step);
+		goto done;
+	}
+
 	/* cleanup may be called without ever setting up container */
 	_generate_patterns(NULL);
-	_kill_container(-1);
+	_kill_container(CLEANUP_MAX_WAIT_MSEC);
 
 	if (!oci_conf->disable_cleanup)
-		_remove_step_spooldir();
+		basefd = _remove_step_spooldir(&stepname);
 
+	if (reclaim_privileges_locked(&sprivs)) {
+		error("%s: reclaim_privileges_locked failed for %pS",
+		      __func__, step);
+		goto done;
+	}
+
+	/* Only remove the now empty step spool directory as root */
+	if ((basefd >= 0) && unlinkat(basefd, stepname, AT_REMOVEDIR))
+		error("%s: unlinkat(%s): %m", __func__, c->spool_dir);
+
+done:
+	fd_close(&basefd);
+	xfree(stepname);
 	FREE_NULL_OCI_CONF(oci_conf);
 }
