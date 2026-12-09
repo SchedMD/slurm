@@ -707,10 +707,6 @@ static int _generate_container_paths(slurmd_conf_t *conf,
 	if (!c->spool_dir)
 		c->spool_dir = _generate_spooldir(conf, step, NULL);
 
-	if ((rc = _mkpath(c->spool_dir, step->uid, step->gid)))
-		fatal("%s: unable to create spool directory %s: %s",
-		      __func__, c->spool_dir, slurm_strerror(rc));
-
 	return rc;
 }
 
@@ -910,7 +906,7 @@ static int _merge_step_config_env(stepd_step_rec_t *step)
 	return SLURM_SUCCESS;
 }
 
-static int _setup_container(slurmd_conf_t *conf, stepd_step_rec_t *step)
+static int _load_oci_conf(stepd_step_rec_t *step)
 {
 	step_container_t *c = step->container;
 	int rc;
@@ -930,6 +926,16 @@ static int _setup_container(slurmd_conf_t *conf, stepd_step_rec_t *step)
 	}
 
 	serializer_required(MIME_TYPE_JSON);
+
+	return SLURM_SUCCESS;
+}
+
+/* Must be called with the job user's credentials */
+static int _setup_container(slurmd_conf_t *conf, stepd_step_rec_t *step)
+{
+	int rc;
+
+	xassert(step->container->magic == STEP_CONTAINER_MAGIC);
 
 	if (!oci_conf->ignore_config_json) {
 		if ((rc = _load_config(step)))
@@ -1773,7 +1779,11 @@ extern int runtime_p_setup(slurmd_conf_t *conf, stepd_step_rec_t *step,
 	if (!step->container)
 		return SLURM_SUCCESS;
 
-	if (drop_privileges(step, false, &sprivs, true) < 0) {
+	/* oci.conf may not be readable by the job user */
+	if ((rc = _load_oci_conf(step)))
+		goto done;
+
+	if (drop_privileges(step, true, &sprivs, true) < 0) {
 		error("%s: drop_privileges failed", __func__);
 		return SLURM_ERROR;
 	}
@@ -1783,6 +1793,18 @@ extern int runtime_p_setup(slurmd_conf_t *conf, stepd_step_rec_t *step,
 		return SLURM_ERROR;
 	}
 
+	/*
+	 * The job user cannot create directories in SlurmdSpoolDir, so create
+	 * the step spool directory as root. _mkpath() gives each new directory
+	 * to the job user without following symlinks.
+	 */
+	if (!rc && (rc = _mkpath(step->container->spool_dir, step->uid,
+				 step->gid)))
+		fatal("%s: unable to create spool directory %s: %s",
+		      __func__, step->container->spool_dir,
+		      slurm_strerror(rc));
+
+done:
 	if (rc == ESLURM_CONTAINER_NOT_CONFIGURED) {
 		debug2("%s: container %s requested but containers are not configured on this node",
 		       __func__, step->container->bundle);
