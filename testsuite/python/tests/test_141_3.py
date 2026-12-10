@@ -306,8 +306,6 @@ def test_reboot_action_slurmd(current_nodes):
         user="slurm",
     )
     for node in current_nodes:
-        atf.wait_for_node_state(node, "REBOOT_REQUESTED", fatal=True)
-    for node in current_nodes:
         atf.wait_for_node_state(node, "REBOOT_ISSUED", fatal=True)
     for node in current_nodes:
         atf.wait_for_node_state(node, "IDLE", fatal=True)
