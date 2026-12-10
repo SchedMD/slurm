@@ -237,7 +237,12 @@ HDF5 support is being disabled (equivalent to --with-hdf5=no).
           esac
         done
 
-        HDF5_LIBS="-lhdf5 $HDF5_LIBS"
+        dnl h5cc may name the libraries itself, without a -L for a plain
+        dnl libhdf5 (Debian and Ubuntu: -lhdf5_serial), so only add -lhdf5
+        dnl when it named none.
+        AS_CASE([" $HDF5_LIBS "],
+            [*" -lhdf5"*], [],
+            [HDF5_LIBS="-lhdf5 $HDF5_LIBS"])
         AC_MSG_RESULT([yes (version $[HDF5_VERSION])])
 
         dnl See if we can compile
@@ -251,13 +256,18 @@ HDF5 support is being disabled (equivalent to --with-hdf5=no).
         LIBS=$HDF5_LIBS
         LDFLAGS=$HDF5_LDFLAGS
         AC_CHECK_HEADER([hdf5.h], [ac_cv_hadf5_h=yes], [ac_cv_hadf5_h=no])
-        AC_CHECK_LIB([hdf5], [H5Fcreate], [ac_cv_libhdf5=yes],
-                     [ac_cv_libhdf5=no])
-        if test "$ac_cv_hadf5_h" = "no" && test "$ac_cv_libhdf5" = "no" ; then
-          AC_MSG_WARN([Unable to compile HDF5 test program])
+        dnl Link with the libraries the build will use, not with -lhdf5
+        AC_CHECK_FUNC([H5Fcreate], [ac_cv_libhdf5=yes], [ac_cv_libhdf5=no])
+        if test "$ac_cv_hadf5_h" = "no" || test "$ac_cv_libhdf5" = "no" ; then
+          AC_MSG_WARN([Unable to compile HDF5 test program, HDF5 support is being disabled])
+          with_hdf5="no"
+          with_hdf5_fortran="no"
         fi
-        dnl Look for HDF5's high level library
-        AC_CHECK_LIB([hdf5_hl], [H5PTopen], [HDF5_LIBS="-lhdf5_hl $HDF5_LIBS"], [])
+        dnl Look for HDF5's high level library, unless h5cc named it
+        AS_CASE([" $HDF5_LIBS "],
+            [*"_hl "*], [],
+            [AC_CHECK_LIB([hdf5_hl], [H5PTopen],
+                          [HDF5_LIBS="-lhdf5_hl $HDF5_LIBS"], [])])
 
         CC=$ax_lib_hdf5_save_CC
         CPPFLAGS=$ax_lib_hdf5_save_CPPFLAGS
