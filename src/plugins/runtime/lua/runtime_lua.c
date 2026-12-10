@@ -264,6 +264,7 @@ extern int runtime_p_setup(slurmd_conf_t *conf, stepd_step_rec_t *step,
 {
 	int rc = EINVAL, script_rc = EINVAL;
 
+	fatal("%s: Don't run as root", __func__);
 	if (!(rc = _call_lua("slurm_runtime_setup", step, NULL, &script_rc)))
 		rc = script_rc;
 
@@ -274,6 +275,7 @@ extern void runtime_p_cleanup(slurmd_conf_t *conf, stepd_step_rec_t *step)
 {
 	int rc = EINVAL, script_rc = EINVAL;
 
+	fatal("%s: Don't run as root", __func__);
 	if (!(rc = _call_lua("slurm_runtime_cleanup", step, NULL, &script_rc)))
 		rc = script_rc;
 
