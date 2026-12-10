@@ -79,7 +79,6 @@ const char plugin_type[] = "namespace/tmpfs";
 const uint32_t plugin_version = SLURM_VERSION_NUMBER;
 
 static slurm_jc_conf_t *jc_conf = NULL;
-static int step_ns_fd = -1;
 static bool plugin_disabled = false;
 
 static void _create_paths(uint32_t job_id, char **job_mount, char **ns_holder,
@@ -166,11 +165,6 @@ extern int init(void)
 extern void fini(void)
 {
 	debug("%s unloaded", plugin_name);
-
-	if (step_ns_fd != -1) {
-		close(step_ns_fd);
-		step_ns_fd = -1;
-	}
 
 #ifdef MEMORY_LEAK_DEBUG
 	free_jc_conf();
@@ -696,22 +690,20 @@ end_it:
 extern int namespace_p_join_external(slurm_step_id_t *step_id, list_t *ns_map)
 {
 	char *job_mount = NULL, *ns_holder = NULL;
+	int fd = -1;
 
 	if (plugin_disabled)
 		return 0;
 
 	_create_paths(step_id->job_id, &job_mount, &ns_holder, NULL);
 
-	if (step_ns_fd == -1) {
-		step_ns_fd = open(ns_holder, O_RDONLY);
-		if (step_ns_fd == -1)
-			error("%s: %m", __func__);
-	}
-
-	if (step_ns_fd) {
-		ns_fd_map_t *tmp_map = xmalloc(sizeof(ns_fd_map_t));
+	fd = open(ns_holder, O_RDONLY);
+	if (fd == -1) {
+		error("%s: open failed for %s: %m", __func__, ns_holder);
+	} else {
+		ns_fd_map_t *tmp_map = xmalloc(sizeof(*tmp_map));
 		tmp_map->type = CLONE_NEWNS;
-		tmp_map->fd = step_ns_fd;
+		tmp_map->fd = fd;
 		list_append(ns_map, tmp_map);
 	}
 
@@ -813,20 +805,6 @@ static int _delete_ns(uint32_t job_id)
 	}
 
 	errno = 0;
-
-	/*
-	 * Close the step_ns_fd if it was opened.  If close fails here, it
-	 * should be safe to continue since ns_holder is lazy unmounted later
-	 * and will get cleaned up when the slurmstepd process ends.
-	 */
-	if (step_ns_fd != -1) {
-		if (close(step_ns_fd))
-			log_flag(NAMESPACE, "job %u close step_ns_fd(%d) failed: %m",
-				 job_id, step_ns_fd);
-
-		else
-			step_ns_fd = -1;
-	}
 
 	/*
 	 * umount2() sets errno to EINVAL if the target is not a mount point
