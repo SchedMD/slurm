@@ -287,14 +287,10 @@ extern int trigger_clear(uid_t uid, trigger_info_msg_t *msg)
 		.job = READ_LOCK,
 	};
 
-	slurm_mutex_lock(&trigger_mutex);
-	if (trigger_list == NULL)
-		trigger_list = list_create(_trig_del);
-
 	/* validate the request, need a job_id and/or trigger_id */
 	_dump_trigger_msg("trigger_clear", msg);
 	if (msg->record_count != 1)
-		goto fini;
+		return ESRCH;
 	trig_in = msg->trigger_array;
 	if (trig_in->res_type == TRIGGER_RES_TYPE_JOB) {
 		if (trig_in->res_id && (trig_in->res_id[0] == 's')) {
@@ -303,8 +299,7 @@ extern int trigger_clear(uid_t uid, trigger_info_msg_t *msg)
 			lock_slurmctld(job_read_lock);
 			if (!sluid || !(job_ptr = find_sluid(sluid))) {
 				unlock_slurmctld(job_read_lock);
-				rc = ESLURM_INVALID_JOB_ID;
-				goto fini;
+				return ESLURM_INVALID_JOB_ID;
 			}
 			job_id = job_ptr->job_id;
 			unlock_slurmctld(job_read_lock);
@@ -312,14 +307,20 @@ extern int trigger_clear(uid_t uid, trigger_info_msg_t *msg)
 			if (trig_in->res_id)
 				job_id = (uint32_t) atol(trig_in->res_id);
 			if (job_id == 0) {
-				rc = ESLURM_INVALID_JOB_ID;
-				goto fini;
+				return ESLURM_INVALID_JOB_ID;
 			}
 		}
 	} else if ((trig_in->trig_id == 0) && (trig_in->user_id == NO_VAL)) {
-		rc = EINVAL;
-		goto fini;
+		return EINVAL;
 	}
+
+	/*
+	 * Lock trigger_mutex after the SLUID lookup. Node state changes lock it
+	 * while holding slurmctld locks, so the opposite order can deadlock.
+	 */
+	slurm_mutex_lock(&trigger_mutex);
+	if (!trigger_list)
+		trigger_list = list_create(_trig_del);
 
 	/* now look for a valid request, matching uid */
 	trig_iter = list_iterator_create(trigger_list);
@@ -343,8 +344,8 @@ extern int trigger_clear(uid_t uid, trigger_info_msg_t *msg)
 	}
 	list_iterator_destroy(trig_iter);
 	schedule_trigger_save();
+	slurm_mutex_unlock(&trigger_mutex);
 
-fini:	slurm_mutex_unlock(&trigger_mutex);
 	return rc;
 }
 
