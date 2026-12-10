@@ -67,6 +67,11 @@ typedef struct load_step_resp_struct {
 	job_step_info_response_msg_t *new_msg;
 } load_step_resp_struct_t;
 
+typedef struct {
+	slurmdb_cluster_rec_t *cluster; /* cluster that sent resp, or NULL */
+	job_step_info_response_msg_t *resp; /* slurmctld response to merge to */
+} get_stepmgr_steps_args_t;
+
 static int _sort_pids_by_name(void *x, void *y)
 {
 	int diff = 0;
@@ -99,21 +104,26 @@ static int _sort_stats_by_name(void *x, void *y)
 static int _get_stepmgr_steps(void *x, void *arg)
 {
 	stepmgr_job_info_t *sji = x;
+	get_stepmgr_steps_args_t *args = arg;
+	job_step_info_response_msg_t *ctld_resp = args->resp;
+	slurmdb_cluster_rec_t *cluster = args->cluster;
 	slurm_msg_t resp_msg;
 	slurm_msg_t_init(&resp_msg);
-
-	job_step_info_response_msg_t *ctld_resp = arg;
 
 	slurm_msg_t req_msg;
 	slurm_msg_t_init(&req_msg);
 	slurm_msg_set_r_uid(&req_msg, slurm_conf.slurmd_user_id);
 
-	if (slurm_conf_get_remote_addr(sji->stepmgr, &req_msg.address,
-				       req_msg.flags)) {
+	if (slurm_conf_get_cluster_node_addr(sji->stepmgr, &req_msg.address,
+					     req_msg.flags, cluster)) {
 		error("%s: aborting stepmgr step lookup, no address for %s: %m",
 		      __func__, sji->stepmgr);
 		return SLURM_ERROR;
 	}
+
+	/* The slurmd of another cluster may not speak our protocol version */
+	if (cluster && xstrcmp(cluster->name, slurm_conf.cluster_name))
+		req_msg.protocol_version = cluster->rpc_version;
 
 	job_step_info_request_msg_t req_data = {0};
 	req_data.step_id = sji->step_id;
@@ -171,8 +181,13 @@ _load_cluster_steps(slurm_msg_t *req_msg, job_step_info_response_msg_t **resp,
 		resp_msg.data = NULL;
 
 		if ((*resp)->stepmgr_jobs) {
+			get_stepmgr_steps_args_t args = {
+				.cluster = cluster,
+				.resp = *resp,
+			};
+
 			list_for_each((*resp)->stepmgr_jobs, _get_stepmgr_steps,
-				      *resp);
+				      &args);
 		}
 		break;
 	case RESPONSE_SLURM_RC:

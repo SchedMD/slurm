@@ -53,6 +53,7 @@
 #include "src/common/kv.h"
 #include "src/common/node_conf.h"
 #include "src/common/parse_time.h"
+#include "src/common/read_config.h"
 #include "src/common/slurm_protocol_api.h"
 #include "src/common/slurm_resource_info.h"
 #include "src/common/threadpool.h"
@@ -980,47 +981,8 @@ extern int slurm_get_node_energy(char *host, uint16_t context_id,
 extern int slurm_get_node_alias_addrs(char *node_list,
 				      slurm_node_alias_addrs_t **alias_addrs)
 {
-	int rc;
-	slurm_msg_t req_msg, resp_msg;
-	slurm_node_alias_addrs_t data = {.node_list = node_list};
-
-	/*
-	 * Callers free this unconditionally, without looking at the return
-	 * code, so always define it.
-	 */
-	*alias_addrs = NULL;
-
-	xassert(node_list);
-	if (!node_list)
-		return SLURM_SUCCESS;
-
-	slurm_msg_t_init(&req_msg);
-	slurm_msg_t_init(&resp_msg);
-
-	req_msg.data = &data;
-	req_msg.msg_type = REQUEST_NODE_ALIAS_ADDRS;
-
-	if (slurm_send_recv_controller_msg(&req_msg, &resp_msg,
-					   working_cluster_rec) < 0)
-		return SLURM_ERROR;
-
-	switch (resp_msg.msg_type) {
-	case RESPONSE_NODE_ALIAS_ADDRS:
-		*alias_addrs = resp_msg.data;
-		resp_msg.data = NULL;
-		break;
-	case RESPONSE_SLURM_RC:
-		rc = ((return_code_msg_t *) resp_msg.data)->return_code;
-		slurm_free_return_code_msg(resp_msg.data);
-		if (rc)
-			slurm_seterrno_ret(rc);
-		break;
-	default:
-		slurm_seterrno_ret(SLURM_UNEXPECTED_MSG_ERROR);
-		break;
-	}
-
-	return SLURM_SUCCESS;
+	return slurm_conf_get_alias_addrs(node_list, alias_addrs,
+					  working_cluster_rec);
 }
 
 extern int slurm_controller_hostlist_expansion(const char *hostlist,
