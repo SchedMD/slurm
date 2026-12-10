@@ -25,7 +25,6 @@ server = None
 @pytest.fixture(scope="module", autouse=True)
 def setup(es_port):
     atf.require_build_config("HAVE_LIBCURL")
-    atf.require_build_config("HAVE_JSON")
 
     atf.require_config_parameter("JobCompType", "jobcomp/elasticsearch")
     atf.require_config_parameter("JobCompLoc", f"127.0.0.1:{es_port}/{index}/_doc")
