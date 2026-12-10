@@ -28,6 +28,25 @@ def test_test_only():
     ), "Failed out output job number or start time"
 
 
+def test_test_only_more_nodes_than_available():
+    """Test --test-only reports an allocation failure for an oversized request."""
+
+    oversized = len(atf.get_nodes()) + 1
+    error_output = atf.run_command_error(
+        f"srun --test-only -N{oversized} true", xfail=True, fatal=True
+    )
+    # The rejection reason depends on EnforcePartLimits and CPUs per node
+    assert (
+        re.search(
+            r"allocation failure: (Requested node configuration is not available"
+            r"|More processors requested than permitted"
+            r"|Node count specification invalid)",
+            error_output,
+        )
+        is not None
+    ), "Expected --test-only to report an allocation failure for an oversized request"
+
+
 @pytest.mark.xfail(
     atf.get_version("bin/srun") < (26, 5),
     reason="MR !3126: srun --test-only --jobid fixed in 26.05",
