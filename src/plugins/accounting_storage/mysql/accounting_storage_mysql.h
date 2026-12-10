@@ -138,6 +138,14 @@ extern int as_mysql_validate_cluster_name(char *cluster_name);
  */
 extern int as_mysql_validate_cluster_list(list_t *cluster_list);
 
+/*
+ * Return true if name contains a quote or a backslash; NULL is accepted. Names
+ * read back from the database are put in later queries without escaping, so
+ * names like this are refused when they are added. A double quote is harmless
+ * in a single-quoted string, but it is refused too, as in cluster names.
+ */
+extern bool as_mysql_unsafe_name(char *name);
+
 extern bool backup_dbd;
 
 typedef enum {
