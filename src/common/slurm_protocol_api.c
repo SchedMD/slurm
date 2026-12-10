@@ -989,7 +989,8 @@ total_return:
  * IN timeout	- how long to wait in milliseconds
  * RET int	- returns 0 on success, -1 on failure and sets errno
  */
-extern int slurm_receive_msg(conn_t *conn, slurm_msg_t *msg, int timeout)
+extern int slurm_receive_msg(conn_t *conn, slurm_msg_t *msg, int timeout,
+			     bool require_auth)
 {
 	int fd = -1;
 	char *buf = NULL;
@@ -1071,7 +1072,7 @@ extern int slurm_receive_msg(conn_t *conn, slurm_msg_t *msg, int timeout)
 	log_flag_hex(NET_RAW, buf, buflen, "%s: read", __func__);
 	buffer = create_buf(buf, buflen);
 
-	rc = slurm_unpack_received_msg(msg, fd, buffer, false);
+	rc = slurm_unpack_received_msg(msg, fd, buffer, require_auth);
 
 	if (keep_buffer)
 		msg->buffer = buffer;
@@ -2253,7 +2254,7 @@ extern int slurm_send_recv_msg(conn_t *conn, slurm_msg_t *req,
 	 * expecting anything other than one message. The default timeout will
 	 * be used if it is set to 0.
 	 */
-	if (slurm_receive_msg(conn, resp, timeout))
+	if (slurm_receive_msg(conn, resp, timeout, false))
 		return -1;
 
 	return 0;
