@@ -180,17 +180,18 @@ extern void set_user_limits(pid_t pid)
 		r.rlim_cur = r.rlim_max;
 		if (_prlimit(pid, SLURM_RLIMIT_VSIZE, &r, NULL)) {
 			/* Indicates that limit has already been exceeded */
-			fatal("_prlimit(%s, %"PRIu64" MB): %m",
-			      SLURM_RLIMIT_VNAME, step->step_mem);
+			fatal("_prlimit(%s, %lu MB): %m",
+			      SLURM_RLIMIT_VNAME, r.rlim_max / (1024 * 1024));
 		} else
-			debug2("Set task vsize(%"PRIu64" MB)", step->step_mem);
+			debug2("Set task vsize(%lu MB)",
+			       r.rlim_max / (1024 * 1024));
 		if (get_log_level() >= LOG_LEVEL_DEBUG2) {
 			_prlimit(pid, SLURM_RLIMIT_VSIZE, NULL, &r);
 			debug2("task VSIZE limits: rlim_cur:%lu rlim_max:%lu",
 			       r.rlim_cur, r.rlim_max);
 		}
 	} else if (rlimit_rc) {
-		error("_prlimit(SLURM_RLIMIT_VSIZE,,..) failed with %m");
+		error("_prlimit(%s,..) failed with %m", SLURM_RLIMIT_VNAME);
 	} else {
 		debug2("Not setting task vsize rlimit, task bytes: %lu, rlimit_max: %lu",
 		       task_mem_bytes, r.rlim_max);
