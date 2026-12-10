@@ -194,7 +194,8 @@ static bool _send_step_alloc(slurm_msg_t *msg, uid_t r_uid)
 		log_flag(NET, "%s: [%pA] could not check the srun waiting for %ps: %m",
 			 __func__, &msg->address, &resp->step_id);
 	} else if (slurm_receive_msg(conn, &resp_msg,
-				     (slurm_conf.msg_timeout * MSEC_IN_SEC))) {
+				     (slurm_conf.msg_timeout * MSEC_IN_SEC),
+				     false)) {
 		log_flag(NET, "%s: [%pA] no answer from the srun waiting for %ps: %m",
 			 __func__, &msg->address, &resp->step_id);
 	} else if ((resp_msg.msg_type != RESPONSE_SLURM_RC) || !resp_msg.data ||
