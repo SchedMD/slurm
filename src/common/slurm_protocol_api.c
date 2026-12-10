@@ -904,8 +904,20 @@ extern int slurm_unpack_received_msg(slurm_msg_t *msg, int fd, buf_t *buffer,
 	msg->msg_type = header.msg_type;
 	msg->flags = header.flags;
 
-	if (header.flags & SLURM_NO_AUTH_CRED)
-		goto skip_auth;
+	if (header.flags & SLURM_NO_AUTH_CRED) {
+		if (!require_auth)
+			goto skip_auth;
+
+		/* peer may have not been resolved already */
+		if (!peer)
+			peer = fd_resolve_peer(fd);
+
+		error("%s: [%s] rejecting %s(%u) without a credential",
+		      __func__, peer, rpc_num2string(header.msg_type),
+		      header.msg_type);
+		rc = SLURM_PROTOCOL_AUTHENTICATION_ERROR;
+		goto total_return;
+	}
 
 	if (!(auth_cred = auth_g_unpack(buffer, header.version))) {
 		int rc2 = errno;
