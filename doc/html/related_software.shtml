@@ -192,10 +192,8 @@ cd json-c-build
 cmake ../json-c
 make
 sudo make install</pre>
-	Declare the package configuration path before compiling Slurm
-	(example provided for /bin/sh):
-	<pre>
-export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig/:$PKG_CONFIG_PATH</pre>
+	Add the following argument when running <i>configure</i> for Slurm:
+	<pre>--with-json=/usr/local/</pre>
 </li><br>
 
 <li><a id="httpparser" href="https://github.com/nodejs/http-parser">
