@@ -1,8 +1,6 @@
 ############################################################################
 # Copyright (C) SchedMD LLC.
 ############################################################################
-import re
-
 import pytest
 
 import atf
@@ -17,47 +15,37 @@ def setup():
     atf.require_config_parameter("SelectTypeParameters", "CR_CPU")
     atf.require_config_parameter("TopologyPlugin", "topology/tree")
 
-    # Mark topology for teardown and overwrite with proper data.
-    # require_config_parameter marks a file for teardown,
-    #  but it doesn't allow us to write multiple lines easily to an external conf.
-    # We're using it to create/mark the file.
-    atf.require_config_parameter("", "", source="topology")
-    # This is where we write the actual data
-    overwrite_topology_conf()
+    # Create switches in topology.conf
+    atf.require_config_parameter(
+        "SwitchName",
+        {
+            "s01": {"Nodes": "node1"},
+            "s02": {"Nodes": "node2"},
+            "root": {"Switches": "s01,s02"},
+        },
+        source="topology",
+    )
+
     atf.require_slurm_running()
 
 
-def overwrite_topology_conf():
-    conf = atf.properties["slurm-config-dir"] + "/topology.conf"
-    content = """
-        SwitchName=s01 Nodes=node1
-        SwitchName=s02 Nodes=node2
-        SwitchName=root Switches=s01,s02
-    """
-    atf.run_command(f"cat > {conf}", input=content, user="slurm", fatal=True)
-
-
-def test_switches():
-    """Verify topology/tree + select/cons_tree works with --switches"""
-
+@pytest.mark.parametrize("command", ["salloc", "srun"])
+def test_switches(command):
+    """Verify topology/tree + select/cons_tres works with --switches"""
     # Positive tests
-    positive_output = atf.run_job("--switches=2 -N2 true")
-    assert (
-        positive_output["exit_code"] == 0
-    ), "Expected command to complete when asking for 2 nodes 2 switches apart"
-    positive_output = atf.run_job("--switches=1 --exclusive -N1 true")
-    assert (
-        positive_output["exit_code"] == 0
-    ), "Expected command to complete when asking for 1 node 1 switch apart (just 1 node)"
-    # Negative test
-    negative_output = atf.run_job("--switches=1 -N2 true", timeout=0.5)
-    assert (
-        negative_output["exit_code"] == 110
-    ), "Expected command to time out when asking for 2 nodes 1 switch apart"
-    assert (
-        re.search(
-            r"srun: job [0-9]+ queued and waiting for resources",
-            str(negative_output["stderr"]),
-        )
-        is not None
+    job_id_1 = atf.submit_job(
+        command, "--switches=2 -N2", "true", fatal=True, background=True
     )
+    job_id_2 = atf.submit_job(
+        command, "--switches=1 --exclusive -N1", "true", fatal=True, background=True
+    )
+    atf.wait_for_job_state(job_id_1, "COMPLETED", fatal=True)
+    atf.wait_for_job_state(job_id_2, "COMPLETED", fatal=True)
+
+    # Negative test
+    job_id_3 = atf.submit_job(
+        command, "--switches=1 -N2", "true", fatal=True, background=True
+    )
+    assert atf.wait_for_job_state(
+        job_id_3, "PENDING", "Resources"
+    ), "Expected job to wait when asking for 2 nodes 1 switch apart"
