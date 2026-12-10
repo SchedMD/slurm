@@ -147,6 +147,8 @@ typedef enum {
 	FLAG_IS_TLS_SHUTTING_DOWN = SLURM_BIT(25),
 	/* True if TLS shutdown is ready to start */
 	FLAG_INITIATE_TLS_SHUTDOWN = SLURM_BIT(26),
+	/* connection was opened by conmgr_create_connect_socket() */
+	FLAG_IS_OUTBOUND = SLURM_BIT(27),
 } con_flags_t;
 
 /* Mask over flags that track connection state */
