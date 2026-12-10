@@ -153,6 +153,8 @@ typedef enum {
 	FLAG_WAIT_ON_QUIESCE = SLURM_BIT(27),
 	/* True if on_quiesce() was called for the current quiesce */
 	FLAG_ON_QUIESCE_COMPLETE = SLURM_BIT(28),
+	/* connection was opened by conmgr_create_connect_socket() */
+	FLAG_IS_OUTBOUND = SLURM_BIT(29),
 } con_flags_t;
 
 /* Mask over flags that track connection state */

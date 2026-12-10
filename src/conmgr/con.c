@@ -123,6 +123,7 @@ static const struct {
 	T(FLAG_INITIATE_TLS_SHUTDOWN),
 	T(FLAG_WAIT_ON_QUIESCE),
 	T(FLAG_ON_QUIESCE_COMPLETE),
+	T(FLAG_IS_OUTBOUND),
 };
 #undef T
 
@@ -1624,6 +1625,8 @@ again:
 
 		/* delayed connect() completion is expected */
 	}
+
+	flags |= FLAG_IS_OUTBOUND;
 
 	if ((type == CON_TYPE_RPC) && conn_tls_enabled())
 		flags |= FLAG_TLS_CLIENT;
