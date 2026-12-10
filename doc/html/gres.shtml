@@ -1664,6 +1664,12 @@ instance and cannot be attributed to one of them.</li>
 <li>Coherent platforms where GPU memory is exposed to the operating system
 as NUMA memory nodes are not reported by the dmem controller, as their
 GPU memory is managed as system memory, so this mechanism does not apply.</li>
+<li>Vendor tools are not aware of the allocation: utilities such as
+<code class="commandline">nvidia-smi</code> or
+<code class="commandline">amd-smi</code> report what the device driver
+exposes, which is the whole GPU. Run inside a job or step, they show the
+total memory of the GPU and the processes of every job sharing it, not
+the cgroup dmem limit or the usage of that job or step.</li>
 </ul>
 
 <p>Example of a node with one 16 GB GPU split into 16 shards:</p>
