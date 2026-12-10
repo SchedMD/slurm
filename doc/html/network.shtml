@@ -8,6 +8,7 @@
 <li><a href="#slurmctld">Communication for slurmctld</a></li>
 <li><a href="#slurmdbd">Communication for slurmdbd</a></li>
 <li><a href="#slurmd">Communication for slurmd</a></li>
+<li><a href="#nodeaddr">Node addresses</a></li>
 <li><a href="#client">Communication for client commands</a></li>
 <li><a href="#failover">Communication for multiple controllers</a></li>
 <li><a href="#multi">Communication with multiple clusters</a></li>
@@ -122,6 +123,41 @@ change this).</p>
 <p>By default, the <b>slurmd</b> communicates over IPv4.  Please see the
 <a href="#slurmctld">slurmctld</a> section for details on how to change this
 as the slurm.conf parameter affects <b>slurmd</b> daemons as well.</p>
+
+<h2 id="nodeaddr">Node addresses
+<a class="slurm_link" href="#nodeaddr"></a>
+</h2>
+
+<p>Slurm daemons expect the address of a node to stay the same while they
+run. For a node that is not a <a href="dynamic_nodes.html">dynamic node</a> and
+does not have <b>State=CLOUD</b>, <b>slurmctld</b> and each <b>slurmd</b>
+resolve the node's <a href="slurm.conf.html#OPT_NodeAddr">NodeAddr</a> the
+first time it is needed and cache the result until the process restarts or
+reconfigures. The cache ignores DNS TTLs, and registration does not replace it.
+<b>srun</b> and <b>slurmstepd</b> cache <b>NodeAddr</b> the same way, so a
+running job or step keeps using the address it first resolved.
+Use a fixed address or a DHCP reservation to keep it stable.</p>
+
+<p>If the address of a node changes, daemons holding the old address cannot
+reach it. Because <b>slurmd</b> daemons relay messages in a tree (see
+<a href="slurm.conf.html#OPT_TreeWidth">TreeWidth</a>) using their own cached
+addresses, a stale entry can cause a node that is up to be marked as not
+responding and its jobs to fail with NODE_FAIL. Restarting only the
+<b>slurmd</b> on that node does not fix this. To change the address of a node,
+drain the node and wait until it is DRAINED (running jobs and steps keep
+the old address), update DNS or <b>NodeAddr</b> in slurm.conf, then run
+<b>scontrol reconfigure</b>, which restarts <b>slurmctld</b> and every
+<b>slurmd</b> and clears their caches. Resume the node afterward.
+<b>scontrol update NodeAddr=</b> changes the address in <b>slurmctld</b> only,
+and the change is lost when <b>slurmctld</b> restarts or reconfigures.</p>
+
+<p>Dynamic nodes, including dynamic future nodes (a <b>slurmd -F</b> that
+registers to a <b>State=FUTURE</b> node), and <b>State=CLOUD</b> nodes do not
+have this requirement, because the controller learns their addresses at
+registration. A <b>State=FUTURE</b> node brought into service with
+<b>scontrol update</b> or a normal <b>slurmd</b> registration is an ordinary
+node and does have this requirement. See
+<a href="dynamic_nodes.html#communications">Dynamic Node Communications</a>.</p>
 
 <h2 id="client">Communication for client commands
 <a class="slurm_link" href="#client"></a>
@@ -252,9 +288,11 @@ fail.</p>
 
 <p>The <b>slurmctld</b> expects a node to map to a single IP address (which
 will be the first address returned when looking up the IP of the node with
-<b>getaddrinfo()</b>). If you enable IPv6 on an existing cluster and the
-nodes have IPv6 addresses, you must restart the <b>slurmd</b> daemons for
-communication over IPv6 to be established.</p>
+<b>getaddrinfo()</b>). Slurm caches that address (see
+<a href="#nodeaddr">Node addresses</a>). If you enable IPv6 on an existing
+cluster and the nodes have IPv6 addresses, you must restart <b>slurmctld</b>
+and all <b>slurmd</b> daemons for communication over IPv6 to be
+established.</p>
 
 <p>The presence of <span>precedence ::ffff:0:0/96  100</span> in /etc/gai.conf
 will cause IPv4 addresses to be returned BEFORE an IPv6 address. This might
