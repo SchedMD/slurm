@@ -123,9 +123,10 @@ cleanup:
 extern int op_handler_jobs(ctxt_t *ctxt)
 {
 	if (ctxt->method == HTTP_REQUEST_GET) {
-		if (ctxt->query && data_get_dict_length(ctxt->query)) {
-			slurmdb_job_cond_t *job_cond = NULL;
+		slurmdb_job_cond_t *job_cond = NULL;
+		bool sacct_defaults = _use_sacct_defaults(ctxt);
 
+		if (ctxt->query && data_get_dict_length(ctxt->query)) {
 			if (DATA_PARSE(ctxt->parser, JOB_CONDITION_PTR,
 				       job_cond, ctxt->query,
 				       ctxt->parent_path)) {
@@ -134,14 +135,18 @@ extern int op_handler_jobs(ctxt_t *ctxt)
 					__func__,
 					"Rejecting request. Failure parsing query parameters");
 			}
+		} else if (sacct_defaults) {
+			job_cond = xmalloc(sizeof(*job_cond));
+		}
 
+		if (job_cond) {
 			/*
 			 * default to grabbing all information based on
 			 * _init_params()
 			 */
 			if (!job_cond->db_flags)
 				job_cond->db_flags = SLURMDB_JOB_FLAG_NOTSET;
-			if (_use_sacct_defaults(ctxt))
+			if (sacct_defaults)
 				job_cond->flags |= JOBCOND_FLAG_NO_TRUNC;
 			else if (!job_cond->flags)
 				job_cond->flags = (JOBCOND_FLAG_DUP |
