@@ -1191,6 +1191,9 @@ static void _generate_patterns(slurmd_conf_t *conf, stepd_step_rec_t *step,
 	debug2("%s: %ps TaskId=%d",
 	       __func__, &step->step_id, (task ? task->id : -1));
 
+	if (step->uid && (!geteuid() || !getegid()))
+		fatal("OCI runtime should never be privileged");
+
 	if (task) {
 		id = task->id;
 		argv = task->argv;
