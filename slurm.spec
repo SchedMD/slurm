@@ -417,7 +417,6 @@ BuildRequires: http-parser-devel
 %else
 BuildRequires: (llhttp-devel or http-parser-devel)
 %endif
-BuildRequires: pkgconfig(json-c)
 %description slurmrestd
 Provides a REST interface to Slurm.
 %endif
