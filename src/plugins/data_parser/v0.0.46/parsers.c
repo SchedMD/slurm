@@ -9919,6 +9919,7 @@ static const parser_t PARSER_ARRAY(NODE)[] = {
 	add_parse(NODE_STATES, node_state, "state", "Node state(s) applicable to this node"),
 	add_parse(STRING, os, "operating_system", "Operating system reported by the node"),
 	add_parse(USER_ID, owner, "owner", "User allowed to run jobs on this node (unset if no restriction)"),
+	add_parse(CSV_STRING, parameters, "parameters", "Node-specific additions to SlurmdParameters (Parameters in slurm.conf plus slurmd --parameters)"),
 	add_parse(CSV_STRING, partitions, "partitions", "Partitions containing this node"),
 	add_parse(UINT16, port, "port", "TCP port number of the slurmd"),
 	add_parse(UINT64, real_memory, "real_memory", "Total memory in MiB on the node"),
