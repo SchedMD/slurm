@@ -118,6 +118,7 @@ static const struct {
 	T(FLAG_TLS_WAIT_ON_CLOSE),
 	T(FLAG_RPC_RECV_FORWARD),
 	T(FLAG_WAIT_ON_EXTRACT),
+	T(FLAG_IS_OUTBOUND),
 };
 #undef T
 
@@ -1271,6 +1272,8 @@ again:
 
 		/* delayed connect() completion is expected */
 	}
+
+	flags |= FLAG_IS_OUTBOUND;
 
 	return add_connection(type, NULL, fd, fd, events, flags, addr, addrlen,
 			      false, NULL, NULL, arg);
