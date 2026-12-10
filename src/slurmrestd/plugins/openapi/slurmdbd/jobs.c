@@ -60,6 +60,20 @@ static bool _use_sacct_defaults(ctxt_t *ctxt)
 	return (major > 0) || (minor > 0) || (patch >= 47);
 }
 
+/*
+ * Like sacct, do not truncate the times unless asked to (sacct -T). Some
+ * data_parser versions can request this with JOBCOND_FLAG_TRUNC, which is
+ * the inverse of JOBCOND_FLAG_NO_TRUNC and must not be sent to the slurmdbd.
+ */
+static void _set_truncation(slurmdb_job_cond_t *job_cond)
+{
+	if (job_cond->flags & JOBCOND_FLAG_TRUNC)
+		job_cond->flags &=
+			~(JOBCOND_FLAG_TRUNC | JOBCOND_FLAG_NO_TRUNC);
+	else
+		job_cond->flags |= JOBCOND_FLAG_NO_TRUNC;
+}
+
 static void _dump_jobs(ctxt_t *ctxt, slurmdb_job_cond_t *job_cond)
 {
 	list_t *jobs = NULL;
@@ -147,7 +161,7 @@ extern int op_handler_jobs(ctxt_t *ctxt)
 			if (!job_cond->db_flags)
 				job_cond->db_flags = SLURMDB_JOB_FLAG_NOTSET;
 			if (sacct_defaults)
-				job_cond->flags |= JOBCOND_FLAG_NO_TRUNC;
+				_set_truncation(job_cond);
 			else if (!job_cond->flags)
 				job_cond->flags = (JOBCOND_FLAG_DUP |
 						   JOBCOND_FLAG_NO_TRUNC);
@@ -254,7 +268,7 @@ extern int op_handler_job(ctxt_t *ctxt)
 
 		job_cond.flags |= query.flags;
 		if (_use_sacct_defaults(ctxt))
-			job_cond.flags |= JOBCOND_FLAG_NO_TRUNC;
+			_set_truncation(&job_cond);
 		else
 			job_cond.flags |=
 				(JOBCOND_FLAG_DUP | JOBCOND_FLAG_NO_TRUNC);
