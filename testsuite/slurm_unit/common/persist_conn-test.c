@@ -1142,8 +1142,8 @@ START_TEST(test_resp_buf)
 END_TEST
 
 /*
- * DBD message bodies. Any peer can send them: daemons decode the body of an
- * RPC flagged SLURM_NO_AUTH_CRED without a credential.
+ * DBD message bodies. A reply flagged SLURM_NO_AUTH_CRED is decoded without
+ * a credential.
  */
 
 static const uint16_t qos_usage_types[] = {
@@ -1151,7 +1151,7 @@ static const uint16_t qos_usage_types[] = {
 	DBD_GOT_QOS_USAGE,
 };
 
-/* Unpack body as an RPC without a credential, as conmgr does for any peer. */
+/* Unpack body as a reply without a credential. */
 static int _unpack_noauth(uint16_t msg_type, buf_t *body)
 {
 	header_t header = {
