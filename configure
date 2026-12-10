@@ -29795,7 +29795,7 @@ then :
          no) x_ac_slurmrestd=no ;;
           *) { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: doh!" >&5
 printf "%s\n" "doh!" >&6; }
-             as_fn_error $? "bad value \"$enableval\" for --enable-slurmrested" "$LINENO" 5
+             as_fn_error $? "bad value \"$enableval\" for --enable-slurmrestd" "$LINENO" 5
       esac
 
 

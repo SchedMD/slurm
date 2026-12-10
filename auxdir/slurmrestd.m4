@@ -22,7 +22,7 @@ AC_DEFUN([X_AC_SLURMRESTD],
         yes) x_ac_slurmrestd=yes ;;
          no) x_ac_slurmrestd=no ;;
           *) AC_MSG_RESULT([doh!])
-             AC_MSG_ERROR([bad value "$enableval" for --enable-slurmrested])
+             AC_MSG_ERROR([bad value "$enableval" for --enable-slurmrestd])
       esac
     ]
   )
