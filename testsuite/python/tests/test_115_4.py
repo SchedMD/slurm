@@ -15,10 +15,10 @@ import atf
 # first task started: tasks 0 and 1 are cancelled, so tasks 1 and 2 start.
 _TASKS = 5
 
-# Remove this when 26.11 is no longer supported.
+# Remove this when 26.05 is no longer supported.
 xfail_t26015 = pytest.mark.xfail(
-    (25, 11) <= atf.get_version("sbin/slurmdbd") < (27, 5),
-    reason="Ticket 26015: slurmdbd 25.11 to 26.11 rewinds the rollup for "
+    (25, 11) <= atf.get_version("sbin/slurmdbd") < (26, 11),
+    reason="Ticket 26015: slurmdbd 25.11 to 26.05 rewinds the rollup for "
     "every job start older than the last rollup, re-sent or not",
     raises=AssertionError,
 )
