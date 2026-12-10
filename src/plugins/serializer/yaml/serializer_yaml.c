@@ -219,7 +219,7 @@ static data_type_t _yaml_tag_to_type(yaml_event_t *event, const char *source)
 	const char *tag = (const char *) event->data.scalar.tag;
 
 	if (!tag || !tag[0])
-		return DATA_TYPE_NONE;
+		return DATA_TYPE_INVALID;
 
 	log_flag_hex(DATA, tag, strlen(tag), "%s: scalar tag", source);
 
@@ -227,7 +227,7 @@ static data_type_t _yaml_tag_to_type(yaml_event_t *event, const char *source)
 		if (!xstrcmp(tags[i].tag, tag))
 			return tags[i].type;
 
-	return DATA_TYPE_NONE;
+	return DATA_TYPE_INVALID;
 }
 
 static parse_state_t _on_parse_scalar(int depth, yaml_parser_t *parser,
@@ -247,7 +247,7 @@ static parse_state_t _on_parse_scalar(int depth, yaml_parser_t *parser,
 	tag = _yaml_tag_to_type(event, __func__);
 	data_set_string(dst, value);
 
-	if ((tag != DATA_TYPE_NONE) &&
+	if ((tag != DATA_TYPE_INVALID) &&
 	    (data_convert_type(dst, tag) != tag)) {
 		*rc = ESLURM_DATA_CONV_FAILED;
 		return PARSE_FAIL;

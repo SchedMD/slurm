@@ -144,7 +144,7 @@ extern data_type_t openapi_type_to_data_type(openapi_type_t type)
 			return openapi_types[i].data_type;
 	}
 
-	return DATA_TYPE_NONE;
+	return DATA_TYPE_INVALID;
 }
 
 extern data_type_t openapi_type_format_to_data_type(
@@ -154,7 +154,7 @@ extern data_type_t openapi_type_format_to_data_type(
 		if (openapi_types[i].format == format)
 			return openapi_types[i].data_type;
 
-	return DATA_TYPE_NONE;
+	return DATA_TYPE_INVALID;
 }
 
 extern openapi_type_format_t openapi_data_type_to_type_format(data_type_t type)

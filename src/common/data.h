@@ -108,7 +108,7 @@
  * Each one is based on ECMA types.
  */
 typedef enum {
-	DATA_TYPE_NONE = 0, /* invalid or unknown type */
+	DATA_TYPE_INVALID = 0, /* invalid or unknown type */
 	DATA_TYPE_NULL, /* ECMA-262:4.3.13 NULL type */
 	DATA_TYPE_LIST, /* ECMA-262:22.1 Array Object (ordered list) */
 	DATA_TYPE_DICT, /* ECMA-262:23.1 Map Object (dictionary) */
@@ -192,7 +192,7 @@ extern void data_free(data_t *data);
  * Get data type enum.
  * IN data structure to examine
  * RET enum value of type.
- * 	returns DATA_TYPE_NONE if data is NULL.
+ * 	returns DATA_TYPE_INVALID if data is NULL.
  */
 extern data_type_t data_get_type(const data_t *data);
 
@@ -281,7 +281,7 @@ extern data_t *_data_set_string_own(data_t *data, char **value_ptr);
  *	index is effectively random.
  * IN data structure to try to type and convert
  * IN match try to detect this type only
- * 	or DATA_TYPE_NONE to give best guess as to data type
+ * 	or DATA_TYPE_INVALID to give best guess as to data type
  * RET (new or unchanged) data type of data
  */
 extern data_type_t data_convert_type(data_t *data, const data_type_t match);
@@ -290,7 +290,7 @@ extern data_type_t data_convert_type(data_t *data, const data_type_t match);
  * Recursively apply data_convert_type() to entire data tree
  * IN data structure to try to type and convert
  * IN match try to detect this type only
- * 	or DATA_TYPE_NONE to try automatic matching
+ * 	or DATA_TYPE_INVALID to try automatic matching
  * RET count of data nodes converted (may be 0)
  */
 extern size_t data_convert_tree(data_t *data, const data_type_t match);

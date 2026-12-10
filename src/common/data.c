@@ -524,7 +524,7 @@ extern void data_free(data_t *data)
 extern data_type_t data_get_type(const data_t *data)
 {
 	if (!data)
-		return DATA_TYPE_NONE;
+		return DATA_TYPE_INVALID;
 
 	_check_magic(data);
 
@@ -532,7 +532,7 @@ extern data_type_t data_get_type(const data_t *data)
 		if (type_map[i].internal_type == data->type)
 			return type_map[i].external_type;
 
-	return DATA_TYPE_NONE;
+	return DATA_TYPE_INVALID;
 }
 
 extern data_t *data_set_float(data_t *data, double value)
@@ -1686,7 +1686,7 @@ static void _convert_data_force_bool(data_t *data)
 	_check_magic(data);
 
 	/* attempt to detect the type first */
-	(void) data_convert_type(data, DATA_TYPE_NONE);
+	(void) data_convert_type(data, DATA_TYPE_INVALID);
 
 	switch (data_get_type(data)) {
 	case DATA_TYPE_STRING:
@@ -2105,7 +2105,7 @@ extern data_type_t data_convert_type(data_t *data, data_type_t match)
 	_check_magic(data);
 
 	if (!data)
-		return DATA_TYPE_NONE;
+		return DATA_TYPE_INVALID;
 
 	switch (match) {
 	case DATA_TYPE_STRING:
@@ -2123,7 +2123,7 @@ extern data_type_t data_convert_type(data_t *data, data_type_t match)
 	case DATA_TYPE_NULL:
 		(void) _convert_data_null(data);
 		break;
-	case DATA_TYPE_NONE:
+	case DATA_TYPE_INVALID:
 		/* If a conversion succeeds skip calling the others */
 		if (!_convert_data_null(data) ||
 		    !_convert_data_int(data, false) ||
@@ -2787,7 +2787,7 @@ extern char *data_type_to_string(data_type_t type)
 			return "floating point number";
 		case DATA_TYPE_BOOL:
 			return "boolean";
-		case DATA_TYPE_NONE:
+		case DATA_TYPE_INVALID:
 			/* fall through */
 		case DATA_TYPE_MAX:
 			return "INVALID";

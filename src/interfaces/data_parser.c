@@ -143,7 +143,7 @@ extern int data_parser_g_parse(data_parser_t *parser, data_parser_type_t type,
 
 	funcs = plugins->functions[parser->plugin_offset];
 
-	if (!src || (data_get_type(src) == DATA_TYPE_NONE))
+	if (!src || (data_get_type(src) == DATA_TYPE_INVALID))
 		return ESLURM_DATA_PARSE_NOTHING;
 
 	xassert(type > DATA_PARSER_TYPE_INVALID);

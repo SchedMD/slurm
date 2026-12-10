@@ -355,7 +355,7 @@ static int _add_path(const char *entry, bool template, void *arg)
 		data_set_string(c, entry);
 
 		if (convert_types)
-			(void) data_convert_type(c, DATA_TYPE_NONE);
+			(void) data_convert_type(c, DATA_TYPE_INVALID);
 	}
 
 	return SLURM_SUCCESS;

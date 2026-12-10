@@ -192,7 +192,7 @@ extern int resolve_qos(parse_op_t op, const parser_t *const parser,
 	}
 
 	/* convert to best guessed type */
-	(void) data_convert_type(src, DATA_TYPE_NONE);
+	(void) data_convert_type(src, DATA_TYPE_INVALID);
 
 	if (data_get_type(src) == DATA_TYPE_INT_64) {
 		uint64_t qos_id_full = data_get_int(src);

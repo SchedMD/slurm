@@ -984,7 +984,7 @@ extern int parse(void *dst, ssize_t dst_bytes, const parser_t *const parser,
 
 	xassert(parser->model != PARSER_MODEL_ARRAY_SKIP_FIELD);
 	xassert(args->magic == MAGIC_ARGS);
-	xassert(data_get_type(src) != DATA_TYPE_NONE);
+	xassert(data_get_type(src) != DATA_TYPE_INVALID);
 	xassert(dst);
 	/*
 	 * Make sure the target object is the same size since there is no
@@ -1523,7 +1523,7 @@ static int _dump_linked(args_t *args, const parser_t *const array,
 		dst = data_define_dict_path(dst, parser->key);
 	}
 
-	xassert(dst && (data_get_type(dst) != DATA_TYPE_NONE));
+	xassert(dst && (data_get_type(dst) != DATA_TYPE_INVALID));
 
 	if (parser->model == PARSER_MODEL_ARRAY_SKIP_FIELD) {
 		log_flag(DATA, "SKIP: %s parser %s->%s(0x%" PRIxPTR ") for %s(0x%" PRIxPTR ")->%s(+%zd) for data(0x%" PRIxPTR ")/%s(0x%" PRIxPTR ")",
@@ -1626,7 +1626,7 @@ extern int dump(void *src, ssize_t src_bytes,
 		 (uintptr_t) parser, (uintptr_t) dst);
 
 	xassert(parser->model != PARSER_MODEL_ARRAY_SKIP_FIELD);
-	xassert(dst && (data_get_type(dst) != DATA_TYPE_NONE));
+	xassert(dst && (data_get_type(dst) != DATA_TYPE_INVALID));
 	xassert(args->magic == MAGIC_ARGS);
 	xassert((src_bytes == NO_VAL) || (src_bytes > 0));
 

@@ -87,7 +87,7 @@ extern int data_parser_p_parse(args_t *args, data_parser_type_t type, void *dst,
 	xassert(type < DATA_PARSER_TYPE_MAX);
 	xassert(args->magic == MAGIC_ARGS);
 	xassert(dst);
-	xassert(src && (data_get_type(src) != DATA_TYPE_NONE));
+	xassert(src && (data_get_type(src) != DATA_TYPE_INVALID));
 	xassert(dst_bytes > 0);
 
 	if (!parser) {
