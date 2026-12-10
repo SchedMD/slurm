@@ -378,7 +378,7 @@ static int _append_typeless_gres(resv_desc_msg_t *resv_desc_ptr)
 	       save_ptr) {
 		char *typeless = NULL, *typeless_pos = NULL;
 		xstrfmtcatat(typeless, &typeless_pos, "gres/%s=", name);
-		if (xstrstr(resv_desc_ptr->tres_str, typeless)) {
+		if (xstrcasestr(resv_desc_ptr->tres_str, typeless)) {
 			xfree(typeless);
 			xfree(name);
 			xfree(type);

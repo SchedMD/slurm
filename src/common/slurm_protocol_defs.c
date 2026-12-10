@@ -6775,12 +6775,13 @@ extern int slurm_remote_license_fuzzy_match(const char *query, const char *name)
  * Find the next TRES of a type in a comma separated list of TRES.
  *
  * The type has to be what a TRES starts with, so that it is not found inside
- * the name of a TRES of another type (e.g. "gres" in "license/progress").
+ * the name of a TRES of another type (e.g. "gres" in "license/progress"). Its
+ * case is ignored, as it is when a TRES is validated.
  */
 static char *_find_tres_type(char *tres_str, char *tres_type, int tres_type_len)
 {
 	while (tres_str) {
-		if (!xstrncmp(tres_str, tres_type, tres_type_len)) {
+		if (!xstrncasecmp(tres_str, tres_type, tres_type_len)) {
 			char end = tres_str[tres_type_len];
 
 			if (!end || (end == '/') || (end == ':') ||
