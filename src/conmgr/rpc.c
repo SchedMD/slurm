@@ -127,8 +127,10 @@ static int _try_parse_rpc(conmgr_fd_t *con, slurm_msg_t **msg_ptr)
 			 __func__, con->name, slurm_strerror(rc));
 		}
 	} else {
+		bool require_auth = !con_flag(con, FLAG_IS_OUTBOUND);
+
 		if ((rc = slurm_unpack_received_msg(msg, con->input_fd, rpc,
-						    false))) {
+						    require_auth))) {
 			log_flag(NET, "%s: [%s] slurm_unpack_received_msg() failed: %s",
 			 __func__, con->name, slurm_strerror(rc));
 		}

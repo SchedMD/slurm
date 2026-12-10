@@ -314,7 +314,7 @@ extern int slurm_pmi_get_kvs_comm_set(kvs_comm_set_t **kvs_set_ptr,
 		return errno;
 	}
 
-	while ((rc = slurm_receive_msg(conn, &msg_rcv, timeout, false)) != 0) {
+	while ((rc = slurm_receive_msg(conn, &msg_rcv, timeout, true)) != 0) {
 		if (errno == EINTR)
 			continue;
 		error("slurm_receive_msg: %m");
