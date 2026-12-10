@@ -43,6 +43,23 @@
 #include "api.h"
 #include "src/slurmrestd/operations.h"
 
+/*
+ * Only the newest data_parser version may change the behavior visible to
+ * clients, so older versions must keep their released defaults.
+ * The sacct defaults apply from v0.0.47 on.
+ */
+static bool _use_sacct_defaults(ctxt_t *ctxt)
+{
+	const char *version = data_parser_get_plugin_version(ctxt->parser);
+	unsigned int major = 0, minor = 0, patch = 0;
+
+	if (!version ||
+	    (sscanf(version, "v%u.%u.%u", &major, &minor, &patch) != 3))
+		return false;
+
+	return (major > 0) || (minor > 0) || (patch >= 47);
+}
+
 static void _dump_jobs(ctxt_t *ctxt, slurmdb_job_cond_t *job_cond)
 {
 	list_t *jobs = NULL;
@@ -124,9 +141,11 @@ extern int op_handler_jobs(ctxt_t *ctxt)
 			 */
 			if (!job_cond->db_flags)
 				job_cond->db_flags = SLURMDB_JOB_FLAG_NOTSET;
-			if (!job_cond->flags)
-				job_cond->flags = (JOBCOND_FLAG_DUP |
-						   JOBCOND_FLAG_NO_TRUNC);
+			if (!job_cond->flags) {
+				job_cond->flags = JOBCOND_FLAG_NO_TRUNC;
+				if (!_use_sacct_defaults(ctxt))
+					job_cond->flags |= JOBCOND_FLAG_DUP;
+			}
 
 			slurmdb_job_cond_def_start_end(job_cond);
 
@@ -212,7 +231,6 @@ extern int op_handler_job(ctxt_t *ctxt)
 	if (ctxt->method == HTTP_REQUEST_GET) {
 		openapi_job_query_t query = { 0 };
 		slurmdb_job_cond_t job_cond = {
-			.flags = (JOBCOND_FLAG_DUP | JOBCOND_FLAG_NO_TRUNC),
 			.db_flags = SLURMDB_JOB_FLAG_NOTSET,
 		};
 
@@ -230,6 +248,11 @@ extern int op_handler_job(ctxt_t *ctxt)
 		}
 
 		job_cond.flags |= query.flags;
+		if (_use_sacct_defaults(ctxt))
+			job_cond.flags |= JOBCOND_FLAG_NO_TRUNC;
+		else
+			job_cond.flags |=
+				(JOBCOND_FLAG_DUP | JOBCOND_FLAG_NO_TRUNC);
 		job_cond.step_list = list_create(slurm_destroy_selected_step);
 		list_append(job_cond.step_list, params.id);
 
