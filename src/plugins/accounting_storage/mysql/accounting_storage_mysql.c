@@ -1198,6 +1198,15 @@ extern int as_mysql_validate_cluster_list(list_t *cluster_list)
 	return SLURM_SUCCESS;
 }
 
+extern bool as_mysql_unsafe_name(char *name)
+{
+	/*
+	 * Unlike cluster names, backticks are allowed: sacctmgr turns quotes
+	 * into backticks, and they are harmless in a quoted string.
+	 */
+	return (name && strpbrk(name, "'\"\\"));
+}
+
 extern int create_cluster_assoc_table(
 	mysql_conn_t *mysql_conn, char *cluster_name)
 {
