@@ -20,11 +20,16 @@ diagrams, tables, histograms and/or apply customized filters when searching.
 </p>
 
 <h2 id="prereq">Prerequisites<a class="slurm_link" href="#prereq"></a></h2>
-<p>The plugin requires additional libraries for compilation:</p>
+<p>The plugin requires an additional library for compilation:</p>
 <ul>
 	<li><a href="https://curl.se/libcurl">libcurl</a> development files</li>
-	<li><a href="related_software.html#json">JSON-C</a></li>
 </ul>
+<p>The plugin serializes job records to JSON, so a serializer plugin that
+provides JSON must be loaded. By default, all available serializers are
+loaded, including <code>serializer/xjson</code>, which provides JSON and is
+always built. If
+<a href="slurm.conf.html#OPT_SerializerPlugins">SerializerPlugins</a> is set,
+it must include <b>json</b> or <b>xjson</b>.</p>
 
 <h2 id="config">Configuration<a class="slurm_link" href="#config"></a></h2>
 

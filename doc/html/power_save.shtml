@@ -330,8 +330,11 @@ SLURM_RESUME_FILE=/proc/1647372/fd/7:
     none.</p>
 
     <p><b>NOTE</b>: The <b>SLURM_RESUME_FILE</b> will only exist and be
-    usable if Slurm was compiled with the <a href=
-    "related_software.html#json">JSON-C</a> serializer library.</p>
+    usable if a serializer plugin that provides JSON is loaded. By default, all
+    available serializers are loaded, including
+    <code>serializer/xjson</code>, which provides JSON and is always built. If
+    <a href="slurm.conf.html#OPT_SerializerPlugins">SerializerPlugins</a> is
+    set, it must include <b>json</b> or <b>xjson</b>.</p>
   </dd>
 
   <dt id="ResumeRate"><b>ResumeRate</b><a class="slurm_link" href=
