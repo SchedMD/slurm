@@ -771,6 +771,35 @@ extern int slurm_conf_get_remote_addr(char *name, slurm_addr_t *address,
 				      uint16_t flags);
 
 /*
+ * Ask the slurmctld of a cluster for the addresses of some of its nodes.
+ *
+ * IN node_list - NodeNames to look up
+ * OUT alias_addrs - the addresses, or NULL. It is always set, so the caller
+ *	can free it with slurm_free_node_alias_addrs() whatever is returned.
+ * IN cluster - cluster to ask, or NULL for the local one
+ * RET return SLURM_SUCCESS on success, otherwise SLURM_ERROR with errno set
+ */
+extern int slurm_conf_get_alias_addrs(char *node_list,
+				      slurm_node_alias_addrs_t **alias_addrs,
+				      slurmdb_cluster_rec_t *cluster);
+
+/*
+ * Get the address of a node of the given cluster. A node of another cluster
+ * is always asked to the slurmctld of that cluster.
+ *
+ * NOTE: Caller must NOT be holding slurm_conf_lock().
+ *
+ * IN name - NodeName to look up
+ * OUT address - address of the node
+ * IN flags - slurm_msg_t flags, only used for a node of the local cluster
+ * IN cluster - cluster of the node, or NULL for the local one
+ * RET return SLURM_SUCCESS on success, otherwise SLURM_ERROR with errno set
+ */
+extern int slurm_conf_get_cluster_node_addr(char *name, slurm_addr_t *address,
+					    uint16_t flags,
+					    slurmdb_cluster_rec_t *cluster);
+
+/*
  * Add record to conf hash tables from node_record_t.
  */
 extern void slurm_conf_add_node(node_record_t *node_ptr);
