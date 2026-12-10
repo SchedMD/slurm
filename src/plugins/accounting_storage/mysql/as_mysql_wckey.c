@@ -415,13 +415,23 @@ static int _cluster_modify_wckeys(mysql_conn_t *mysql_conn,
 			   worry about dealing with bad values.
 			*/
 			slurmdb_wckey_rec_t tmp_wckey;
+			/*
+			 * _reset_default_wckey() puts these in a query, but
+			 * the database returns them without the escaping a
+			 * request gets when it is unpacked.
+			 */
+			char *name = slurm_add_slash_to_quotes(row[1]);
+			char *user = slurm_add_slash_to_quotes(row[2]);
+
 			slurmdb_init_wckey_rec(&tmp_wckey, 0);
 			tmp_wckey.is_def = 1;
 			tmp_wckey.cluster = cluster_name;
-			tmp_wckey.name = row[1];
-			tmp_wckey.user = row[2];
-			if ((rc = _reset_default_wckey(mysql_conn, &tmp_wckey))
-			    != SLURM_SUCCESS)
+			tmp_wckey.name = name ? name : "";
+			tmp_wckey.user = user ? user : "";
+			rc = _reset_default_wckey(mysql_conn, &tmp_wckey);
+			xfree(name);
+			xfree(user);
+			if (rc != SLURM_SUCCESS)
 				break;
 		}
 	}
