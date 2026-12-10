@@ -195,7 +195,7 @@ static bool _send_step_alloc(slurm_msg_t *msg, uid_t r_uid)
 			 __func__, &msg->address, &resp->step_id);
 	} else if (slurm_receive_msg(conn, &resp_msg,
 				     (slurm_conf.msg_timeout * MSEC_IN_SEC),
-				     false)) {
+				     true)) {
 		log_flag(NET, "%s: [%pA] no answer from the srun waiting for %ps: %m",
 			 __func__, &msg->address, &resp->step_id);
 	} else if ((resp_msg.msg_type != RESPONSE_SLURM_RC) || !resp_msg.data ||
@@ -207,9 +207,6 @@ static bool _send_step_alloc(slurm_msg_t *msg, uid_t r_uid)
 		 */
 		log_flag(NET, "%s: [%pA] refused the push check for %ps: not the srun waiting on it",
 			 __func__, &msg->address, &resp->step_id);
-	} else if (!resp_msg.auth.ids_set) {
-		error("Security violation, [%pA] holding the srun listener for %ps accepted the push check without authenticating",
-		      &msg->address, &resp->step_id);
 	} else if (resp_msg.auth.uid != r_uid) {
 		error("Security violation, [%pA] holding the srun listener for %ps answered as uid %u, expected uid %u",
 		      &msg->address, &resp->step_id, resp_msg.auth.uid, r_uid);
