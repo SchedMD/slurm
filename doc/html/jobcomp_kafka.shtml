@@ -21,18 +21,20 @@ all with the same <code>jobid</code> value.</p>
 
 <h2 id="prereq">Requirements<a class="slurm_link" href="#prereq"></a></h2>
 <p>The plugin serializes the subset of fields to JSON before each produce
-attempt. The serialization is done using the Slurm serialization plugins, so the
-<b>libjson-c</b> development files are an indirect prerequisite for this plugin.
+attempt. The serialization is done using the Slurm serialization plugins, so a
+serializer plugin that provides JSON must be loaded. By default, all available
+serializers are loaded, including <code>serializer/xjson</code>, which provides
+JSON and is always built. If
+<a href="slurm.conf.html#OPT_SerializerPlugins">SerializerPlugins</a> is set,
+it must include <b>json</b> or <b>xjson</b>.
 </p>
 
 <p>The plugin offloads part of the client producer work to <b>librdkafka</b> and
-consumes its API, thus the library development files are another prerequisite.
+consumes its API, thus the library development files are a prerequisite.
 </p>
 <ul>
 	<li><a href="https://github.com/confluentinc/librdkafka">librdkafka</a>
 		 development files</li>
-	<li><a href="related_software.html#json">libjson-c</a> development
-		 files</li>
 </ul>
 
 <h2 id="config">Configuration<a class="slurm_link" href="#config"></a></h2>
