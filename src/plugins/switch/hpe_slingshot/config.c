@@ -839,6 +839,8 @@ extern bool slingshot_setup_config(const char *switch_params)
 	const size_t size_fm_mtls_url = sizeof(fm_mtls_url) - 1;
 	char nic_dist_count[] = "nic_distribution_count";
 	size_t size_nic_dist_count = sizeof(nic_dist_count) - 1;
+	char ext_launcher_full_node[] = "external_launcher_full_node";
+	size_t size_ext_launcher_full_node = sizeof(ext_launcher_full_node) - 1;
 	/* Will be default size when SwitchParameters is not set */
 	uint16_t vni_min = slingshot_state.vni_min;
 	uint16_t vni_max = slingshot_state.vni_max;
@@ -860,6 +862,8 @@ extern bool slingshot_setup_config(const char *switch_params)
 	 *     for each NIC by subtracting resources already
 	 *     used/reserved by system services
 	 *     (i.e. /etc/jackaloped for BASIC, /etc/wlm-client-auth for OAUTH)
+	 *   external_launcher_full_node: size --external-launcher steps for
+	 *     all cpus the job has on the node rather than only the step's cpus
 	 *   hwcoll_addrs_per_job=<number>: allocate <number> of Slingshot
          *     hardware collectives multicast addresses per job
          *     (that are larger than <hwcoll_min_nodes> nodes)
@@ -978,6 +982,15 @@ extern bool slingshot_setup_config(const char *switch_params)
 					 size_destroy_retries)) {
 			if (_config_destroy_retries(token, arg))
 				goto err;
+		} else if (!xstrncasecmp(token, ext_launcher_full_node,
+					 size_ext_launcher_full_node)) {
+			if (token[size_ext_launcher_full_node] != '\0') {
+				error("Invalid external_launcher_full_node token '%s'",
+				      token);
+				goto err;
+			}
+			slingshot_config.flags |=
+				SLINGSHOT_FLAGS_EXTERNAL_LAUNCHER_FULL_NODE;
 		} else if (!xstrncasecmp(token, nic_dist_count,
 					 size_nic_dist_count)) {
 			if (!(slingshot_config.nic_dist_cnt =
@@ -1207,6 +1220,8 @@ err:
  *   {no_}adjust_limits: {don't} adjust resource limit reservations
  *     by subtracting system service reserved/used values
  *   disable_rdzv_get: disable rendezvous gets
+ *   external_launcher_full_node: size --external-launcher steps for all
+ *     cpus the job has on the node rather than only the step's cpus
  *   tcs: set of traffic classes (job only)
  *   def_<NIC_resource>: default per-thread value for resource
  *   res_<NIC_resource>: reserved value for resource
@@ -1231,6 +1246,9 @@ static bool _parse_network_token(char *token, bool is_job,
 	size_t no_adjust_limits_siz = sizeof(no_adjust_limits_str) - 1;
 	char rdzv_get_str[] = "disable_rdzv_get";
 	size_t rdzv_get_siz = sizeof(rdzv_get_str) - 1;
+	char ext_launcher_full_node_str[] = "external_launcher_full_node";
+	size_t ext_launcher_full_node_siz =
+		sizeof(ext_launcher_full_node_str) - 1;
 	char hwcoll_str[] = "hwcoll";
 	size_t hwcoll_siz = sizeof(hwcoll_siz) - 1;
 	char tcs_str[] = "tcs";
@@ -1280,6 +1298,14 @@ static bool _parse_network_token(char *token, bool is_job,
 		job->flags &= ~(SLINGSHOT_FLAGS_ADJUST_LIMITS);
 	} else if (!xstrncmp(token, rdzv_get_str, rdzv_get_siz)) {
 		job->flags |= SLINGSHOT_FLAGS_DISABLE_RDZV_GET;
+	} else if (!xstrncmp(token, ext_launcher_full_node_str,
+			     ext_launcher_full_node_siz)) {
+		if (token[ext_launcher_full_node_siz] != '\0') {
+			error("Invalid external_launcher_full_node token '%s'",
+			      token);
+			return false;
+		}
+		job->flags |= SLINGSHOT_FLAGS_EXTERNAL_LAUNCHER_FULL_NODE;
 	} else if (!xstrncmp(token, hwcoll_str, hwcoll_siz)) {
 		;
 	} else if (!xstrncmp(token, tcs_str, tcs_siz)) {

@@ -950,6 +950,17 @@ extern int switch_p_job_preinit(stepd_step_rec_t *step)
 	slingshot_stepinfo_t *stepinfo = step->switch_step->data;
 	xassert(stepinfo);
 	int step_cpus = step->node_tasks * step->cpus_per_task;
+	/*
+	 * If launching with --external-launcher (mpirun) and the
+	 * external_launcher_full_node option is set (via --network or
+	 * SwitchParameters), use the number of cpus in the job on this node
+	 * since this task will be launching the user's processes. This makes
+	 * sure enough resources are reserved for the user's processes, and
+	 * possibly enables RGID-sharing.
+	 */
+	if ((step->flags & LAUNCH_EXT_LAUNCHER) &&
+	    (stepinfo->flags & SLINGSHOT_FLAGS_EXTERNAL_LAUNCHER_FULL_NODE))
+		step_cpus = step->cpus;
 	if (!slingshot_create_services(stepinfo, step->uid, step_cpus,
 				       step->step_id.job_id))
 		return SLURM_ERROR;

@@ -254,12 +254,12 @@ typedef struct slingshot_stepinfo {
 } slingshot_stepinfo_t;
 
 /* Slingshot traffic classes (bitmap) */
-#define SLINGSHOT_TC_DEDICATED_ACCESS 0x1
-#define SLINGSHOT_TC_LOW_LATENCY      0x2
-#define SLINGSHOT_TC_BULK_DATA        0x4
-#define SLINGSHOT_TC_BEST_EFFORT      0x8
-#define SLINGSHOT_TC_DEFAULT          (SLINGSHOT_TC_LOW_LATENCY | \
-				       SLINGSHOT_TC_BEST_EFFORT)
+#define SLINGSHOT_TC_DEDICATED_ACCESS SLURM_BIT(0)
+#define SLINGSHOT_TC_LOW_LATENCY SLURM_BIT(1)
+#define SLINGSHOT_TC_BULK_DATA SLURM_BIT(2)
+#define SLINGSHOT_TC_BEST_EFFORT SLURM_BIT(3)
+#define SLINGSHOT_TC_DEFAULT \
+	(SLINGSHOT_TC_LOW_LATENCY | SLINGSHOT_TC_BEST_EFFORT)
 
 /* Values for slingshot_stepinfo_t.flags */
 /*
@@ -272,10 +272,15 @@ typedef struct slingshot_stepinfo {
  *
  * If SLINGSHOT_FLAGS_DISABLE_RDZV_GET is set, slurmd will disable rendezvous
  * gets in the Cassini NIC for the duration of the application
+ *
+ * If SLINGSHOT_FLAGS_EXTERNAL_LAUNCHER_FULL_NODE is set, steps launched with
+ * --external-launcher will size their CXI services for all the cpus the job
+ * has on the node rather than only the cpus requested by the step
  */
-#define SLINGSHOT_FLAGS_ADJUST_LIMITS 0x1
-#define SLINGSHOT_FLAGS_ENABLE_MTLS 0x2
-#define SLINGSHOT_FLAGS_DISABLE_RDZV_GET 0x4
+#define SLINGSHOT_FLAGS_ADJUST_LIMITS SLURM_BIT(0)
+#define SLINGSHOT_FLAGS_ENABLE_MTLS SLURM_BIT(1)
+#define SLINGSHOT_FLAGS_DISABLE_RDZV_GET SLURM_BIT(2)
+#define SLINGSHOT_FLAGS_EXTERNAL_LAUNCHER_FULL_NODE SLURM_BIT(3)
 #define SLINGSHOT_FLAGS_DEFAULT SLINGSHOT_FLAGS_ADJUST_LIMITS
 
 /* Environment variables set for applications */
