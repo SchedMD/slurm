@@ -1686,7 +1686,7 @@ static void _convert_data_force_bool(data_t *data)
 	_check_magic(data);
 
 	/* attempt to detect the type first */
-	(void) data_convert_type(data, DATA_TYPE_INVALID);
+	(void) data_convert_type(data, DATA_TYPE_DETECT);
 
 	switch (data_get_type(data)) {
 	case DATA_TYPE_STRING:
@@ -2123,7 +2123,7 @@ extern data_type_t data_convert_type(data_t *data, data_type_t match)
 	case DATA_TYPE_NULL:
 		(void) _convert_data_null(data);
 		break;
-	case DATA_TYPE_INVALID:
+	case DATA_TYPE_DETECT:
 		/* If a conversion succeeds skip calling the others */
 		if (!_convert_data_null(data) ||
 		    !_convert_data_int(data, false) ||
@@ -2150,8 +2150,6 @@ extern data_type_t data_convert_type(data_t *data, data_type_t match)
 
 		/* data_parser should be used for this conversion instead. */
 		break;
-	case DATA_TYPE_DETECT:
-		fatal_abort("%s: unexpected data type", __func__);
 	default:
 		fatal_abort("%s: invalid conversion requested", __func__);
 	}

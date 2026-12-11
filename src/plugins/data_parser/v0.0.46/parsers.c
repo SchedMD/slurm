@@ -1695,7 +1695,7 @@ static int PARSE_FUNC(STEP_ID)(const parser_t *const parser, void *obj,
 {
 	uint32_t *id = obj;
 
-	(void) data_convert_type(src, DATA_TYPE_INVALID);
+	(void) data_convert_type(src, DATA_TYPE_DETECT);
 
 	if (data_get_type(src) == DATA_TYPE_INT_64) {
 		if (data_get_int(src) > SLURM_MAX_NORMAL_STEP_ID)
@@ -1760,7 +1760,7 @@ static int PARSE_FUNC(SLURM_STEP_ID_STRING)(const parser_t *const parser,
 {
 	slurm_step_id_t *id = obj;
 
-	(void) data_convert_type(src, DATA_TYPE_INVALID);
+	(void) data_convert_type(src, DATA_TYPE_DETECT);
 
 	if (data_get_type(src) == DATA_TYPE_STRING) {
 		slurm_selected_step_t step = { 0 };
@@ -1838,7 +1838,7 @@ static int PARSE_FUNC(USER_ID)(const parser_t *const parser, void *obj,
 	uid_t *uid_ptr = obj;
 	uid_t uid;
 
-	(void) data_convert_type(src, DATA_TYPE_INVALID);
+	(void) data_convert_type(src, DATA_TYPE_DETECT);
 
 	switch (data_get_type(src)) {
 	case DATA_TYPE_FLOAT:
@@ -1935,7 +1935,7 @@ static int PARSE_FUNC(GROUP_ID)(const parser_t *const parser, void *obj,
 	gid_t *gid_ptr = obj;
 	gid_t gid;
 
-	switch (data_convert_type(src, DATA_TYPE_INVALID)) {
+	switch (data_convert_type(src, DATA_TYPE_DETECT)) {
 	case DATA_TYPE_FLOAT:
 		if (data_convert_type(src, DATA_TYPE_INT_64) !=
 		    DATA_TYPE_INT_64)
@@ -5429,7 +5429,7 @@ static int _parse_timestamp(const parser_t *const parser, time_t *time_ptr,
 	}
 
 	/* try detecting data's actual type if it was passed as a string */
-	(void) data_convert_type(src, DATA_TYPE_INVALID);
+	(void) data_convert_type(src, DATA_TYPE_DETECT);
 
 	switch (data_get_type(src)) {
 	case DATA_TYPE_NULL:
@@ -7958,7 +7958,7 @@ static int PARSE_FUNC(TIME_SECONDS)(const parser_t *const parser, void *obj,
 {
 	uint32_t *secs = obj;
 
-	switch (data_convert_type(src, DATA_TYPE_INVALID)) {
+	switch (data_convert_type(src, DATA_TYPE_DETECT)) {
 	case DATA_TYPE_STRING:
 		if ((*secs = time_str2secs(data_get_string(src))) == NO_VAL)
 			return parse_error(parser, args, parent_path,
@@ -8053,7 +8053,7 @@ static int PARSE_FUNC(PORT_RANGE_ARRAY)(const parser_t *const parser, void *obj,
 
 	xassert(!*range_ptr);
 
-	switch (data_convert_type(src, DATA_TYPE_INVALID)) {
+	switch (data_convert_type(src, DATA_TYPE_DETECT)) {
 	case DATA_TYPE_NULL:
 		rc = SLURM_SUCCESS;
 		/* Avoid providing range array when NULL */

@@ -2031,7 +2031,7 @@ static int _parse_string_complete(parse_state_t *state, const int index,
 	 * always stay strings
 	 */
 	if ((stack->status & PARSE_UNQUOTED) && !(stack->status & PARSE_KEY))
-		(void) data_convert_type(stack->dst, DATA_TYPE_INVALID);
+		(void) data_convert_type(stack->dst, DATA_TYPE_DETECT);
 
 	return _parse_pop(state, false);
 }

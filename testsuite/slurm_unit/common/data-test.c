@@ -70,7 +70,7 @@
 #define check_convert_int(str, value) \
 	do { \
 		data_t *d = data_set_string(data_new(), str); \
-		data_type_t type = data_convert_type(d, DATA_TYPE_INVALID); \
+		data_type_t type = data_convert_type(d, DATA_TYPE_DETECT); \
 		ck_assert_msg(type == DATA_TYPE_INT_64, \
 			      "convert \"%s\" -> %s, expected %s", str, \
 			      data_type_to_string(type), \
@@ -86,7 +86,7 @@
 #define check_convert_type(str, expected) \
 	do { \
 		data_t *d = data_set_string(data_new(), str); \
-		data_type_t type = data_convert_type(d, DATA_TYPE_INVALID); \
+		data_type_t type = data_convert_type(d, DATA_TYPE_DETECT); \
 		ck_assert_msg(type == (expected), \
 			      "convert \"%s\" -> %s, expected %s", str, \
 			      data_type_to_string(type), \
@@ -155,7 +155,7 @@
 #define check_convert_not_int(str) \
 	do { \
 		data_t *d = data_set_string(data_new(), str); \
-		data_type_t type = data_convert_type(d, DATA_TYPE_INVALID); \
+		data_type_t type = data_convert_type(d, DATA_TYPE_DETECT); \
 		ck_assert_msg(type != DATA_TYPE_INT_64, \
 			      "convert \"%s\" -> %s, expected any other type", \
 			      str, data_type_to_string(type)); \

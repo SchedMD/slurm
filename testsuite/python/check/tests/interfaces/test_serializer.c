@@ -578,7 +578,12 @@ START_TEST(test_parse_valid)
 		      s[i]);
 		ck_assert_int_eq(rc, 0);
 
-		data_convert_tree(d, DATA_TYPE_INVALID);
+#if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(27, 5, 0)
+		data_convert_tree(d, DATA_TYPE_DETECT);
+#else
+		/* DATA_TYPE_NONE requested auto-detection before 27.05 */
+		data_convert_tree(d, DATA_TYPE_NONE);
+#endif
 		ck_assert_msg(data_check_match(c[i], d, false),
 			      "verify failed: %s", s[i]);
 

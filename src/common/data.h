@@ -281,7 +281,8 @@ extern data_t *_data_set_string_own(data_t *data, char **value_ptr);
  *	index is effectively random.
  * IN data structure to try to type and convert
  * IN match try to detect this type only
- * 	or DATA_TYPE_INVALID to give best guess as to data type
+ * 	or DATA_TYPE_DETECT to give best guess as to data type
+ * 	DATA_TYPE_INVALID is not a valid match and will fatal_abort()
  * RET (new or unchanged) data type of data
  */
 extern data_type_t data_convert_type(data_t *data, const data_type_t match);
@@ -290,7 +291,8 @@ extern data_type_t data_convert_type(data_t *data, const data_type_t match);
  * Recursively apply data_convert_type() to entire data tree
  * IN data structure to try to type and convert
  * IN match try to detect this type only
- * 	or DATA_TYPE_INVALID to try automatic matching
+ * 	or DATA_TYPE_DETECT to try automatic matching
+ * 	DATA_TYPE_INVALID is not a valid match and will fatal_abort()
  * RET count of data nodes converted (may be 0)
  */
 extern size_t data_convert_tree(data_t *data, const data_type_t match);
