@@ -305,14 +305,15 @@ variable takes precedence over the setting in the slurm.conf.
 
 .SH "HTTP server"
 
-Unless disabled via \fICommunicationParameters=disable_http\fR in
-\fBslurm.conf\fR, \fBslurmd\fR will accept incoming HTTP/1.1 compliant
-requests to any socket listening as configured by \fBSlurmdPort\fR in
-\fBslurm.conf\fR.
-HTTP authentication is configured with \fBSlurmdHttpAuthParameters\fR in
-\fBslurm.conf\fR.
-TLS wrapping optionally supported without requiring \fBTLSType\fR in
-\fBslurm.conf\fR. The following endpoints are currently supported:
+By default, \fBslurmd\fR accepts incoming HTTP/1.1 compliant requests
+to any listening socket.
+Various fields in \fBslurm.conf\fR(5) affect this functionality:
+\fBSlurmdPort\fR controls the listening sockets,
+\fBSlurmdHttpAuthParameters\fR controls HTTP authentication support, and
+\fBCommunicationParameters=disable_http\fR disables this functionality.
+Requests may be wrapped in TLS encryption regardless of the configured
+\fBTLSType\fR.
+Available endpoints are:
 
 .TP
 \fBGET /\fR
@@ -336,8 +337,9 @@ Returns HTTP 500 with an empty body on failure.
 .TP
 \fBGET /readyz\fR[\fB?verbose\fR]
 Test if \fBslurmd\fR is ready to accept incoming RPCs.
-Adding the \fBverbose\fR query parameter will result in a verbose output of
-each probe in the response.
+The optional \fBverbose\fR query parameter will result in a verbose output
+intended for development use.
+The verbose schema is subject to change at any time and is not documented.
 Returns HTTP 200 on success with a body of \fBREADY\fR, or with the probe
 detail instead if \fBverbose\fR produced any.
 Returns HTTP 500 on failure, with the probe detail as the body if

@@ -131,18 +131,29 @@ variable takes precedence over the setting in the slurm.conf.
 
 .SH "HTTP server"
 
-Unless disabled via \fICommunicationParameters=disable_http\fR in
-\fBslurm.conf\fR, \fBslurmctld\fR will accept incoming HTTP/1.1 compliant
-requests to any socket listening as configured by \fBSlurmctldPort\fR in
-\fBslurm.conf\fR.
-HTTP authentication is configured with \fBSlurmctldHttpAuthParameters\fR in
-\fBslurm.conf\fR.
-TLS wrapping optionally supported without requiring \fBTLSType\fR in
-\fBslurm.conf\fR. The following endpoints are currently supported:
+By default, \fBslurmctld\fR accepts incoming HTTP/1.1 compliant requests
+to any listening socket.
+Various fields in \fBslurm.conf\fR(5) affect this functionality:
+\fBMetricsType\fR must be configured for any metrics endpoints to be valid,
+\fBSlurmctldPort\fR controls the listening sockets,
+\fBSlurmctldHttpAuthParameters\fR controls HTTP authentication support, and
+\fBCommunicationParameters=disable_http\fR disables this functionality.
+Requests may be wrapped in TLS encryption regardless of the configured
+\fBTLSType\fR.
+Available endpoints are:
 
 .TP
 \fBGET /\fR
 Get list of endpoints.
+.IP
+
+.TP
+\fBGET /\fR<\fIdata_parser\fR>\fB/conf\fR
+Get the \fBslurmctld\fR configuration, where \fIdata_parser\fR is a
+data_parser plugin version, such as \fBv0.0.47\fR.
+Requires authentication, which is only possible when
+\fBSlurmctldHttpAuthParameters\fR is set.
+Returns HTTP 401 for a missing or invalid credential.
 .IP
 
 .TP
@@ -162,8 +173,9 @@ Returns HTTP 500 with an empty body on failure.
 .TP
 \fBGET /readyz\fR[\fB?verbose\fR]
 Test if \fBslurmctld\fR is ready to accept incoming RPCs.
-Adding the \fBverbose\fR query parameter will result in a verbose output of
-each probe in the response.
+The optional \fBverbose\fR query parameter will result in a verbose output
+intended for development use.
+The verbose schema is subject to change at any time and is not documented.
 Returns HTTP 200 on success with a body of \fBREADY\fR, or with the probe
 detail instead if \fBverbose\fR produced any.
 Returns HTTP 500 on failure, with the probe detail as the body if
@@ -199,6 +211,13 @@ Return scheduler metrics.
 Return user and account job metrics.
 .IP
 
+.PP
+Depending on \fBMetricsAuthUsers\fR, \fBMetricsParameters\fR, and
+\fBPrivateData\fR in \fBslurm.conf\fR(5), \fBGET /metrics*\fR requests may
+require authentication, which is only possible when
+\fBSlurmctldHttpAuthParameters\fR is set.
+Returns HTTP 401 for a missing or invalid credential, and HTTP 403 for an
+authenticated user that is not allowed.
 .PP
 When multiple \fBSlurmctldHost\fR entries are configured, a daemon in standby
 mode will answer \fBGET /metrics*\fR with HTTP 303 "See Other" with the
