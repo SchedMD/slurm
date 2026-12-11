@@ -16,6 +16,8 @@ license_total_cnt = 50
 shard_total_cnt = 7
 custom_gres_total_cnt = 7
 license_task_cnt = 7
+# A license with a TRES type ("gres") in its name
+gres_named_license = "progress"
 
 # Dictionary with tres to be tested. Meant to make it easier to add more tres
 # in the future. "count_needed" says if a number is required to be given to
@@ -67,11 +69,14 @@ def setup():
     atf.require_config_parameter("SelectType", "select/cons_tres")
     atf.require_config_parameter("SelectTypeParameters", "CR_CPU")
     atf.require_config_parameter_includes(
-        "Licenses", f"testing_license:{license_total_cnt}"
+        "Licenses",
+        f"testing_license:{license_total_cnt},"
+        f"{gres_named_license}:{license_total_cnt}",
     )
     atf.require_config_parameter_includes(
         "AccountingStorageTRES",
-        "gres/gpu,gres/shard,gres/custom_gres,license/testing_license",
+        "gres/gpu,gres/shard,gres/custom_gres,license/testing_license,"
+        f"license/{gres_named_license}",
     )
     atf.require_config_parameter_includes("GresTypes", "cpu")
     atf.require_config_parameter_includes("GresTypes", "gpu")
@@ -103,7 +108,7 @@ def make_info_file(uniqueIdentifier):
         job_file,
         f"""
         echo $(env) > {info_file}
-        scontrol show lic >> {info_file}
+        scontrol show lic testing_license >> {info_file}
     """,
     )
 
@@ -174,6 +179,32 @@ def test_license_allocation(command):
     assert (
         used_lics == license_task_cnt * 3
     ), f"{used_lics} licenses were used instead of {license_task_cnt * 3} when running: {command} {job_param} {job_file}"
+
+
+# A license with a TRES type in its name must be requested as a license only
+@pytest.mark.parametrize("command", ["salloc", "srun", "sbatch"])
+def test_license_with_tres_type_in_name(command):
+    reason = (
+        "MR 5191: Before 26.11.1 a TRES type was found inside the name of "
+        "another TRES"
+    )
+    atf.require_version((26, 11, 1), f"bin/{command}", reason=reason)
+
+    tres = f"license/{gres_named_license}=1"
+    job_param = f"--tres-per-task={tres} -n1"
+
+    job_id = atf.submit_job(command, job_param, "hostname")
+    assert job_id != 0, f"A job should be accepted when running: {command} {job_param}"
+    atf.wait_for_job_state(job_id, "DONE", fatal=True)
+
+    for field in ("ReqTRES", "AllocTRES"):
+        job_tres = atf.get_job_parameter(job_id, field, fatal=True)
+        assert (
+            tres in job_tres
+        ), f"Can't find '{tres}' in {field} of '{job_tres}' when running: {command} {job_param}"
+        assert (
+            "gres/" not in job_tres
+        ), f"The license should not add a GRES to {field} of '{job_tres}' when running: {command} {job_param}"
 
 
 # Check requested TRES when requesting allowed amount in job step

@@ -1034,6 +1034,8 @@ test_123_20  Test Duration+=/-= on reservations whose end was set with EndTime
 test_123_21  Test missed reservation updates and overlapping records
 test_123_22  Test bf_allow_magnetic_slot makes backfill respect magnetic priority
 test_123_23  Test reservation access based on Groups
+test_123_24  Test reservations of GRES or cores are rejected with select/linear
+test_123_25  Test how TRES types are found in the TRES of a reservation
 
 test_124_#   Testing of AccountingStorageEnforce.
 =================================================
