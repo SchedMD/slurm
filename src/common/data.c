@@ -528,9 +528,14 @@ extern data_type_t data_get_type(const data_t *data)
 
 	_check_magic(data);
 
-	for (int i = 0; i < ARRAY_SIZE(type_map); i++)
-		if (type_map[i].internal_type == data->type)
+	for (int i = 0; i < ARRAY_SIZE(type_map); i++) {
+		if (type_map[i].internal_type == data->type) {
+			xassert(type_map[i].external_type > DATA_TYPE_INVALID);
+			/* DETECT is only a data_convert_type() match */
+			xassert(type_map[i].external_type < DATA_TYPE_DETECT);
 			return type_map[i].external_type;
+		}
+	}
 
 	return DATA_TYPE_INVALID;
 }
