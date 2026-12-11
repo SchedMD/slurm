@@ -6594,14 +6594,23 @@ end_it:
 
 static void _slurm_rpc_tls_cert(slurm_msg_t *msg)
 {
+	slurmctld_lock_t node_read_lock = {
+		.node = READ_LOCK,
+	};
 	tls_cert_request_msg_t *req = msg->data;
 	tls_cert_response_msg_t resp = { 0 };
 	node_record_t *node = NULL;
+	uint64_t create_seq = 0;
 
+	lock_slurmctld(node_read_lock);
 	if (!(node = find_node_record(req->node_name))) {
 		log_flag(TLS, "%s: Could not find node record. Request might not be from a slurmd node",
 			 __func__);
+	} else {
+		/* Never 0 and never reused, unlike the name or the pointer */
+		create_seq = node->create_seq;
 	}
+	unlock_slurmctld(node_read_lock);
 
 	if (!(resp.signed_cert =
 		      certmgr_g_sign_csr(req->csr, msg->conn_is_mtls,
@@ -6609,8 +6618,20 @@ static void _slurm_rpc_tls_cert(slurm_msg_t *msg)
 		error("%s: Unable to sign certificate signing request.",
 		      __func__);
 		slurm_send_rc_msg(msg, SLURM_ERROR);
-	} else if (node) {
-		node->cert_last_renewal = time(NULL);
+	} else if (create_seq) {
+		slurmctld_lock_t node_write_lock = {
+			.node = WRITE_LOCK,
+		};
+
+		/*
+		 * No lock was held during the signing, so the node may be
+		 * gone or be a new record under the same name.
+		 */
+		lock_slurmctld(node_write_lock);
+		if ((node = find_node_record2(req->node_name)) &&
+		    (node->create_seq == create_seq))
+			node->cert_last_renewal = time(NULL);
+		unlock_slurmctld(node_write_lock);
 	}
 
 	if (resp.signed_cert) {

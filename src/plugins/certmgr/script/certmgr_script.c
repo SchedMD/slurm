@@ -45,6 +45,8 @@
 
 #include "src/interfaces/certmgr.h"
 
+#include "src/slurmctld/locks.h"
+
 const char plugin_name[] = "Certificate manager script plugin";
 const char plugin_type[] = "certmgr/script";
 const uint32_t plugin_version = SLURM_VERSION_NUMBER;
@@ -278,11 +280,16 @@ fail:
 extern char *certmgr_p_sign_csr(char *csr, bool is_client_auth, char *token,
 				char *name)
 {
+	slurmctld_lock_t node_read_lock = {
+		.node = READ_LOCK,
+	};
 	char **script_argv;
 	int script_rc = SLURM_ERROR;
 	char *signed_cert_pem = NULL;
 	char *output = NULL;
 	node_record_t *node = NULL;
+	uint64_t create_seq = 0;
+	bool token_set = false, token_match = false;
 
 	if (!name) {
 		error("%s: No name given, cannot sign CSR.",
@@ -290,17 +297,26 @@ extern char *certmgr_p_sign_csr(char *csr, bool is_client_auth, char *token,
 		return NULL;
 	}
 
+	lock_slurmctld(node_read_lock);
 	if (!(node = find_node_record(name))) {
 		log_flag(AUDIT_TLS, "Could not find node record for '%s'.", name);
+	} else {
+		/* Never 0 and never reused, unlike the name or the pointer */
+		create_seq = node->create_seq;
+		if (node->cert_token) {
+			token_set = true;
+			token_match = !xstrcmp(node->cert_token, token);
+		}
 	}
+	unlock_slurmctld(node_read_lock);
 
 	if (is_client_auth) {
 		log_flag(AUDIT_TLS, "Client '%s' connected via mTLS, skipping validation.", name);
 		goto skip_validation_script;
 	}
 
-	if (node && node->cert_token) {
-		if (xstrcmp(node->cert_token, token)) {
+	if (token_set) {
+		if (!token_match) {
 			error("%s: Token does not match what was set in node record table for node '%s'.",
 			      plugin_type, name);
 			return NULL;
@@ -317,7 +333,7 @@ extern char *certmgr_p_sign_csr(char *csr, bool is_client_auth, char *token,
 		return NULL;
 	}
 
-	if (node) {
+	if (create_seq) {
 		log_flag(AUDIT_TLS, "No token set in node record table for node '%s'. Will run validation script to check token.",
 			 name);
 	} else {
@@ -364,11 +380,24 @@ skip_validation_script:
 			 name, signed_cert_pem);
 	}
 
-	if ((xstrstr(slurm_conf.certmgr_params, "single_use_tokens")) && node &&
-	    node->cert_token) {
-		xfree(node->cert_token);
-		log_flag(AUDIT_TLS, "Token for node '%s' has been reset following successful certificate signing.",
-			 node->name);
+	if ((xstrstr(slurm_conf.certmgr_params, "single_use_tokens")) &&
+	    create_seq) {
+		slurmctld_lock_t node_write_lock = {
+			.node = WRITE_LOCK,
+		};
+
+		/*
+		 * No lock was held while the scripts ran, so the node may be
+		 * gone or be a new record under the same name.
+		 */
+		lock_slurmctld(node_write_lock);
+		if ((node = find_node_record2(name)) &&
+		    (node->create_seq == create_seq) && node->cert_token) {
+			xfree(node->cert_token);
+			log_flag(AUDIT_TLS, "Token for node '%s' has been reset following successful certificate signing.",
+				 node->name);
+		}
+		unlock_slurmctld(node_write_lock);
 	}
 
 	return signed_cert_pem;
