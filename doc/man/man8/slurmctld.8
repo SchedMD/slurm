@@ -148,6 +148,15 @@ Get list of endpoints.
 .IP
 
 .TP
+\fBGET /\fR<\fIdata_parser\fR>\fB/conf\fR
+Get the \fBslurmctld\fR configuration, where \fIdata_parser\fR is a
+data_parser plugin version, such as \fBv0.0.47\fR.
+Requires authentication, which is only possible when
+\fBSlurmctldHttpAuthParameters\fR is set.
+Returns HTTP 401 for a missing or invalid credential.
+.IP
+
+.TP
 \fBGET /healthz\fR
 Test if \fBslurmctld\fR loaded successfully.
 Returns HTTP 200 with a body of \fBHEALTHY\fR on success.
@@ -202,6 +211,13 @@ Return scheduler metrics.
 Return user and account job metrics.
 .IP
 
+.PP
+Depending on \fBMetricsAuthUsers\fR, \fBMetricsParameters\fR, and
+\fBPrivateData\fR in \fBslurm.conf\fR(5), \fBGET /metrics*\fR requests may
+require authentication, which is only possible when
+\fBSlurmctldHttpAuthParameters\fR is set.
+Returns HTTP 401 for a missing or invalid credential, and HTTP 403 for an
+authenticated user that is not allowed.
 .PP
 When multiple \fBSlurmctldHost\fR entries are configured, a daemon in standby
 mode will answer \fBGET /metrics*\fR with HTTP 303 "See Other" with the
