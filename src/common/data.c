@@ -2775,6 +2775,8 @@ static char *_type_to_string(type_t type)
 
 extern char *data_type_to_string(data_type_t type)
 {
+	xassert(type != DATA_TYPE_DETECT);
+
 	switch(type) {
 		case DATA_TYPE_NULL:
 			return "null";
