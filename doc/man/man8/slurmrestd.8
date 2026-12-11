@@ -543,10 +543,18 @@ This signal is explicitly ignored.
 Logs connection manager state when debug level is at least info.
 .IP
 
-.SH "HTTP probe endpoints"
+.SH "HTTP server"
 
-In addition to the REST API, \fBslurmrestd\fR answers the following probe
-endpoints on every listening socket.
+In addition to the REST API, \fBslurmrestd\fR will accept incoming HTTP/1.1
+compliant requests to any listening socket.
+These are handled by the daemon itself, in contrast to the REST API endpoints
+that are forwarded on to other daemons for processing.
+One field in \fBslurm.conf\fR(5) will affect this functionality:
+\fBSlurmrestdHttpAuthParameters\fR controls how authentication on incoming
+requests is handled.
+Requests may be wrapped in TLS encryption regardless of the configured
+\fBTLSType\fR.
+Available endpoints are:
 
 .TP
 \fBGET /healthz\fR
@@ -565,8 +573,9 @@ Returns HTTP 500 with an empty body on failure.
 .TP
 \fBGET /readyz\fR[\fB?verbose\fR]
 Test if \fBslurmrestd\fR is ready to accept incoming requests.
-Adding the \fBverbose\fR query parameter will result in a verbose output of
-each probe in the response.
+The optional \fBverbose\fR query parameter will result in a verbose output
+intended for development use (requires authentication).
+The verbose schema is subject to change at any time and is not documented.
 Returns HTTP 200 on success with a body of \fBREADY\fR, or with the probe
 detail instead if \fBverbose\fR produced any.
 Returns HTTP 500 on failure, with the probe detail as the body if
