@@ -1435,6 +1435,9 @@ static void _queue_agent_retry(agent_info_t * agent_info_ptr, int count)
 	queued_request_t *queued_req_ptr = NULL;
 	thd_t *thread_ptr = agent_info_ptr->thread_struct;
 	int i, j;
+	slurmctld_lock_t node_read_lock = {
+		.node = READ_LOCK,
+	};
 
 	if (count == 0)
 		return;
@@ -1451,6 +1454,7 @@ static void _queue_agent_retry(agent_info_t * agent_info_ptr, int count)
 	set_agent_arg_r_uid(agent_arg_ptr, agent_info_ptr->r_uid);
 
 	j = 0;
+	lock_slurmctld(node_read_lock);
 	for (i = 0; i < agent_info_ptr->thread_count; i++) {
 		if (!thread_ptr[i].ret_list) {
 			if (thread_ptr[i].state != DSH_NO_RESP)
@@ -1479,6 +1483,7 @@ static void _queue_agent_retry(agent_info_t * agent_info_ptr, int count)
 				break;
 		}
 	}
+	unlock_slurmctld(node_read_lock);
 	if (count == 0) {
 		/* All non-responding nodes are DOWN.
 		 * Do not requeue, but discard this RPC */
