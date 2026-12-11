@@ -223,7 +223,7 @@ static int _on_error_callback(lua_State *L)
 	 * Pop backtrace off stack to preserve returning original error message
 	 * for existing logging
 	 */
-	lua_pop(L, -1);
+	lua_pop(L, 1);
 
 	/* returning original error message */
 	return 1;
@@ -1441,10 +1441,18 @@ static int _dump_string(lua_State *L, char **ptr, const int index,
 {
 	const char *str = NULL;
 	size_t len = 0;
+	const int top = lua_gettop(L);
+	int rc = SLURM_SUCCESS;
 
-	if (!(str = lua_tolstring(L, index, &len)) &&
-	    luaL_callmeta(L, index, "__tostring"))
-		str = lua_tolstring(L, index, &len);
+	/*
+	 * lua_tolstring() converts a number in place, which breaks lua_next()
+	 * when the value is a table key
+	 */
+	lua_pushvalue(L, index);
+
+	if (!(str = lua_tolstring(L, -1, &len)) &&
+	    luaL_callmeta(L, -1, "__tostring"))
+		str = lua_tolstring(L, -1, &len);
 
 	/*
 	 * Only log string if it was set and was a sane length.
@@ -1452,11 +1460,13 @@ static int _dump_string(lua_State *L, char **ptr, const int index,
 	 */
 	if (!str || (len >= MAX_VAL)) {
 		log_flag(SCRIPT, "%s: invalid string", label);
-		return ESLURM_LUA_INVALID_CONVERSION_TYPE;
+		rc = ESLURM_LUA_INVALID_CONVERSION_TYPE;
+	} else {
+		*ptr = xstrndup(str, len);
 	}
 
-	*ptr = xstrndup(str, len);
-	return SLURM_SUCCESS;
+	lua_settop(L, top);
+	return rc;
 }
 
 static int _dump_data_string(lua_State *L, data_t *dst, const int index,
@@ -1483,12 +1493,16 @@ static int _foreach_table_row(lua_State *L, data_t *dst, int *last_key_ptr,
 	 * -2 -> key
 	 */
 	const int key_type = lua_type(L, -2);
-	int nkey = -1;
+	int64_t nkey = -1;
 	char *label = NULL;
 	data_t *child = NULL;
 	int rc = EINVAL;
 
 	if (key_type == LUA_TNUMBER) {
+#if LUA_VERSION_NUM < 503
+		lua_Number num;
+#endif
+
 		if (slurm_conf.debug_flags & DEBUG_FLAG_SCRIPT)
 			xstrfmtcat(label, "%s[" LUA_NUMBER_FMT "]", parent,
 				   lua_tonumber(L, -2));
@@ -1499,44 +1513,53 @@ static int _foreach_table_row(lua_State *L, data_t *dst, int *last_key_ptr,
 			nkey = lua_tointeger(L, -2);
 			child = data_key_set_int(dst, nkey);
 		}
+#else
+		/*
+		 * No integer subtype before Lua 5.3. Range check before the
+		 * cast as casting a number outside of int64_t is undefined.
+		 */
+		num = lua_tonumber(L, -2);
+
+		if ((num >= (lua_Number) INT64_MIN) &&
+		    (num < -((lua_Number) INT64_MIN)) &&
+		    (num == (lua_Number) (int64_t) num)) {
+			nkey = (int64_t) num;
+			child = data_key_set_int(dst, nkey);
+		}
 #endif
 	}
 
 	if (!child) {
 		char *key = NULL;
 
-		if ((rc = _dump_string(L, &key, -2, parent)))
+		if ((rc = _dump_string(L, &key, -2, parent))) {
+			xfree(label);
 			return rc;
-		else if (!key)
+		} else if (!key) {
+			xfree(label);
 			return ESLURM_LUA_INVALID_CONVERSION_TYPE;
+		}
 
 		if ((slurm_conf.debug_flags & DEBUG_FLAG_SCRIPT) && !label)
 			xstrfmtcat(label, "%s[%s]", parent, key);
 
 		child = data_key_set(dst, key);
-
-		/*
-		 * Only attempt conversion to integer if we know this could be a
-		 * list
-		 */
-		if (*last_key_ptr >= 0)
-			nkey = slurm_atoul(key);
-
 		xfree(key);
 	}
 
 	if (*last_key_ptr >= 0) {
 		/* Track if the keys are a natural index */
-		if ((nkey > 0) && (nkey < ULONG_MAX) &&
-		    (*last_key_ptr + 1) == nkey)
+		if ((nkey > 0) && ((*last_key_ptr + 1) == nkey))
 			*last_key_ptr = nkey;
 		else
 			*last_key_ptr = -1;
 	}
 
 	if ((rc = _lua_to_data(L, child, lua_gettop(L), (depth + 1), label,
-			       true)))
+			       true))) {
+		xfree(label);
 		return rc;
+	}
 
 	/* Pop value off stack to use key for next loop */
 	lua_pop(L, 1);
@@ -1551,12 +1574,28 @@ static int _dump_table(lua_State *L, data_t *dst, const int index,
 	int list_length = -1, last_key = 0;
 
 	if (luaL_getmetafield(L, index, "__len") != LUA_TNIL) {
+		/*
+		 * Range check before the cast as converting a number outside of
+		 * int, or NaN, is undefined
+		 */
 #if LUA_VERSION_NUM >= 503
-		if (lua_isinteger(L, -1))
-			list_length = lua_tointeger(L, -1);
-		else
+		if (lua_isinteger(L, -1)) {
+			lua_Integer len = lua_tointeger(L, -1);
+
+			if ((len >= 0) && (len <= INT_MAX))
+				list_length = len;
+		} else {
+			lua_Number len = lua_tonumber(L, -1);
+
+			if ((len >= 0) && (len <= (lua_Number) INT_MAX))
+				list_length = (int) len;
+		}
+#else
+		lua_Number len = lua_tonumber(L, -1);
+
+		if ((len >= 0) && (len <= (lua_Number) INT_MAX))
+			list_length = (int) len;
 #endif
-			list_length = lua_tonumber(L, -1);
 
 		log_flag(SCRIPT, "%s: metadata: __len=%d", parent, list_length);
 
@@ -1574,7 +1613,11 @@ static int _dump_table(lua_State *L, data_t *dst, const int index,
 	/* Walk each table row */
 	lua_pushnil(L);
 
-	while (lua_next(L, index) && !rc)
+	/*
+	 * Check rc before lua_next() as a failed row may leave its value on the
+	 * stack where lua_next() would take it as the previous key
+	 */
+	while (!rc && lua_next(L, index))
 		rc = _foreach_table_row(L, dst, &last_key, index, parent,
 					depth);
 
