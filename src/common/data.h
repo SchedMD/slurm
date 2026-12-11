@@ -120,7 +120,7 @@ typedef enum {
 	DATA_TYPE_STRING, /* ECMA-262:4.3.18 String type */
 	DATA_TYPE_FLOAT, /* ECMA-262:6.1.6 Number type */
 	DATA_TYPE_BOOL, /* ECMA-262:4.3.15 Boolean type */
-	DATA_TYPE_MAX /* only for bounds checking */
+	DATA_TYPE_DETECT /* auto-detect for data_convert_*() */
 } data_type_t;
 
 /* convert type to readable string */

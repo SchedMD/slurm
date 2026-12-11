@@ -694,7 +694,7 @@ static int _pack_data(const data_t *val, uint16_t protocol_version,
 		return SLURM_SUCCESS;
 	case DATA_TYPE_INVALID:
 		/* fall through */
-	case DATA_TYPE_MAX:
+	case DATA_TYPE_DETECT:
 		fatal_abort("should never happen");
 	}
 

@@ -2150,7 +2150,7 @@ extern data_type_t data_convert_type(data_t *data, data_type_t match)
 
 		/* data_parser should be used for this conversion instead. */
 		break;
-	case DATA_TYPE_MAX:
+	case DATA_TYPE_DETECT:
 		fatal_abort("%s: unexpected data type", __func__);
 	default:
 		fatal_abort("%s: invalid conversion requested", __func__);
@@ -2789,7 +2789,7 @@ extern char *data_type_to_string(data_type_t type)
 			return "boolean";
 		case DATA_TYPE_INVALID:
 			/* fall through */
-		case DATA_TYPE_MAX:
+		case DATA_TYPE_DETECT:
 			return "INVALID";
 	}
 

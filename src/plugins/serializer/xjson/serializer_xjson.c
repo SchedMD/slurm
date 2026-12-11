@@ -1300,7 +1300,7 @@ static int _dump_data(dump_state_t *state, const int index)
 	case DATA_TYPE_DICT:
 		rc = _dump_dict(state, index);
 		break;
-	case DATA_TYPE_MAX:
+	case DATA_TYPE_DETECT:
 		/* fall through */
 	case DATA_TYPE_INVALID:
 		fatal_abort("%s: invalid data type: %s", __func__,
