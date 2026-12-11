@@ -1470,7 +1470,7 @@ extern int update_part(partition_info_t *part_desc, bool create_flag)
 	 */
 	if ((part_ptr->flags & PART_FLAG_EXCLUSIVE_TOPO) &&
 	    (part_ptr->flags & PART_FLAG_EXCLUSIVE_USER)) {
-		part_ptr->flags |= ~PART_FLAG_EXCLUSIVE_USER;
+		part_ptr->flags &= ~PART_FLAG_EXCLUSIVE_USER;
 		warning("%s: Exclusive=USER and Exclusive=TOPO are mutually exclusive, ignoring Exclusive=USER (partition %s)",
 			__func__, part_desc->name);
 	}
