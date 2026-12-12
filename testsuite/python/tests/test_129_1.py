@@ -15,7 +15,9 @@ import atf
 def setup():
     atf.require_auto_config("wants to load a user into the accounting database")
     atf.require_accounting(modify=True)
-    atf.require_config_parameter("Parameters", "PreserveCaseUser", source="dbd")
+    atf.require_config_parameter_includes(
+        "Parameters", "PreserveCaseUser", source="slurmdbd"
+    )
     atf.require_slurm_running()
 
 
