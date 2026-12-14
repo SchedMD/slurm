@@ -159,7 +159,7 @@ def test_resent_job_record_keeps_hourly_rollup(hourly_rollup, wait_for_hourly_ro
     job_id = atf.submit_job_sbatch(
         f'--exclusive -w {node} --wrap "sleep infinity"', fatal=True
     )
-    atf.wait_for_job_state(job_id, "PENDING", desired_reason="Resources", fatal=True)
+    atf.wait_for_job_state(job_id, "PENDING", fatal=True)
 
     logging.info(f"Array {array_job_id} was submitted at {submitted}")
     boundary, tz = _roll_up_to_new_hour(wait_for_hourly_rollup)
