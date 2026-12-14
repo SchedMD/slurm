@@ -240,11 +240,13 @@ struct conmgr_fd_s {
 	} on_extract;
 
 	/*
-	 * Current active polling (if any).
-	 * Only set by con_set_polling()
+	 * Current active polling (if any), only set by con_set_polling(),
+	 * and the events poll() has reported for each file descriptor.
 	 */
 	pollctl_fd_type_t polling_input_fd;
+	poll_flags_t polled_input;
 	pollctl_fd_type_t polling_output_fd;
+	poll_flags_t polled_output;
 	/*
 	 * list of non-IO work pending
 	 * type: work_t*
