@@ -1075,8 +1075,10 @@ Repeat the last command executed.
 .SH "JOBS \- SPECIFICATIONS FOR UPDATE COMMAND"
 An unprivileged user may modify their own jobs subject to certain restrictions,
 as well as jobs and steps in any accounts where they have Coordinator
-permissions. Most of these fields can only be updated on pending jobs.
-Some may be updated on running or suspended jobs.
+permissions.
+Unless a field's description states otherwise, that field may be changed only
+while the job is pending.
+Updating a field in an unsupported state may be rejected or have no effect.
 A privileged user can modify any jobs without policy restrictions. For instance,
 if an administrator changes the QOS on a pending job, certain limits such as the
 TimeLimit will not be changed automatically as changes made by privileged users
@@ -1089,6 +1091,7 @@ specified value.
 When used to identify jobs to be modified, all jobs belonging to all users
 are modified unless the \fIUserID\fP option is used to identify a specific user.
 Either \fIJobId\fP or \fIJobName\fP is required.
+This may be changed at any time before the job finishes.
 .IP
 
 .TP
@@ -1099,7 +1102,9 @@ Value may be cleared with blank data value, "Account=".
 
 .TP
 \fBAdminComment\fR=<\fIspec\fR>
-Arbitrary descriptive string. Can only be set by a Slurm administrator.
+Arbitrary descriptive string.
+This may be changed at any time before the job finishes.
+Can only be set by a Slurm administrator.
 .IP
 
 .TP
@@ -1111,13 +1116,16 @@ The task throttle count for a job array is reported as part of its ArrayTaskId
 field, preceded with a percent sign.
 For example "ArrayTaskId=1\-10%2" indicates the maximum number of running tasks
 is limited to 2.
+This may be changed in any job state, but it only affects array tasks that have
+not yet started.
 .IP
 
 .TP
 \fBBurstBuffer\fR=<\fIspec\fR>
-Burst buffer specification to be changed for this job's resource use.
-Value may be cleared with blank data value, "BurstBuffer=".
-Format is burst buffer plugin specific.
+Burst buffer specification for this job's resource use.
+The only supported update is clearing the value with a blank data value,
+"BurstBuffer=", on a job that has ended and is no longer completing.
+Clearing is intended for recovering from a burst buffer failure.
 Only a privileged user can change this parameter.
 .IP
 
@@ -1136,13 +1144,14 @@ has at least one of the specified features.
 .TP
 \fBComment\fR=<\fIspec\fR>
 Arbitrary descriptive string.
+This may be changed at any time before the job finishes.
 .IP
 
 .TP
 \fBConsolidateSegments\fR={yes|no}
 Ensure that all segments from the allocation will be consolidated
 into one higher-level aggregated block. Possible values are "YES" and
-"NO". This option can only be changed for pending jobs.
+"NO".
 
 \fBNOTE\fR: This option will only work with the \fBtopology/block\fR plugin.
 .IP
@@ -1162,7 +1171,8 @@ plugin. See the \fB\-\-contiguous\fR option in \fBsbatch\fR(1).
 Number of cores to reserve per node for system use.
 The job will be charged for these cores, but be unable to use them.
 Will be reported as "*" if not constrained.
-Only a privileged user can change this parameter.
+Only a privileged user can change this parameter, and only when
+\fBAllowSpecResourcesUsage\fR is enabled in \fBslurm.conf\fR(5).
 .IP
 
 .TP
@@ -1262,6 +1272,7 @@ See \fIStartTime\fP.
 Set the job's expected end time. The job's \fBTimeLimit\fR will be automatically
 recalculated to reflect the change. When the job ends, this field will be
 updated with the actual end time.
+This may be changed only while the job is running.
 Only a privileged user can extend a job's EndTime.
 .IP
 
@@ -1277,6 +1288,7 @@ Value may be cleared with blank data value, "ExcNodeList=".
 An arbitrary string enclosed in single or double quotes if using spaces or some
 special characters. See <https://slurm.schedmd.com/extra_constraints.html> for
 more details.
+This may be changed at any time before the job finishes.
 .IP
 
 .TP
@@ -1343,6 +1355,7 @@ The document is stored in a canonical compact form, so what
 \fBscontrol show job\fR prints back will not be byte for byte what was
 given.
 
+This may be changed at any time before the job finishes.
 KV may be set by anyone who may otherwise update the job, which is the
 job's owner, an account coordinator, or an operator.
 
@@ -1362,6 +1375,7 @@ JSON array of operations, each with an "op" of \fIadd\fR, \fIremove\fR,
 holding an RFC 6901 JSON Pointer.
 The patch, and the document it leaves, may each be at most 1 MiB as
 compact JSON.
+This may be changed at any time before the job finishes.
 
 Either every operation applies or none of them do, so a patch that fails
 part way through leaves the document exactly as it was. That makes
@@ -1401,8 +1415,6 @@ scontrol update JobId=1234 KVPatch='[
 \fBLayout\fR=<\fIkey\fR>=<\fIvalue\fR>[,<\fIkey\fR>=<\fIvalue\fR>...]
 The job's layout, as described for \fB\-\-layout\fR in \fBsalloc\fR(1),
 \fBsbatch\fR(1), and \fBsrun\fR(1).
-Only a pending job's layout can be changed, since a running job was given its
-layout when it started.
 An empty value clears the layout.
 .IP
 
@@ -1429,12 +1441,14 @@ specified in a comma separated list. Unless the ARRAY_TASKS option is
 specified, mail notifications on job BEGIN, END and FAIL apply to a job array
 as a whole rather than generating individual email messages for each task in
 the job array.
+This may be changed at any time before the job finishes.
 .IP
 
 .TP
 \fBMailUser\fR=<\fIname\fR>
 Set the user to receive email notification of state changes. A blank string
 will set the mail user to the default which is the submitting user.
+This may be changed at any time before the job finishes.
 .IP
 
 .TP
@@ -1479,19 +1493,30 @@ See JobName.
 Update the job with an adjusted scheduling priority within Slurm. With no
 adjustment value the scheduling priority is decreased by 100. A negative nice
 value increases the priority, otherwise decreases it. The adjustment range is
-+/\- 2147483645. Only a privileged user can specify a negative adjustment.
++/\- 2147483645.
+This may be changed at any time before the job finishes.
+Only a privileged user can specify a negative adjustment.
 .IP
 
 .TP
 \fBNodeList\fR=<\fInodes\fR>
-Change the nodes allocated to a running job to shrink its size.
+For a pending job, set the job's list of required nodes.
+The list relates to the job's node count as for the \fB\-\-nodelist\fR option of
+\fBsbatch\fR(1).
+Value may be cleared with blank data value, "NodeList=".
+For a running or suspended job, change the nodes allocated to it to shrink its
+size.
 The specified list of nodes must be a subset of the nodes currently
 allocated to the job. Multiple node names may be specified using
 simple node range expressions (e.g. "lx[10\-20]"). After a job's allocation
 is reduced, subsequent \fBsrun\fR commands must explicitly specify node and
 task counts which are valid for the new allocation.
+Shrinking a job is not allowed if \fBSchedulerParameters=disable_job_shrink\fR
+is set in \fBslurm.conf\fR(5).
 
-\fBNOTE\fR: The allocated nodes of jobs with arbitrary distribution can not be
+In \fBshow job\fR output, this is the list of nodes allocated to the job.
+
+\fBNOTE\fR: The node list of jobs with arbitrary distribution can not be
 updated.
 .IP
 
@@ -1503,12 +1528,15 @@ Set the job's minimum and optionally maximum count of CPUs to be allocated.
 .TP
 \fBNumNodes\fR=<\fImin_count\fR>[\-<\fImax_count\fR>]
 Set the job's minimum and optionally maximum count of nodes to be allocated.
-If the job is already running, use this to specify a node count less than
-currently allocated and resources previously allocated to the job will be
-relinquished. After a job's allocation is reduced, subsequent \fBsrun\fR
-commands must explicitly specify node and task counts which are valid for the
-new allocation. Also see the \fINodeList\fP parameter above. This is the same
-as ReqNodes.
+If the job is already running or suspended, use this to specify a node count
+less than currently allocated and resources previously allocated to the job
+will be relinquished.
+After a job's allocation is reduced, subsequent \fBsrun\fR commands must
+explicitly specify node and task counts which are valid for the new allocation.
+Shrinking a job is not allowed if \fBSchedulerParameters=disable_job_shrink\fR
+is set in \fBslurm.conf\fR(5).
+Also see the \fBNodeList\fR parameter above.
+This is the same as \fBReqNodes\fR.
 
 \fBNOTE\fR: The node count of jobs with arbitrary distribution can not be
 updated.
@@ -1529,7 +1557,6 @@ updated. The count is the number of entries in the requested node list.
 \fBOverSubscribe\fR={yes|no}
 Set the job's ability to share compute resources (i.e. individual CPUs)
 with other jobs. Possible values are "YES" and "NO".
-This option can only be changed for pending jobs.
 Only a privileged user can change this parameter.
 .IP
 
@@ -1552,6 +1579,7 @@ Note that a job priority of zero prevents the job from ever being scheduled.
 By setting a job's priority to zero it is held.
 Set the priority to a non\-zero value to permit it to run and clear any
 previously set nice value.
+This may be changed at any time before the job finishes.
 
 When a privileged user explicitly sets a job's priority, it is fixed and
 the priority plugin will no longer modify it.
@@ -1584,23 +1612,21 @@ Only a Slurm administrator can change this parameter.
 Change whether the job's output is relayed to an aggregate location, as the
 \fB\-\-relay\-io\fR job option does.
 \fBdefault\fR restores the job to \fBRelayIODefaultEnabled\fR.
-Only a pending job can be changed.
 See <https://slurm.schedmd.com/relay_io.html>.
 .IP
 
 .TP
 \fBReqCores\fR=<\fIcount\fR>
 Change the job's requested Cores count.
+In \fBshow job\fR output, this is the "C" value of \fBReqB:S:C:T\fR.
 .IP
 
 .TP
 \fBReqNodeList\fR=<\fInodes\fR>
-Set the job's list of required nodes. Multiple node names may be specified using
-simple node range expressions (e.g. "lx[10\-20]").
-For a pending job, the list relates to the job's node count as for the
-\fB\-\-nodelist\fR option of \fBsbatch\fR(1).
-For a running job, it behaves as \fBNodeList\fR.
-Value may be cleared with blank data value, "ReqNodeList=".
+Same as \fBNodeList\fR when updating a job.
+In \fBshow job\fR output, this is the list of nodes the job requested, not
+the nodes it was allocated.
+It is not changed when a job shrinks.
 .IP
 
 .TP
@@ -1615,24 +1641,28 @@ See NumTasks.
 
 .TP
 \fBReqSockets\fR=<\fIcount\fR>
-Change the job's requested socket count.
+Change the job's requested socket count per node.
+In \fBshow job\fR output, this is \fBSocks/Node\fR.
 .IP
 
 .TP
 \fBReqThreads\fR=<\fIcount\fR>
 Change the job's requested threads count.
+In \fBshow job\fR output, this is the "T" value of \fBReqB:S:C:T\fR.
 .IP
 
 .TP
 \fBRequeue\fR={0|1}
 Stipulates whether a job should be requeued after a node failure: 0
 for no, 1 for yes.
+This may be changed at any time before the job finishes.
 .IP
 
 .TP
 \fBReservationName\fR=<\fIname\fR>
 Set the job's reservation to the specified value.
 Value may be cleared with blank data value, "ReservationName=".
+This may be changed while the job is pending or running.
 .IP
 
 .TP
@@ -1648,16 +1678,16 @@ without waiting for the queue to flush out.
 When using a topology plugin that supports segments, this defines the size of
 the segments that will be used to create the job allocation. Use 0 to clear
 segmentation. Setting an explicit value (including 0) opts the job out of any
-\fBDefSegmentSize\fR default. This option can only be changed for pending
-jobs.
+\fBDefSegmentSize\fR default.
 
 \fBNOTE\fR: If the requested node count is larger than the requested segment
 size, it must also be evenly divisible by the segment size.
 .IP
 
 .TP
-\fBSiteFactor\fR=<\fIaccount\fR>
+\fBSiteFactor\fR=<\fIvalue\fR>
 Specify the job's site priority factor in the range of +/\-2147483645.
+This may be changed at any time before the job finishes.
 Only a privileged user can change this parameter.
 .IP
 
@@ -1665,7 +1695,7 @@ Only a privileged user can change this parameter.
 \fBSpreadSegments\fR={yes|no}
 Prevent nodes within the same base block from being allocated to
 separate segments within the same block. Possible values are "YES"
-and "NO". This option can only be changed for pending jobs.
+and "NO".
 
 \fBNOTE\fR: This option will only work with the \fBtopology/block\fR plugin.
 .IP
@@ -1750,6 +1780,8 @@ Only a privileged user can change this parameter.
 Number of threads to reserve per node for system use.
 The job will be charged for these threads, but be unable to use them.
 Will be reported as "*" if not constrained.
+Only a privileged user can change this parameter, and only when
+\fBAllowSpecResourcesUsage\fR is enabled in \fBslurm.conf\fR(5).
 .IP
 
 .TP
@@ -1785,7 +1817,6 @@ Specify as a comma-delimited list of "gres/<name>[:<type>]=<count>" entries
 (e.g. "gres/gpu:a100=2").
 For GPUs this is equivalent to the \fB\-\-gpus\fR option of \fBsalloc\fR(1),
 \fBsbatch\fR(1), and \fBsrun\fR(1).
-This option can only be changed for pending jobs.
 .IP
 
 .TP
@@ -1795,7 +1826,6 @@ Currently GRES and licenses are the only supported TRES for this option.
 Value may be cleared with blank data value, "TresPerTask=".
 See \fB\-\-tres\-per\-task\fR in the \fBsalloc\fR(1), \fBsbatch\fR(1), and
 \fBsrun\fR(1) man pages for valid TRES list syntax.
-This option can only be changed for pending jobs.
 .IP
 
 .TP
