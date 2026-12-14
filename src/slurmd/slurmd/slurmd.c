@@ -3109,6 +3109,12 @@ _slurmd_fini(void)
 	cred_state_fini();
 	switch_g_fini();
 	task_g_fini();
+	/*
+	 * Forward threads use slurm_conf and the conn plugin. Wait for them
+	 * before tearing either down.
+	 * Keep after relay_io_g_flush(), as this wait has no time limit.
+	 */
+	forward_fini();
 	slurm_conf_destroy();
 	proctrack_g_fini();
 	auth_g_fini();
@@ -3122,7 +3128,6 @@ _slurmd_fini(void)
 	topology_g_fini();
 	job_mem_limit_fini();
 	slurmd_req(NULL, NULL); /* purge memory allocated by slurmd_req() */
-	forward_fini();
 	conn_g_fini();
 	if ((rc = spank_slurmd_exit())) {
 		error("%s: SPANK slurmd exit failed: %s",
