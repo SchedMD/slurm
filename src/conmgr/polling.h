@@ -42,6 +42,16 @@
 /* typedef for the type of events returned by epoll */
 typedef uint32_t pollctl_events_t;
 
+/* Events that poll() has reported for a single file descriptor */
+typedef enum {
+	POLL_FLAG_NONE = 0,
+	POLL_FLAG_IN = SLURM_BIT(0),
+	POLL_FLAG_OUT = SLURM_BIT(1),
+	POLL_FLAG_ERR = SLURM_BIT(2),
+	POLL_FLAG_RD_HUP = SLURM_BIT(3),
+	POLL_FLAG_HUP = SLURM_BIT(4),
+} poll_flags_t;
+
 typedef enum {
 	POLL_MODE_INVALID = 0,
 	POLL_MODE_EPOLL,
