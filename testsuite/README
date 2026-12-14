@@ -1341,6 +1341,8 @@ test_150_28  Test a QOS node limit packs 1-node jobs into one topology/block
              before the next, leaving a block free for a later segment job
 test_150_29  Test --segment placement on topology/block
 test_150_30  Test --exclusive=topo and partition topology exclusivity
+test_150_31  Test slurmd survives a forwarded request whose handler sends no
+             reply while the forward is still in progress
 
 test_151_#   Testing Oversubscribe
 ===========================================

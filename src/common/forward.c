@@ -432,12 +432,6 @@ static void *_forward_thread(void *arg)
 	}
 	xfree(name);
 cleanup:
-	slurm_mutex_lock(&global_forward_mutex);
-	thread_count--;
-	xassert(thread_count >= 0);
-	EVENT_BROADCAST(&event_fini);
-	slurm_mutex_unlock(&global_forward_mutex);
-
 	log_flag(NET, "%s: END: tree forwarding %s from %pA to %s",
 		 __func__, rpc_num2string(fwd_msg->header.msg_type),
 		 &fwd_msg->header.orig_addr, buf);
@@ -454,6 +448,16 @@ cleanup:
 	_fwd_msg_free(fwd_msg);
 
 	HISTOGRAM_ADD_DURATION(&forward_stats.run, ts_start);
+
+	/*
+	 * Decrement last: forward_fini() returns once thread_count is 0, and
+	 * the caller may then unload the conn plugin used above.
+	 */
+	slurm_mutex_lock(&global_forward_mutex);
+	thread_count--;
+	xassert(thread_count >= 0);
+	EVENT_BROADCAST(&event_fini);
+	slurm_mutex_unlock(&global_forward_mutex);
 
 	return (NULL);
 }
@@ -1287,9 +1291,14 @@ extern void forward_wait(slurm_msg_t * msg)
 		}
 		debug2("Got them all");
 		slurm_mutex_unlock(&msg->forward_struct->forward_mutex);
-		_destroy_forward_struct(msg->forward_struct);
-		msg->forward_struct = NULL;
 	}
+}
+
+extern void forward_free(slurm_msg_t *msg)
+{
+	forward_wait(msg);
+	_destroy_forward_struct(msg->forward_struct);
+	msg->forward_struct = NULL;
 }
 
 extern void fwd_set_alias_addrs(slurm_node_alias_addrs_t *alias_addrs)
