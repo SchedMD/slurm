@@ -120,6 +120,9 @@ def setup():
     # every observation below.
     atf.require_config_parameter_includes("SchedulerParameters", ("sched_interval", -1))
 
+    # TODO: Temporarily debug for issue #51632.
+    atf.require_config_parameter_includes("DebugFlags", "Backfill")
+
     # Every job is exclusive, so one CPU per node is enough.
     nodes = atf.require_nodes(3, [("CPUs", 1)])[:3]
     node_range = ",".join(nodes)
