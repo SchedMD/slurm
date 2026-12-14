@@ -249,9 +249,8 @@ accounting. Sites are advised to try changing <b>MessageTimeout</b> and
 <b>TCPTimeout</b> before changing the <b>conmgr_max_connections</b> parameter.
 </li>
 <li>
-The <b>workerpool_threads</b> option (formerly <b>conmgr_threads</b> prior to
-Slurm 26.11) controls the size of the thread pool that is used for internal
-processing. Threads are used as needed to handle I/O or to
+The <b>workerpool_threads</b> option controls the size of the thread pool that
+is used for internal processing. Threads are used as needed to handle I/O or to
 process incoming RPCs and generate replies. The trade off is that slurmctld will
 use more memory for each additional thread. Increasing thread counts will also
 cause increased kernel scheduler contention when there are more threads than
