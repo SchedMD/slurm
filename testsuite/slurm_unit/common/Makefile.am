@@ -14,6 +14,7 @@ check_PROGRAMS = \
 	$(TESTS)
 
 TESTS = \
+	cron-test \
 	log-test \
 	dependency-test
 
