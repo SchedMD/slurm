@@ -1608,3 +1608,7 @@ test_191_#   Testing of HashPlugin.
 ===================================
 test_191_1   Test scontrol hash digests and SHA3 clients of K12 daemons
 test_191_2   Test slurmctld and slurmdbd with HashPlugin=hash/sha3
+
+test_192_#   Testing of MCS.
+============================
+test_192_1   Test a node keeps its MCS label across reconfigure and restart

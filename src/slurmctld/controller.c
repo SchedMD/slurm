@@ -1088,9 +1088,6 @@ int main(int argc, char **argv)
 		if (recover && !reconfiguring)
 			relaunch_unsent_batch_jobs();
 
-		if (mcs_g_init() != SLURM_SUCCESS)
-			fatal("failed to initialize mcs plugin");
-
 		/*
 		 * create attached thread for state save
 		 */
@@ -1179,7 +1176,6 @@ int main(int argc, char **argv)
 		run_command_shutdown();
 
 		bb_g_fini();
-		mcs_g_fini();
 		fed_mgr_fini();
 
 		ctld_assoc_mgr_fini();
@@ -1216,8 +1212,14 @@ int main(int argc, char **argv)
 			break;
 
 		/* The backup is now meant to relinquish control */
-		if (slurmctld_config.resume_backup && !slurmctld_primary)
+		if (slurmctld_config.resume_backup && !slurmctld_primary) {
 			backup_has_control = false;
+			/*
+			 * The next takeover calls read_slurm_conf(), which
+			 * must load MCSPlugin and MCSParameters again.
+			 */
+			mcs_g_fini();
+		}
 
 		recover = 2;
 
@@ -1275,6 +1277,7 @@ int main(int argc, char **argv)
 	job_submit_g_fini(false);
 	prep_g_fini();
 	preempt_g_fini();
+	mcs_g_fini();
 	jobacct_gather_fini();
 	acct_gather_conf_destroy();
 	select_g_fini();

@@ -213,11 +213,15 @@ extern int slurm_mcs_reset_params(void)
 
 extern int slurm_mcs_get_enforced(void)
 {
+	xassert(plugin_inited != PLUGIN_NOT_INITED);
+
 	return label_strict_enforced;
 }
 
 extern int slurm_mcs_get_select(job_record_t *job_ptr)
 {
+	xassert(plugin_inited != PLUGIN_NOT_INITED);
+
 	if ((select_value == MCS_SELECT_SELECT) ||
 	    ((select_value == MCS_SELECT_ONDEMANDSELECT) &&
 	    job_ptr->details &&
@@ -229,6 +233,8 @@ extern int slurm_mcs_get_select(job_record_t *job_ptr)
 
 extern int slurm_mcs_get_privatedata(void)
 {
+	xassert(plugin_inited != PLUGIN_NOT_INITED);
+
 	return private_data;
 }
 
