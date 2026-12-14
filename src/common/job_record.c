@@ -2295,11 +2295,6 @@ static int _load_job_details(job_record_t *job_ptr, buf_t *buffer,
 	job_ptr->details->whole_node = whole_node;
 	job_ptr->details->work_dir = work_dir;
 
-	if (((job_ptr->details->task_dist & SLURM_DIST_STATE_BASE) ==
-	     SLURM_DIST_ARBITRARY) &&
-	    job_record_calc_arbitrary_tpn(job_ptr, job_ptr->start_protocol_ver))
-		return SLURM_ERROR;
-
 	return SLURM_SUCCESS;
 
 unpack_error:
