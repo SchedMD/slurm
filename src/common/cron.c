@@ -437,6 +437,15 @@ hour:
 		}
 	}
 
+	/*
+	 * A wildcard minute skips the check above, so roll into the next hour
+	 * here and check the month, day and hour again.
+	 */
+	if (tm.tm_min == 60) {
+		slurm_mktime(&tm);
+		goto month;
+	}
+
 	return slurm_mktime(&tm);
 }
 
