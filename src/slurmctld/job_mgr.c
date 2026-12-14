@@ -1562,6 +1562,20 @@ extern int job_mgr_load_job_state(buf_t *buffer,
 		goto unpack_error;
 	}
 
+	/*
+	 * The arbitrary task distribution needs the job's nodes looked up.
+	 * job_record_unpack() also runs for launch RPCs with no node lock
+	 * held, so that lookup belongs on the state load path, under its
+	 * node write lock.
+	 */
+	if (((job_ptr->details->task_dist & SLURM_DIST_STATE_BASE) ==
+	     SLURM_DIST_ARBITRARY) &&
+	    job_record_calc_arbitrary_tpn(job_ptr)) {
+		job_record_delete(job_ptr);
+		job_ptr = NULL;
+		goto unpack_error;
+	}
+
 	if (find_job_record(job_ptr->job_id) ||
 	    find_sluid(job_ptr->step_id.sluid)) {
 		error("duplicate job state record found for %pJ", job_ptr);
