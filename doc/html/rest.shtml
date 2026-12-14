@@ -40,6 +40,7 @@ Slurm via a REST API (in addition to the command line interface (CLI) or C API).
 <li><a href="#auth_proxy">Authenticating Proxy</a></li>
 </ul>
 <li><a href="#job_environment">Job Environment</a></li>
+<li><a href="#job_signaling">Canceling and Signaling Jobs</a></li>
 <li><a href="#python-guide">Python Guide</a>
 <ul>
 <li><a href="#python-setup">Setup</a></li>
@@ -253,6 +254,35 @@ from 0 in the order of the <b>jobs</b> array. See
 <a href="heterogeneous_jobs.html#env_var">Environment Variables</a> for
 heterogeneous jobs.</li>
 </ul>
+
+<h2 id="job_signaling">Canceling and Signaling Jobs
+<a class="slurm_link" href="#job_signaling"></a></h2>
+
+<p>The <code>DELETE /slurm/{version}/job/{job_id}</code> endpoint defaults its
+<code>flags</code> query parameter to <code>FULL_JOB</code>, which is equivalent
+to <b>scancel --full</b>. Specifying a value for <code>flags</code> in the query
+replaces this default. The <code>DELETE /slurm/{version}/jobs</code> endpoint
+sets no default for the <code>flags</code> fields in its request body. Its
+default behavior matches <b>scancel</b> when neither <b>--batch</b> nor
+<b>--full</b> is specified.</p>
+
+<p>Explicitly sending a signal with <b>scancel --signal</b> is different from
+ordinary cancellation. For signals other than <code>SIGKILL</code>, it signals
+job steps without signaling the batch script. To request this behavior through
+the single-job DELETE endpoint, specify both <code>signal</code> and
+<code>flags=FULL_STEPS_ONLY</code> as query parameters. For example, the REST
+equivalent of <code>scancel --signal=TERM 123</code> is:</p>
+
+<pre>
+DELETE /slurm/{version}/job/123?signal=TERM&amp;flags=FULL_STEPS_ONLY
+</pre>
+
+<p>For running jobs, setting <code>FULL_STEPS_ONLY</code> when sending
+<code>SIGKILL</code> kills only the job steps and does not cancel the job.
+Pending, configuring, and suspended jobs are still canceled.</p>
+
+<p>See <a href="scancel.html">scancel</a> for the descriptions of
+<b>--signal</b>, <b>--batch</b>, and <b>--full</b>.</p>
 
 <h2 id="python-guide">Python Guide
 <a class="slurm_link" href="#python-guide"></a>
