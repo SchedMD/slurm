@@ -475,6 +475,10 @@ static int _add_assocs(slurmdbd_conn_t *slurmdbd_conn, persist_msg_t *msg,
 			comment = _internal_rc_to_str(rc, slurmdbd_conn, false);
 			goto end_it;
 		}
+		if (!get_msg->my_list || !list_count(get_msg->my_list)) {
+			rc = ESLURM_EMPTY_LIST;
+			goto end_it;
+		}
 		itr = list_iterator_create(get_msg->my_list);
 		itr2 = list_iterator_create(user.coord_accts);
 		while ((object = list_next(itr))) {
