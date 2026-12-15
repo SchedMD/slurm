@@ -474,14 +474,8 @@ extern int serializer_g_init(void)
 			mime_array[mi++] = mime_type;
 
 		if (_serves_mime_type(i, MIME_TYPE_JSON)) {
-			if (running_in_slurmrestd()) {
-				config_src = "SLURMRESTD_JSON";
-				config = getenv(config_src);
-			}
-			if (!config) {
-				config_src = ENV_CONFIG_JSON;
-				config = getenv(config_src);
-			}
+			config_src = ENV_CONFIG_JSON;
+			config = getenv(config_src);
 		} else if (_serves_mime_type(i, MIME_TYPE_YAML)) {
 			if (running_in_slurmrestd()) {
 				config_src = "SLURMRESTD_YAML";
