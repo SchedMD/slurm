@@ -10,7 +10,7 @@ body:before {
 	display: block;
 	width: 100%;
 	height: 0;
-	padding-top: 91.8%;
+	padding-top: 100%;
 	background: url("slurm_logo.png") no-repeat 0 0;
 	background-size: contain;
 	text-indent: -99999em;
