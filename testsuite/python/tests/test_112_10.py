@@ -20,6 +20,7 @@ The batch endpoint documents its flags field as "Filter jobs according to
 flags", while the single-job endpoint calls the same enum "Signalling flags".
 The tests use it for signalling on both endpoints, which is what it does.
 """
+
 import os
 
 import pytest
@@ -27,29 +28,25 @@ import requests
 
 import atf
 
+pytestmark = pytest.mark.slow
+
+# The DELETE endpoints and their flags are the same in every supported
+# data_parser, so test them all, all loaded by the same slurmrestd
+data_parsers = atf.get_supported_data_parsers()
+
 
 @pytest.fixture(scope="module", autouse=True)
 def setup():
-    global data_parser
-
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt")
-    atf.require_slurmrestd("slurmctld", None)
+    atf.require_slurmrestd("slurmctld", data_parsers)
     atf.require_slurm_running()
 
-    # The DELETE endpoints and their flags are the same in every supported
-    # data_parser, so use the newest one this slurmrestd serves
-    paths = atf.request_slurmrestd("openapi/v3").json()["paths"]
-    data_parser = max(
-        {path.split("/")[2] for path in paths if path.startswith("/slurm/v")},
-        key=lambda version: [int(n) for n in version[1:].split(".")],
-    )
+
+def _rest_url(data_parser, path):
+    return f"{atf.properties['slurmrestd_url']}/slurm/{data_parser.name}/{path}"
 
 
-def _rest_url(path):
-    return f"{atf.properties['slurmrestd_url']}/slurm/{data_parser}/{path}"
-
-
-def _post_job_submit(script, components):
+def _post_job_submit(data_parser, script, components):
     """Submit a job via slurmrestd. components holds the extra fields of each
     job description, and a het job has more than one. Returns the job id."""
 
@@ -69,7 +66,7 @@ def _post_job_submit(script, components):
         request["jobs"] = job_descs
 
     response = requests.post(
-        _rest_url("job/submit"),
+        _rest_url(data_parser, "job/submit"),
         headers=atf.properties["slurmrestd-headers"],
         json=request,
         timeout=30,
@@ -81,13 +78,13 @@ def _post_job_submit(script, components):
     return job_id
 
 
-def _submit_job_via_rest(script, **job_fields):
+def _submit_job_via_rest(data_parser, script, **job_fields):
     """Submit a batch job via REST API. Returns job_id (int)."""
 
-    return _post_job_submit(script, [job_fields])
+    return _post_job_submit(data_parser, script, [job_fields])
 
 
-def _send_signal_via_rest(job_ids, signal, endpoint="batch", flags=None):
+def _send_signal_via_rest(data_parser, job_ids, signal, endpoint="batch", flags=None):
     """Send a signal through a REST DELETE endpoint.
 
     job_ids is one job identifier or a list of them; only the batch endpoint
@@ -106,7 +103,7 @@ def _send_signal_via_rest(job_ids, signal, endpoint="batch", flags=None):
         if flags is not None:
             params["flags"] = ",".join(flags)
         return requests.delete(
-            _rest_url(f"job/{job_ids[0]}"),
+            _rest_url(data_parser, f"job/{job_ids[0]}"),
             headers=atf.properties["slurmrestd-headers"],
             params=params,
             timeout=30,
@@ -116,7 +113,7 @@ def _send_signal_via_rest(job_ids, signal, endpoint="batch", flags=None):
     if flags is not None:
         body["flags"] = flags
     return requests.delete(
-        _rest_url("jobs"),
+        _rest_url(data_parser, "jobs"),
         headers=atf.properties["slurmrestd-headers"],
         json=body,
         timeout=30,
@@ -186,18 +183,13 @@ def _step_was_signaled(job_id, timeout=atf.default_polling_timeout):
         pytest.param("batch", None, False, True, id="batch-no_flags"),
         pytest.param("batch", ["FULL_JOB"], True, True, id="batch-FULL_JOB"),
         pytest.param("batch", ["BATCH_JOB"], True, False, id="batch-BATCH_JOB"),
-        pytest.param("single", ["FULL_JOB"], True, True, id="single-FULL_JOB"),
-        pytest.param("single", ["BATCH_JOB"], True, False, id="single-BATCH_JOB"),
         pytest.param(
             "batch", ["FULL_STEPS_ONLY"], False, True, id="batch-FULL_STEPS_ONLY"
-        ),
-        pytest.param(
-            "single", ["FULL_STEPS_ONLY"], False, True, id="single-FULL_STEPS_ONLY"
         ),
     ],
 )
 def test_signal_reaches_documented_processes(
-    endpoint, flags, expect_script_signaled, expect_step_signaled
+    data_parser, endpoint, flags, expect_script_signaled, expect_step_signaled
 ):
     """Test that each flag signals the set of processes scancel.1 documents.
 
@@ -209,11 +201,13 @@ def test_signal_reaches_documented_processes(
     Ticket 20622: Test signaling through slurmrestd DELETE endpoints.
     """
 
-    job_id = _submit_job_via_rest(_signal_receipt_script(), name="receipts")
+    job_id = _submit_job_via_rest(
+        data_parser, _signal_receipt_script(), name="receipts"
+    )
 
     _wait_for_step_start(f"step_{job_id}")
 
-    response = _send_signal_via_rest(job_id, "SIGTERM", endpoint, flags)
+    response = _send_signal_via_rest(data_parser, job_id, "SIGTERM", endpoint, flags)
     _assert_signal_accepted(response)
 
     # Wait out the process that is documented to be signaled, then check the
@@ -242,7 +236,7 @@ def test_signal_reaches_documented_processes(
 
 
 @pytest.mark.parametrize("endpoint", ["batch", "single"])
-def test_sigkill_reaches_batch_step_by_default(endpoint):
+def test_sigkill_reaches_batch_step_by_default(data_parser, endpoint):
     """Test that SIGKILL reaches the batch step even with no flags set.
 
     scancel.1 states that "by default, signals other than SIGKILL are not sent
@@ -256,11 +250,11 @@ def test_sigkill_reaches_batch_step_by_default(endpoint):
     """
 
     script = "#!/bin/bash\nsleep infinity"
-    job_id = _submit_job_via_rest(script, name="sigkill_default")
+    job_id = _submit_job_via_rest(data_parser, script, name="sigkill_default")
 
     atf.wait_for_job_state(job_id, "RUNNING", fatal=True)
 
-    response = _send_signal_via_rest(job_id, "SIGKILL", endpoint)
+    response = _send_signal_via_rest(data_parser, job_id, "SIGKILL", endpoint)
     _assert_signal_accepted(response)
 
     assert atf.wait_for_job_state(

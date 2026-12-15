@@ -10,6 +10,7 @@ heterogeneous_jobs.shtml documents that a request to signal the hetjob
 leader applies to all of its components, and one to a component other than
 the leader only to that component.
 """
+
 import os
 
 import pytest
@@ -17,13 +18,17 @@ import requests
 
 import atf
 
+pytestmark = pytest.mark.slow
+
+# The DELETE endpoints and their flags are the same in every supported
+# data_parser, so test them all, all loaded by the same slurmrestd
+data_parsers = atf.get_supported_data_parsers()
+
 
 @pytest.fixture(scope="module", autouse=True)
 def setup():
-    global data_parser
-
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt")
-    atf.require_slurmrestd("slurmctld", None)
+    atf.require_slurmrestd("slurmctld", data_parsers)
     atf.require_nodes(5)
 
     # Only backfill starts hetjobs
@@ -36,20 +41,12 @@ def setup():
 
     atf.require_slurm_running()
 
-    # The DELETE endpoints and their flags are the same in every supported
-    # data_parser, so use the newest one this slurmrestd serves
-    paths = atf.request_slurmrestd("openapi/v3").json()["paths"]
-    data_parser = max(
-        {path.split("/")[2] for path in paths if path.startswith("/slurm/v")},
-        key=lambda version: [int(n) for n in version[1:].split(".")],
-    )
+
+def _rest_url(data_parser, path):
+    return f"{atf.properties['slurmrestd_url']}/slurm/{data_parser.name}/{path}"
 
 
-def _rest_url(path):
-    return f"{atf.properties['slurmrestd_url']}/slurm/{data_parser}/{path}"
-
-
-def _post_job_submit(script, components):
+def _post_job_submit(data_parser, script, components):
     """Submit a job via slurmrestd. components holds the extra fields of each
     job description, and a het job has more than one. Returns the job id."""
 
@@ -69,7 +66,7 @@ def _post_job_submit(script, components):
         request["jobs"] = job_descs
 
     response = requests.post(
-        _rest_url("job/submit"),
+        _rest_url(data_parser, "job/submit"),
         headers=atf.properties["slurmrestd-headers"],
         json=request,
         timeout=30,
@@ -81,7 +78,7 @@ def _post_job_submit(script, components):
     return job_id
 
 
-def _send_signal_via_rest(job_ids, signal, endpoint="batch", flags=None):
+def _send_signal_via_rest(data_parser, job_ids, signal, endpoint="batch", flags=None):
     """Send a signal through a REST DELETE endpoint.
 
     job_ids is one job identifier or a list of them; only the batch endpoint
@@ -100,7 +97,7 @@ def _send_signal_via_rest(job_ids, signal, endpoint="batch", flags=None):
         if flags is not None:
             params["flags"] = ",".join(flags)
         return requests.delete(
-            _rest_url(f"job/{job_ids[0]}"),
+            _rest_url(data_parser, f"job/{job_ids[0]}"),
             headers=atf.properties["slurmrestd-headers"],
             params=params,
             timeout=30,
@@ -110,7 +107,7 @@ def _send_signal_via_rest(job_ids, signal, endpoint="batch", flags=None):
     if flags is not None:
         body["flags"] = flags
     return requests.delete(
-        _rest_url("jobs"),
+        _rest_url(data_parser, "jobs"),
         headers=atf.properties["slurmrestd-headers"],
         json=body,
         timeout=30,
@@ -156,11 +153,11 @@ def _running_steps(job_id):
     ]
 
 
-def _submit_het_job_via_rest(script, num_components=3):
+def _submit_het_job_via_rest(data_parser, script, num_components=3):
     """Submit a het job via REST API. Returns (het_job_id, [component_ids])."""
 
     het_job_id = _post_job_submit(
-        script, [{"name": f"het_comp_{i}"} for i in range(num_components)]
+        data_parser, script, [{"name": f"het_comp_{i}"} for i in range(num_components)]
     )
     component_ids = atf.range_to_list(atf.get_job_parameter(het_job_id, "HetJobIdSet"))
     assert (
@@ -169,7 +166,7 @@ def _submit_het_job_via_rest(script, num_components=3):
     return het_job_id, component_ids
 
 
-def _submit_het_job_with_steps():
+def _submit_het_job_with_steps(data_parser):
     """Submit a het job in which every component runs a step of its own, and
     wait for all of the steps to run. Returns the component ids."""
 
@@ -180,7 +177,7 @@ def _submit_het_job_with_steps():
         "done\n"
         "while true; do sleep 1; done\n"
     )
-    het_job_id, component_ids = _submit_het_job_via_rest(script)
+    het_job_id, component_ids = _submit_het_job_via_rest(data_parser, script)
 
     for group in range(len(component_ids)):
         _wait_for_step_start(f"step_{group}")
@@ -189,7 +186,7 @@ def _submit_het_job_with_steps():
 
 
 @pytest.mark.parametrize("endpoint", ["batch", "single"])
-def test_signal_het_leader_reaches_all_components(endpoint):
+def test_signal_het_leader_reaches_all_components(data_parser, endpoint):
     """Test that signaling the het job leader is applied to every component.
 
     heterogeneous_jobs.shtml: "A request to cancel or otherwise signal a
@@ -202,10 +199,10 @@ def test_signal_het_leader_reaches_all_components(endpoint):
     Ticket 20622: Test signaling through slurmrestd DELETE endpoints.
     """
 
-    component_ids = _submit_het_job_with_steps()
+    component_ids = _submit_het_job_with_steps(data_parser)
 
     response = _send_signal_via_rest(
-        component_ids[0], "SIGTERM", endpoint, ["FULL_STEPS_ONLY"]
+        data_parser, component_ids[0], "SIGTERM", endpoint, ["FULL_STEPS_ONLY"]
     )
     _assert_signal_accepted(response)
 
@@ -225,7 +222,7 @@ def test_signal_het_leader_reaches_all_components(endpoint):
 
 
 @pytest.mark.parametrize("endpoint", ["batch", "single"])
-def test_cancel_het_component_alone(endpoint):
+def test_cancel_het_component_alone(data_parser, endpoint):
     """Test that cancelling a het component other than the leader cancels
     only that component.
 
@@ -236,9 +233,9 @@ def test_cancel_het_component_alone(endpoint):
     Ticket 20622: Test signaling through slurmrestd DELETE endpoints.
     """
 
-    component_ids = _submit_het_job_with_steps()
+    component_ids = _submit_het_job_with_steps(data_parser)
 
-    response = _send_signal_via_rest(component_ids[1], "SIGKILL", endpoint)
+    response = _send_signal_via_rest(data_parser, component_ids[1], "SIGKILL", endpoint)
     _assert_signal_accepted(response)
 
     assert atf.wait_for_job_state(

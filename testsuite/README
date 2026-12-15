@@ -860,6 +860,7 @@ test_112_21  Test slurmrestd slurm.conf and slurmdbd.conf requests
 test_112_22  Test slurmrestd topology requests of all data_parser versions
 test_112_23  Test slurmrestd signal flag routing, array tasks and job lists
 test_112_24  Test signaling hetjobs through the slurmrestd DELETE endpoints
+test_112_25  Test single-job DELETE endpoint signals and array task syntax
 
 test_113_#   Testing of sprio options.
 ======================================

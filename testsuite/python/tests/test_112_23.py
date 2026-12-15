@@ -20,6 +20,7 @@ The batch endpoint documents its flags field as "Filter jobs according to
 flags", while the single-job endpoint calls the same enum "Signalling flags".
 The tests use it for signalling on both endpoints, which is what it does.
 """
+
 import os
 
 import pytest
@@ -27,13 +28,17 @@ import requests
 
 import atf
 
+pytestmark = pytest.mark.slow
+
+# The DELETE endpoints and their flags are the same in every supported
+# data_parser, so test them all, all loaded by the same slurmrestd
+data_parsers = atf.get_supported_data_parsers()
+
 
 @pytest.fixture(scope="module", autouse=True)
 def setup():
-    global data_parser
-
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt")
-    atf.require_slurmrestd("slurmctld", None)
+    atf.require_slurmrestd("slurmctld", data_parsers)
     atf.require_nodes(5)
 
     # Only backfill starts hetjobs
@@ -46,20 +51,12 @@ def setup():
 
     atf.require_slurm_running()
 
-    # The DELETE endpoints and their flags are the same in every supported
-    # data_parser, so use the newest one this slurmrestd serves
-    paths = atf.request_slurmrestd("openapi/v3").json()["paths"]
-    data_parser = max(
-        {path.split("/")[2] for path in paths if path.startswith("/slurm/v")},
-        key=lambda version: [int(n) for n in version[1:].split(".")],
-    )
+
+def _rest_url(data_parser, path):
+    return f"{atf.properties['slurmrestd_url']}/slurm/{data_parser.name}/{path}"
 
 
-def _rest_url(path):
-    return f"{atf.properties['slurmrestd_url']}/slurm/{data_parser}/{path}"
-
-
-def _post_job_submit(script, components):
+def _post_job_submit(data_parser, script, components):
     """Submit a job via slurmrestd. components holds the extra fields of each
     job description, and a het job has more than one. Returns the job id."""
 
@@ -79,7 +76,7 @@ def _post_job_submit(script, components):
         request["jobs"] = job_descs
 
     response = requests.post(
-        _rest_url("job/submit"),
+        _rest_url(data_parser, "job/submit"),
         headers=atf.properties["slurmrestd-headers"],
         json=request,
         timeout=30,
@@ -91,19 +88,21 @@ def _post_job_submit(script, components):
     return job_id
 
 
-def _submit_job_via_rest(script, **job_fields):
+def _submit_job_via_rest(data_parser, script, **job_fields):
     """Submit a batch job via REST API. Returns job_id (int)."""
 
-    return _post_job_submit(script, [job_fields])
+    return _post_job_submit(data_parser, script, [job_fields])
 
 
-def _submit_array_job_via_rest(script, array_spec="1-3"):
+def _submit_array_job_via_rest(data_parser, script, array_spec="1-3"):
     """Submit an array job via REST API. Returns (array_job_id, [task_job_ids]).
 
     Waits for the array job to start running before resolving task IDs,
     since PENDING array tasks share a single job ID.
     """
-    array_job_id = _submit_job_via_rest(script, name="array_test", array=array_spec)
+    array_job_id = _submit_job_via_rest(
+        data_parser, script, name="array_test", array=array_spec
+    )
 
     atf.wait_for_job_state(array_job_id, "RUNNING", fatal=True)
 
@@ -118,11 +117,11 @@ def _submit_array_job_via_rest(script, array_spec="1-3"):
     return array_job_id, task_job_ids
 
 
-def _submit_het_job_via_rest(script, num_components=3):
+def _submit_het_job_via_rest(data_parser, script, num_components=3):
     """Submit a het job via REST API. Returns (het_job_id, [component_ids])."""
 
     het_job_id = _post_job_submit(
-        script, [{"name": f"het_comp_{i}"} for i in range(num_components)]
+        data_parser, script, [{"name": f"het_comp_{i}"} for i in range(num_components)]
     )
     component_ids = atf.range_to_list(atf.get_job_parameter(het_job_id, "HetJobIdSet"))
     assert (
@@ -131,7 +130,7 @@ def _submit_het_job_via_rest(script, num_components=3):
     return het_job_id, component_ids
 
 
-def _send_signal_via_rest(job_ids, signal, endpoint="batch", flags=None):
+def _send_signal_via_rest(data_parser, job_ids, signal, endpoint="batch", flags=None):
     """Send a signal through a REST DELETE endpoint.
 
     job_ids is one job identifier or a list of them; only the batch endpoint
@@ -150,7 +149,7 @@ def _send_signal_via_rest(job_ids, signal, endpoint="batch", flags=None):
         if flags is not None:
             params["flags"] = ",".join(flags)
         return requests.delete(
-            _rest_url(f"job/{job_ids[0]}"),
+            _rest_url(data_parser, f"job/{job_ids[0]}"),
             headers=atf.properties["slurmrestd-headers"],
             params=params,
             timeout=30,
@@ -160,7 +159,7 @@ def _send_signal_via_rest(job_ids, signal, endpoint="batch", flags=None):
     if flags is not None:
         body["flags"] = flags
     return requests.delete(
-        _rest_url("jobs"),
+        _rest_url(data_parser, "jobs"),
         headers=atf.properties["slurmrestd-headers"],
         json=body,
         timeout=30,
@@ -201,7 +200,7 @@ def _wait_for_script_start(job_id):
         pytest.param("single", ["FULL_JOB"], True, id="single_endpoint-FULL_JOB"),
     ],
 )
-def test_signal_flag_defaults(endpoint, flags, expect_terminated):
+def test_signal_flag_defaults(data_parser, endpoint, flags, expect_terminated):
     """Test that signal flags route to the correct target via REST endpoints.
 
     Uses a batch-only job (no srun steps) with SIGTERM, so only a flag that
@@ -217,11 +216,11 @@ def test_signal_flag_defaults(endpoint, flags, expect_terminated):
 
     # Batch-only job: no srun, just sleep. No steps exist to signal.
     script = "#!/bin/bash\ntouch started_$SLURM_JOB_ID\nsleep infinity"
-    job_id = _submit_job_via_rest(script, name="flag_routing")
+    job_id = _submit_job_via_rest(data_parser, script, name="flag_routing")
     _wait_for_script_start(job_id)
 
     # Send SIGTERM with the test's endpoint and flags
-    response = _send_signal_via_rest(job_id, "SIGTERM", endpoint, flags)
+    response = _send_signal_via_rest(data_parser, job_id, "SIGTERM", endpoint, flags)
     _assert_signal_accepted(response)
 
     if expect_terminated:
@@ -240,7 +239,7 @@ def test_signal_flag_defaults(endpoint, flags, expect_terminated):
 
 @pytest.mark.parametrize("job_type", ["regular", "array_task"])
 @pytest.mark.parametrize("endpoint", ["batch", "single"])
-def test_signal_matrix(job_type, endpoint):
+def test_signal_matrix(data_parser, job_type, endpoint):
     """Test SIGSTOP, SIGCONT and SIGTERM to a regular job or one array task.
 
     The STOPPED and RUNNING checks read the job state slurmctld reports, which
@@ -249,7 +248,7 @@ def test_signal_matrix(job_type, endpoint):
     ending the target shows delivery. An array task's siblings must keep
     running throughout; a regular job has none. Which processes each flag
     reaches is covered by test_signal_reaches_documented_processes in
-    test_112_10.
+    test_112_10 and test_112_25.
 
     Ticket 20622: Test signaling through slurmrestd DELETE endpoints.
     """
@@ -262,11 +261,11 @@ def test_signal_matrix(job_type, endpoint):
     script = "#!/bin/bash\ntouch started_$SLURM_JOB_ID\nsleep infinity"
 
     if job_type == "regular":
-        job_id = _submit_job_via_rest(script, name="signal_matrix")
+        job_id = _submit_job_via_rest(data_parser, script, name="signal_matrix")
         target_id = job_id
         sibling_ids = []
     else:  # array_task
-        array_job_id, task_ids = _submit_array_job_via_rest(script)
+        array_job_id, task_ids = _submit_array_job_via_rest(data_parser, script)
         target_id = task_ids[1]  # task 2
         sibling_ids = [task_ids[0], task_ids[2]]  # tasks 1 and 3
 
@@ -277,7 +276,7 @@ def test_signal_matrix(job_type, endpoint):
     _wait_for_script_start(target_id)
 
     # SIGSTOP the target
-    response = _send_signal_via_rest(target_id, "SIGSTOP", endpoint, flags)
+    response = _send_signal_via_rest(data_parser, target_id, "SIGSTOP", endpoint, flags)
     _assert_signal_accepted(response)
 
     assert atf.wait_for_job_state(
@@ -292,14 +291,14 @@ def test_signal_matrix(job_type, endpoint):
         )
 
     # SIGCONT the target
-    response = _send_signal_via_rest(target_id, "SIGCONT", endpoint, flags)
+    response = _send_signal_via_rest(data_parser, target_id, "SIGCONT", endpoint, flags)
     _assert_signal_accepted(response)
 
     assert atf.wait_for_job_state(
         target_id, "RUNNING"
     ), f"Target {target_id} should resume to RUNNING after SIGCONT"
 
-    response = _send_signal_via_rest(target_id, "SIGTERM", endpoint, flags)
+    response = _send_signal_via_rest(data_parser, target_id, "SIGTERM", endpoint, flags)
     _assert_signal_accepted(response)
 
     # Neither scancel.1 nor the REST reference documents which terminal state a
@@ -316,37 +315,7 @@ def test_signal_matrix(job_type, endpoint):
         )
 
 
-@pytest.mark.parametrize("endpoint", ["batch", "single"])
-def test_signal_array_task_by_array_syntax(endpoint):
-    """Test that the jobid_taskid form signals only that array task.
-
-    scancel.1: "If the job ID of a job array is specified with an array ID
-    value then only that job array element will be signaled."
-
-    Ticket 20622: Test signaling through slurmrestd DELETE endpoints.
-    """
-
-    script = "#!/bin/bash\ntouch started_$SLURM_JOB_ID\nsrun sleep infinity"
-    array_job_id, task_job_ids = _submit_array_job_via_rest(script)
-    _wait_for_script_start(task_job_ids[1])
-
-    response = _send_signal_via_rest(
-        f"{array_job_id}_2", "SIGTERM", endpoint, ["FULL_JOB"]
-    )
-    _assert_signal_accepted(response)
-
-    assert atf.wait_for_job_state(
-        task_job_ids[1], "DONE"
-    ), f"Task 2 ({task_job_ids[1]}) should end when addressed as {array_job_id}_2"
-
-    for task_job_id in (task_job_ids[0], task_job_ids[2]):
-        state = atf.get_job_parameter(task_job_id, "JobState")
-        assert (
-            state == "RUNNING"
-        ), f"Task {task_job_id} should be untouched by {array_job_id}_2, is {state}"
-
-
-def test_multiple_job_signals():
+def test_multiple_job_signals(data_parser):
     """Test signaling several jobs in one request to the batch endpoint.
 
     One SIGTERM request lists a regular job and one array task, and must end
@@ -358,14 +327,18 @@ def test_multiple_job_signals():
     script = "#!/bin/bash\ntouch started_$SLURM_JOB_ID\nsrun sleep infinity"
     job_ids = []
 
-    regular_job_id = _submit_job_via_rest(script, name="regular_job")
+    regular_job_id = _submit_job_via_rest(data_parser, script, name="regular_job")
     job_ids.append(regular_job_id)
 
-    array_job_id, array_task_ids = _submit_array_job_via_rest(script, array_spec="1-2")
+    array_job_id, array_task_ids = _submit_array_job_via_rest(
+        data_parser, script, array_spec="1-2"
+    )
     array_task1_id, array_task2_id = array_task_ids
     job_ids.extend(array_task_ids)
 
-    het_job_id, het_comp_ids = _submit_het_job_via_rest(script, num_components=2)
+    het_job_id, het_comp_ids = _submit_het_job_via_rest(
+        data_parser, script, num_components=2
+    )
     job_ids.extend(het_comp_ids)
 
     for jid in job_ids:
@@ -375,7 +348,7 @@ def test_multiple_job_signals():
 
     # Terminate a subset in a single request: regular job and array task 1
     response = _send_signal_via_rest(
-        [regular_job_id, array_task1_id], "SIGTERM", "batch", ["FULL_JOB"]
+        data_parser, [regular_job_id, array_task1_id], "SIGTERM", "batch", ["FULL_JOB"]
     )
     _assert_signal_accepted(response)
 
