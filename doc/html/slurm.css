@@ -10,7 +10,7 @@ body:before {
 	display: block;
 	width: 100%;
 	height: 0;
-	padding-top: 91.8%;
+	padding-top: 100%;
 	background: url("slurm_logo.png") no-repeat 0 0;
 	background-size: contain;
 	text-indent: -99999em;
@@ -32,6 +32,7 @@ body:before {
 	font-size: 18px;
 	font-weight: 600;
 	margin-top: .5em;
+	margin-bottom: 1.5em;
 	line-height: 1.2em;
 	font-family: 'Ubuntu', 'Source Sans Pro', Helvetica, Arial, sans-serif;
 }
@@ -77,13 +78,6 @@ body:before {
 /* ELEMENT: Google Custom Search */
 /* ---------------------------- */
 
-.slurm-search {
-	background: #FCFCFC;
-	border-bottom: 1px solid #D8D8D8;
-	padding: 14px 0 10px;
-	height: 70px;
-}
-
 #cse * {
 	box-sizing: content-box;
 	overflow: visible;
@@ -99,6 +93,10 @@ body:before {
 
 .gsc-control-cse {
 	padding: 0 !important;
+}
+
+.gsc-control-wrapper-cse {
+        background: #fcfcfc;
 }
 
 
@@ -121,17 +119,6 @@ body:before {
 /* Large Size */
 @media screen and (min-width: 54em) {
 
-	body:after {
-		position: absolute;
-		top: 0;
-		width: 100%;
-		height: 70px;
-		content: "";
-		background: linear-gradient(to right, #F5F5F5 0, #F5F5F5 50%, #FCFCFC 50%, #FCFCFC 100%);
-		z-index: -1;
-		border-bottom: 1px solid #D8D8D8;
-	}
-
 	.site-header {
 		float: left;
 		width: 360px;
@@ -144,8 +131,6 @@ body:before {
 
 	.site-masthead {
 		overflow: hidden;
-		border-bottom: 1px solid #D8D8D8;
-		background: #F5F5F5;
 		height: 70px
 	}
 
