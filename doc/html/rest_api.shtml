@@ -3,7 +3,7 @@
     <div class="app-desc">API to access and control Slurm</div>
     <div class="app-desc">More information: <a href="https://www.schedmd.com/">https://www.schedmd.com/</a></div>
     <div class="app-desc">Contact Info: <a href="sales@schedmd.com">sales@schedmd.com</a></div>
-    <div class="app-desc">Version: Slurm-26.11.0</div>
+    <div class="app-desc">Version: Slurm-26.11.1</div>
     <div class="app-desc">BasePath:</div>
     <div class="license-info">Apache 2.0</div>
     <div class="license-url">https://www.apache.org/licenses/LICENSE-2.0.html</div>
@@ -4797,6 +4797,7 @@
     "tres_used" : "tres_used",
     "effective_cpus" : 7,
     "instance_type" : "instance_type",
+    "parameters" : [ "parameters", "parameters" ],
     "cert_flags" : [ "TOKEN_SET", "TOKEN_SET" ],
     "res_cores_per_gpu" : 6,
     "boards" : 0,
@@ -4931,6 +4932,7 @@
     "tres_used" : "tres_used",
     "effective_cpus" : 7,
     "instance_type" : "instance_type",
+    "parameters" : [ "parameters", "parameters" ],
     "cert_flags" : [ "TOKEN_SET", "TOKEN_SET" ],
     "res_cores_per_gpu" : 6,
     "boards" : 0,
@@ -5162,6 +5164,7 @@
     "tres_used" : "tres_used",
     "effective_cpus" : 7,
     "instance_type" : "instance_type",
+    "parameters" : [ "parameters", "parameters" ],
     "cert_flags" : [ "TOKEN_SET", "TOKEN_SET" ],
     "res_cores_per_gpu" : 6,
     "boards" : 0,
@@ -5296,6 +5299,7 @@
     "tres_used" : "tres_used",
     "effective_cpus" : 7,
     "instance_type" : "instance_type",
+    "parameters" : [ "parameters", "parameters" ],
     "cert_flags" : [ "TOKEN_SET", "TOKEN_SET" ],
     "res_cores_per_gpu" : 6,
     "boards" : 0,
@@ -19963,7 +19967,7 @@
         <div class="param-enum-header">Enum:</div>
 
 <div class="param">cpu_frequency (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Requested CPU frequency range <p1>[-p2][:p3] </p1></div>
-<div class="param">cpus_per_tres (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Semicolon delimited list of TRES=# values values indicating how many CPUs should be allocated for each specified TRES (currently only used for gres/gpu) </div>
+<div class="param">cpus_per_tres (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES indicating how many CPUs should be allocated for each specified TRES (e.g. "gres/gpu=4"; currently only used for gres/gpu) </div>
 <div class="param">crontab (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_cron_entry">v0.0.46_cron_entry</a></span>  </div>
 <div class="param">deadline (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Latest time that the job may start (UNIX timestamp) (UNIX timestamp or time string recognized by Slurm (e.g., '[MM/DD[/YY]-]HH:MM[:SS]')) format: int64</div>
 <div class="param">delay_boot (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Number of seconds after job eligible start that nodes will be rebooted to satisfy feature specification format: int64</div>
@@ -19990,7 +19994,7 @@
 <div class="param">memory_binding_type (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">array[String]</a></span> Method for binding tasks to memory </div>
         <div class="param-enum-header">Enum:</div>
 
-<div class="param">memory_per_tres (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Semicolon delimited list of TRES=# values indicating how much memory in megabytes should be allocated for each specified TRES (currently only used for gres/gpu) </div>
+<div class="param">memory_per_tres (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES indicating how much memory in mebibytes should be allocated for each specified TRES (e.g. "gres/gpu=1024"; currently only used for gres/gpu) </div>
 <div class="param">memory_update_margin (optional)</div><div class="param-desc"><span class="param-type"><a href="#integer">Integer</a></span> Auto-reduce memory margin percent format: int32</div>
 <div class="param">memory_update_delay (optional)</div><div class="param-desc"><span class="param-type"><a href="#integer">Integer</a></span> Auto-reduce memory delay in minutes format: int32</div>
 <div class="param">name (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Job name </div>
@@ -20030,10 +20034,10 @@
 <div class="param">time_minimum (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint32_no_val_struct">v0.0.46_uint32_no_val_struct</a></span>  </div>
 <div class="param">tres_bind (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Task to TRES binding directives </div>
 <div class="param">tres_freq (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> TRES frequency directives </div>
-<div class="param">tres_per_job (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES=# values to be allocated for every job </div>
-<div class="param">tres_per_node (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES=# values to be allocated for every node </div>
-<div class="param">tres_per_socket (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES=# values to be allocated for every socket </div>
-<div class="param">tres_per_task (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES=# values to be allocated for every task </div>
+<div class="param">tres_per_job (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES counts to be allocated for every job (e.g. "gres/gpu=2") </div>
+<div class="param">tres_per_node (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES counts to be allocated for every node (e.g. "gres/gpu=2") </div>
+<div class="param">tres_per_socket (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES counts to be allocated for every socket (e.g. "gres/gpu=2") </div>
+<div class="param">tres_per_task (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES counts to be allocated for every task (e.g. "cpu=4,gres/gpu=1") </div>
 <div class="param">user_id (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> User ID that owns the job </div>
 <div class="param">user (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Used ID to run the job as </div>
 <div class="param">wait_all_nodes (optional)</div><div class="param-desc"><span class="param-type"><a href="#boolean">Boolean</a></span> If true, wait to start until after all nodes have booted </div>
@@ -20117,7 +20121,7 @@
 <div class="param">cpu_frequency_minimum (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint32_no_val_struct">v0.0.46_uint32_no_val_struct</a></span>  </div>
 <div class="param">cpu_frequency_maximum (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint32_no_val_struct">v0.0.46_uint32_no_val_struct</a></span>  </div>
 <div class="param">cpu_frequency_governor (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint32_no_val_struct">v0.0.46_uint32_no_val_struct</a></span>  </div>
-<div class="param">cpus_per_tres (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Semicolon delimited list of TRES=# values indicating how many CPUs should be allocated for each specified TRES (currently only used for gres/gpu) </div>
+<div class="param">cpus_per_tres (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES indicating how many CPUs should be allocated for each specified TRES (e.g. "gres/gpu=4"; currently only used for gres/gpu) </div>
 <div class="param">cron (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Time specification for scrontab job </div>
 <div class="param">deadline (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint64_no_val_struct">v0.0.46_uint64_no_val_struct</a></span>  </div>
 <div class="param">delay_boot (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint32_no_val_struct">v0.0.46_uint32_no_val_struct</a></span>  </div>
@@ -20158,7 +20162,7 @@
 <div class="param">max_nodes (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint32_no_val_struct">v0.0.46_uint32_no_val_struct</a></span>  </div>
 <div class="param">max_pids (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint32_no_val_struct">v0.0.46_uint32_no_val_struct</a></span>  </div>
 <div class="param">mcs_label (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Multi-Category Security label on the job </div>
-<div class="param">memory_per_tres (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Semicolon delimited list of TRES=# values indicating how much memory in megabytes should be allocated for each specified TRES (currently only used for gres/gpu) </div>
+<div class="param">memory_per_tres (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES indicating how much memory in mebibytes should be allocated for each specified TRES (e.g. "gres/gpu=1024"; currently only used for gres/gpu) </div>
 <div class="param">memory_update_delay (optional)</div><div class="param-desc"><span class="param-type"><a href="#integer">Integer</a></span> Auto-reduce memory delay in minutes format: int32</div>
 <div class="param">memory_update_margin (optional)</div><div class="param-desc"><span class="param-type"><a href="#integer">Integer</a></span> Auto-reduce memory margin percent format: int32</div>
 <div class="param">name (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Job name </div>
@@ -20225,10 +20229,10 @@
 <div class="param">threads_per_core (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint16_no_val_struct">v0.0.46_uint16_no_val_struct</a></span>  </div>
 <div class="param">tres_bind (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Task to TRES binding directives </div>
 <div class="param">tres_freq (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> TRES frequency directives </div>
-<div class="param">tres_per_job (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES=# values to be allocated per job </div>
-<div class="param">tres_per_node (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES=# values to be allocated per node </div>
-<div class="param">tres_per_socket (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES=# values to be allocated per socket </div>
-<div class="param">tres_per_task (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES=# values to be allocated per task </div>
+<div class="param">tres_per_job (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES counts to be allocated per job (e.g. "gres/gpu=2") </div>
+<div class="param">tres_per_node (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES counts to be allocated per node (e.g. "gres/gpu=2") </div>
+<div class="param">tres_per_socket (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES counts to be allocated per socket (e.g. "gres/gpu=2") </div>
+<div class="param">tres_per_task (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Comma-separated list of TRES counts to be allocated per task (e.g. "cpu=4,gres/gpu=1") </div>
 <div class="param">tres_req_str (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> TRES requested by the job </div>
 <div class="param">tres_alloc_str (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> TRES used by the job </div>
 <div class="param">user_id (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> User ID that owns the job format: int64</div>
@@ -20393,7 +20397,7 @@
 <div class="param">last_busy (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint64_no_val_struct">v0.0.46_uint64_no_val_struct</a></span>  </div>
 <div class="param">max_drained_tres (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Per-TRES limit on drained TRES before the node itself is drained </div>
 <div class="param">mcs_label (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Multi-Category Security label </div>
-<div class="param">specialized_memory (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Combined memory limit, in MB, for Slurm compute node daemons format: int64</div>
+<div class="param">specialized_memory (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Combined memory limit, in MiB, for Slurm compute node daemons format: int64</div>
 <div class="param">name (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> NodeName </div>
 <div class="param">next_state_after_reboot (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">array[String]</a></span> The state the node will be assigned after rebooting </div>
         <div class="param-enum-header">Enum:</div>
@@ -20405,9 +20409,10 @@
 
 <div class="param">operating_system (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Operating system reported by the node </div>
 <div class="param">owner (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> User allowed to run jobs on this node (unset if no restriction) </div>
+<div class="param">parameters (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">array[String]</a></span>  </div>
 <div class="param">partitions (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">array[String]</a></span>  </div>
 <div class="param">port (optional)</div><div class="param-desc"><span class="param-type"><a href="#integer">Integer</a></span> TCP port number of the slurmd format: int32</div>
-<div class="param">real_memory (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Total memory in MB on the node format: int64</div>
+<div class="param">real_memory (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Total memory in MiB on the node format: int64</div>
 <div class="param">res_cores_per_gpu (optional)</div><div class="param-desc"><span class="param-type"><a href="#integer">Integer</a></span> Number of CPU cores per GPU restricted to GPU jobs format: int32</div>
 <div class="param">comment (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Arbitrary comment </div>
 <div class="param">reason (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Describes why the node is in a "DOWN", "DRAINED", "DRAINING", "FAILING" or "FAIL" state </div>
@@ -20416,14 +20421,14 @@
 <div class="param">resume_after (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint64_no_val_struct">v0.0.46_uint64_no_val_struct</a></span>  </div>
 <div class="param">reservation (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Name of reservation containing this node </div>
 <div class="param">suspend_time (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint32_no_val_struct">v0.0.46_uint32_no_val_struct</a></span>  </div>
-<div class="param">alloc_memory (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Total memory in MB currently allocated for jobs format: int64</div>
+<div class="param">alloc_memory (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Total memory in MiB currently allocated for jobs format: int64</div>
 <div class="param">alloc_cpus (optional)</div><div class="param-desc"><span class="param-type"><a href="#integer">Integer</a></span> Total number of CPUs currently allocated for jobs format: int32</div>
 <div class="param">alloc_idle_cpus (optional)</div><div class="param-desc"><span class="param-type"><a href="#integer">Integer</a></span> Total number of idle CPUs format: int32</div>
 <div class="param">tres_used (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Trackable resources currently allocated for jobs </div>
 <div class="param">slurmd_start_time (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint64_no_val_struct">v0.0.46_uint64_no_val_struct</a></span>  </div>
 <div class="param">sockets (optional)</div><div class="param-desc"><span class="param-type"><a href="#integer">Integer</a></span> Number of physical processor sockets/chips on the node format: int32</div>
 <div class="param">threads (optional)</div><div class="param-desc"><span class="param-type"><a href="#integer">Integer</a></span> Number of logical threads in a single physical core format: int32</div>
-<div class="param">temporary_disk (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Total size in MB of temporary disk storage in TmpFS format: int64</div>
+<div class="param">temporary_disk (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Total size in MiB of temporary disk storage in TmpFS format: int64</div>
 <div class="param">weight (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Weight of the node for scheduling purposes format: int64</div>
 <div class="param">topology (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Topology </div>
 <div class="param">tres (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Configured trackable resources </div>
