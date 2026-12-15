@@ -5707,7 +5707,7 @@ static int _dump_job_rlimit(const parser_t *const parser, void *obj,
 {
 	job_desc_msg_t *job = obj;
 	uint64_t limit = NO_VAL64;
-	const char *str_limit = getenvp(job->environment, "SLURM_RLIMIT_CPU");
+	const char *str_limit = getenvp(job->environment, name);
 	int rc = SLURM_SUCCESS;
 
 	if (str_limit) {
