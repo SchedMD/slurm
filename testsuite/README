@@ -1554,9 +1554,10 @@ test_179_1   Test that rejected Lua option assignments are logged
 test_180_#   Testing daemon HTTP endpoints.
 ============================================
 test_180_1   Test slurmctld, slurmd, and slurmdbd HTTP endpoint connection reuse
-test_180_2   Test slurmdbd HTTP content, authentication, and versioned replies
+test_180_2   Test slurmdbd HTTP probes, endpoint index, and verbose readiness
 test_180_3   Test slurmctld and slurmd HTTP probes and endpoint index
 test_180_4   Test slurmctld /readyz?verbose authentication
+test_180_5   Test slurmdbd /conf and /diag replies of all data_parser versions
 
 test_181_#   Testing of RequeueExit and RequeueExitHold.
 ========================================================
