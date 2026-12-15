@@ -429,9 +429,4 @@ extern void stepd_destroy_ns_fd_map(void *x);
  */
 extern int stepd_get_bpf_token(int fd, uint16_t protocol_version);
 
-/*
- * Relay message to stepd.
- */
-extern int stepd_relay_msg(int fd, slurm_msg_t *msg, uint16_t protocol_version);
-
 #endif /* _STEPD_API_H */
