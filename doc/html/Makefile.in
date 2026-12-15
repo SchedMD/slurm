@@ -601,7 +601,6 @@ html_assets = \
 	reset.css \
 	openapi.css \
 	slurm_logo.png \
-	schedmd.png \
 	slurm.css \
 	squeue_color.png \
 	style.css \

@@ -40,12 +40,6 @@
 					<span class="slurm-logo">Slurm Workload Manager</span>
 				</a>
 			</h1>
-			<div class="site-masthead__title">
-				<a href="https://www.schedmd.com/" rel="home">
-					<span class="site-logo">SchedMD</span>
-				</a>
-			</div>
-
 			<button class="site-masthead__trigger menu-trigger" type="button" role="button" aria-label="Toggle Navigation"><span class="menu-trigger__lines"></span></button>
 		</div>
 
