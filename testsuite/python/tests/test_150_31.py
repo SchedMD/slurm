@@ -26,6 +26,11 @@ def setup():
         component="sbin/slurmd",
         reason="slurmd waits for forwards before freeing a request since 27.05",
     )
+    atf.require_version(
+        (26, 5),
+        component="config.h",
+        reason="Issue 50737: The client needs conn_t, which libslurm has since 26.05",
+    )
     atf.require_auto_config()
     atf.require_nodes(2)
     atf.require_slurm_running()
