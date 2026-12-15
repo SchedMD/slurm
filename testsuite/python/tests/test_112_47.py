@@ -3117,6 +3117,162 @@ def reservation(setup):
     )
 
 
+def _get_slurmdb_jobs(path, params=None):
+    """GET a slurmdb jobs endpoint and return the job records"""
+    response = requests.get(
+        f"{atf.properties['slurmrestd_url'].rstrip('/')}/slurmdb/v0.0.47/{path}",
+        headers=atf.properties["slurmrestd-headers"],
+        params=params,
+        timeout=30,
+    )
+    assert response.ok, f"GET {path} {params}: {response.status_code} {response.text}"
+    body = response.json()
+    assert not body["errors"], f"GET {path} {params}: errors: {body['errors']}"
+    return body["jobs"]
+
+
+def test_jobs_truncate_usage_time(non_admin):
+    """slurmdb jobs endpoints do not truncate times unless truncate_usage_time is set"""
+    # Runs after test_jobs, which expects slurmctld to list only its own jobs.
+
+    # A finished job to check its times against query windows.
+    done_id = atf.submit_job_sbatch('--wrap "sleep 4"', fatal=True)
+    atf.wait_for_job_accounted(done_id, "State", "COMPLETED", fatal=True)
+    done = _get_slurmdb_jobs(f"job/{done_id}")[0]
+    start, end = done["time"]["start"], done["time"]["end"]
+    assert start and end, f"Job {done_id} should have start and end times"
+    later = int(time.time()) + 60
+    windows = (
+        # The job started before the window.
+        {"start_time": start + 2, "end_time": later},
+        # The job ended after the window.
+        {"start_time": start - 60, "end_time": start + 1},
+        # The job ran inside the window.
+        {"start_time": start - 60, "end_time": later},
+    )
+
+    # Like sacct, neither no flag nor an unrelated flag truncates.
+    for window in windows:
+        for params in ({}, {"skip_steps": "true"}, {"show_duplicates": "true"}):
+            jobs = _get_slurmdb_jobs("jobs", {**window, **params})
+            job = next((j for j in jobs if j["job_id"] == done_id), None)
+            assert job, f"Job {done_id} should match {window} {params}"
+            got = (job["time"]["start"], job["time"]["end"])
+            assert got == (start, end), (
+                f"Job {done_id} times should not be truncated by {window} "
+                f"{params}, got {got} instead of {(start, end)}"
+            )
+
+    # Like sacct -T, truncate_usage_time clamps the times to the window.
+    for window in windows:
+        want = (max(start, window["start_time"]), min(end, window["end_time"]))
+        for params in ({}, {"skip_steps": "true"}):
+            jobs = _get_slurmdb_jobs(
+                "jobs", {**window, **params, "truncate_usage_time": "true"}
+            )
+            job = next((j for j in jobs if j["job_id"] == done_id), None)
+            assert job, f"Job {done_id} should match {window} {params}"
+            got = (job["time"]["start"], job["time"]["end"])
+            assert got == want, (
+                f"Job {done_id} times should be truncated to {want} by "
+                f"{window} {params}, got {got}"
+            )
+
+    # A running job has no end time until a query truncates it to now.
+    run_id = atf.submit_job_sbatch('--wrap "sleep infinity"', fatal=True)
+    atf.wait_for_job_accounted(run_id, fatal=True)
+    for path, params in (
+        (f"job/{run_id}", {}),
+        (f"job/{run_id}", {"skip_steps": "true"}),
+        ("jobs", {}),
+        ("jobs", {"job_name": "wrap"}),
+    ):
+        jobs = _get_slurmdb_jobs(path, params)
+        job = next((j for j in jobs if j["job_id"] == run_id), None)
+        assert job, f"Job {run_id} should be returned by {path} {params}"
+        assert (
+            job["time"]["end"] == 0
+        ), f"Job {run_id} end should not be truncated by {path} {params}"
+
+    for path in (f"job/{run_id}", "jobs"):
+        before = int(time.time())
+        jobs = _get_slurmdb_jobs(path, {"truncate_usage_time": "true"})
+        after = int(time.time())
+        job = next((j for j in jobs if j["job_id"] == run_id), None)
+        assert job, f"Job {run_id} should be returned by {path}"
+        end = job["time"]["end"]
+        assert before - 2 <= end <= after + 2, (
+            f"Job {run_id} end should be truncated to now by {path}, "
+            f"got {end} outside {before}..{after}"
+        )
+
+    # Like sacct -T, truncate_usage_time also clamps a running job to an
+    # explicit window, which must have ended to tell it apart from now.
+    for _ in atf.timer(fatal=True):
+        run_start = _get_slurmdb_jobs(f"job/{run_id}")[0]["time"]["start"]
+        if run_start and time.time() > run_start + 2:
+            break
+    window = {"start_time": run_start + 1, "end_time": run_start + 2}
+    for params, want in (
+        ({}, (run_start, 0)),
+        ({"truncate_usage_time": "true"}, (run_start + 1, run_start + 2)),
+    ):
+        jobs = _get_slurmdb_jobs("jobs", {**window, **params})
+        job = next((j for j in jobs if j["job_id"] == run_id), None)
+        assert job, f"Job {run_id} should match {window} {params}"
+        got = (job["time"]["start"], job["time"]["end"])
+        assert (
+            got == want
+        ), f"Job {run_id} times should be {want} with {window} {params}, got {got}"
+
+
+def test_jobs_duplicates(non_admin):
+    """slurmdb jobs endpoints only return duplicate records with show_duplicates"""
+
+    def records(path, params):
+        jobs = _get_slurmdb_jobs(path, params)
+        return [j for j in jobs if j["job_id"] == job_id]
+
+    # A requeued job has a record for each run.
+    job_id = atf.submit_job_sbatch('--requeue --wrap "sleep infinity"', fatal=True)
+    atf.wait_for_job_state(job_id, "RUNNING", fatal=True)
+    atf.run_command(
+        f"scontrol requeue {job_id}", user=atf.properties["slurm-user"], fatal=True
+    )
+    for t in atf.timer(fatal=True):
+        dups = records(f"job/{job_id}", {"show_duplicates": "true"})
+        if len(dups) >= 2:
+            break
+
+    # A requeue always gives the new record a later submit time.
+    newest = max(r["time"]["submission"] for r in dups)
+
+    # Like sacct, only the newest record is returned unless duplicates are
+    # requested.
+    for path, params in (
+        (f"job/{job_id}", {}),
+        (f"job/{job_id}", {"skip_steps": "true"}),
+        ("jobs", {"step": str(job_id)}),
+        ("jobs", {"step": str(job_id), "skip_steps": "true"}),
+    ):
+        jobs = records(path, params)
+        assert (
+            len(jobs) == 1
+        ), f"{path} {params} should return 1 record, got {len(jobs)}"
+        submitted = jobs[0]["time"]["submission"]
+        assert submitted == newest, (
+            f"{path} {params} should return the newest record, submitted at "
+            f"{newest}, got the one submitted at {submitted}"
+        )
+
+    for path, params in (
+        (f"job/{job_id}", {"show_duplicates": "true"}),
+        ("jobs", {"step": str(job_id), "show_duplicates": "true"}),
+    ):
+        found = len(records(path, params))
+        assert found >= 2, f"{path} {params} should return 2 or more, got {found}"
+
+
 def test_jobs_post_empty_modify_returns_200(slurmdb, admin_level):
     """POST of a slurmdb job modify with no modifiable field returns HTTP 200 with a warning, not HTTP 304."""
     # Runs after test_jobs, which expects slurmctld to list only its own jobs.

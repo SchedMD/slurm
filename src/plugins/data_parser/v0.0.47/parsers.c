@@ -11165,7 +11165,8 @@ static const parser_t PARSER_ARRAY(JOB_SUBMIT_REQ)[] = {
 static const flag_bit_t PARSER_FLAG_ARRAY(JOB_CONDITION_FLAGS)[] = {
 	add_flag(JOBCOND_FLAG_DUP, "show_duplicates", false, "Include duplicate job entries"),
 	add_flag(JOBCOND_FLAG_NO_STEP, "skip_steps", false, "Exclude job step details"),
-	add_flag(JOBCOND_FLAG_NO_TRUNC, "disable_truncate_usage_time", false, "Do not truncate the time to usage_start and usage_end"),
+	add_flag(JOBCOND_FLAG_TRUNC, "truncate_usage_time", false, "Truncate job start and end times to the query time window"),
+	add_flag_removed_hidden("disable_truncate_usage_time", SLURM_27_05_PROTOCOL_VERSION),
 	add_flag(JOBCOND_FLAG_RUNAWAY, "run_away_jobs", true, "Only show runaway jobs"),
 	add_flag(JOBCOND_FLAG_WHOLE_HETJOB, "whole_hetjob", false, "Include details on all hetjob components"),
 	add_flag(JOBCOND_FLAG_NO_WHOLE_HETJOB, "disable_whole_hetjob", false, "Only show details on specified hetjob components"),
