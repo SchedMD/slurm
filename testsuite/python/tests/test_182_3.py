@@ -1,7 +1,7 @@
 ############################################################################
 # Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 ############################################################################
-"""Test job KV output and updates through slurmrestd v0.0.46."""
+"""Test job KV output and updates through slurmrestd."""
 
 import json
 import shlex
@@ -10,19 +10,22 @@ import pytest
 
 import atf
 
-pytestmark = pytest.mark.slow
+pytestmark = [
+    pytest.mark.slow,
+    pytest.mark.min_data_parser(
+        46, reason="Issue 51034: The job KV was added in v0.0.46"
+    ),
+]
+
+# The data_parser versions to test, all loaded by the same slurmrestd
+data_parsers = atf.get_supported_data_parsers()
 
 local_user_name = atf.get_user_name()
 
 
 @pytest.fixture(scope="module", autouse=True)
 def setup():
-    atf.require_version(
-        (26, 11),
-        "sbin/slurmrestd",
-        reason="Issue 51034: The job KV was added in v0.0.46 (26.11)",
-    )
-    atf.require_slurmrestd("slurmctld,slurmdbd", "v0.0.46")
+    atf.require_slurmrestd("slurmctld,slurmdbd", data_parsers)
 
     atf.require_accounting(modify=True)
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt")
@@ -34,13 +37,13 @@ def setup():
 
 
 @pytest.fixture(scope="function")
-def slurm(setup):
-    yield atf.openapi_data_parser("v0.0.46").slurm
+def slurm(data_parser):
+    yield data_parser.slurm
 
 
 @pytest.fixture(scope="function")
-def slurmdb(setup):
-    yield atf.openapi_data_parser("v0.0.46").slurmdb
+def slurmdb(data_parser):
+    yield data_parser.slurmdb
 
 
 def _delete_user(delete_args):
@@ -117,26 +120,25 @@ def get_kv(slurmdb, job_id, show_kv=True):
     return response.jobs[0].kv
 
 
-def post_kv(slurmdb, job_id, kv):
+def post_kv(data_parser, job_id, kv):
     """Set a job's KV through slurmdbd, and return the REST errors."""
-    from openapi_client_v0046.exceptions import ApiException
-    from openapi_client_v0046.models.job_modify import JobModify
-
     try:
-        response = slurmdb.post_job(str(job_id), job_modify=JobModify(kv=kv))
-    except ApiException as e:
+        response = data_parser.slurmdb.post_job(
+            str(job_id), job_modify=data_parser.models.JobModify(kv=kv)
+        )
+    except data_parser.openapi_client.ApiException as e:
         return [e]
     return response.errors
 
 
-def test_job_kv_modify(slurmdb, non_admin):
+def test_job_kv_modify(data_parser, slurmdb, non_admin):
     """Verify slurmrestd sets and clears the KV of an ended job only."""
 
     job_id = atf.submit_job_sbatch("--wrap 'sleep infinity'", fatal=True)
     atf.wait_for_job_state(job_id, "RUNNING", fatal=True)
     atf.wait_for_job_accounted(job_id, fatal=True)
 
-    errors = post_kv(slurmdb, job_id, {"a": "running"})
+    errors = post_kv(data_parser, job_id, {"a": "running"})
     assert errors, "slurmrestd should refuse to set the KV of a running job"
     assert get_kv(slurmdb, job_id) == {}, "A refused update should leave KV alone"
 
@@ -144,19 +146,19 @@ def test_job_kv_modify(slurmdb, non_admin):
     atf.wait_for_job_accounted(job_id, field="End", value=r"\d", fatal=True)
 
     kv = {"a": "ended", "nested": {"b": [1, None]}}
-    errors = post_kv(slurmdb, job_id, kv)
+    errors = post_kv(data_parser, job_id, kv)
     assert not errors, f"slurmrestd should set the KV of an ended job: {errors}"
     assert get_kv(slurmdb, job_id) == kv, "REST should return the KV just set"
     assert (
         get_kv(slurmdb, job_id, show_kv=False) == {}
     ), "REST should only return the KV with show_kv"
 
-    errors = post_kv(slurmdb, job_id, {})
+    errors = post_kv(data_parser, job_id, {})
     assert not errors, f"slurmrestd should clear the KV of an ended job: {errors}"
     assert get_kv(slurmdb, job_id) == {}, "An empty object should clear the KV"
 
 
-def test_job_kv_modify_not_owner(slurmdb, non_admin):
+def test_job_kv_modify_not_owner(data_parser, slurmdb, non_admin):
     """Verify slurmrestd refuses to set the KV of another user's ended job."""
 
     job_id = atf.submit_job_sbatch(
@@ -164,7 +166,7 @@ def test_job_kv_modify_not_owner(slurmdb, non_admin):
     )
     atf.wait_for_job_accounted(job_id, field="End", value=r"\d", fatal=True)
 
-    errors = post_kv(slurmdb, job_id, {"a": 1})
+    errors = post_kv(data_parser, job_id, {"a": 1})
     assert errors, "slurmrestd should refuse to set the KV of another user's job"
 
     # Like the batch script, KV is private to the owner, a coordinator or an
@@ -179,28 +181,29 @@ def test_job_kv_modify_not_owner(slurmdb, non_admin):
     ], f"A refused update should leave KV alone: {output!r}"
 
 
-def test_job_modify_keeps_kv(slurmdb, non_admin):
+def test_job_modify_keeps_kv(data_parser, slurmdb, non_admin):
     """Verify a REST update of another job field leaves KV alone."""
-    from openapi_client_v0046.models.job_modify import JobModify
 
     kv = {"a": 1}
     job_id = atf.submit_job_sbatch("--wrap true", fatal=True)
     atf.wait_for_job_accounted(job_id, field="End", value=r"\d", fatal=True)
-    errors = post_kv(slurmdb, job_id, kv)
+    errors = post_kv(data_parser, job_id, kv)
     assert not errors, f"slurmrestd should set the KV of an ended job: {errors}"
     assert get_kv(slurmdb, job_id) == kv, "REST should return the KV just set"
 
-    response = slurmdb.post_job(str(job_id), job_modify=JobModify(extra="x"))
+    response = slurmdb.post_job(
+        str(job_id), job_modify=data_parser.models.JobModify(extra="x")
+    )
     assert not response.errors, f"Unexpected REST errors: {response.errors}"
     assert get_kv(slurmdb, job_id) == kv, "Updating extra should leave KV alone"
 
 
-def test_job_kv_requires_job(slurmdb, non_admin):
+def test_job_kv_requires_job(data_parser, slurmdb, non_admin):
     """Verify slurmdbd returns no job KV without a job to filter on."""
 
     job_id = atf.submit_job_sbatch("--wrap true", fatal=True)
     atf.wait_for_job_accounted(job_id, field="End", value=r"\d", fatal=True)
-    errors = post_kv(slurmdb, job_id, {"a": 1})
+    errors = post_kv(data_parser, job_id, {"a": 1})
     assert not errors, f"slurmrestd should set the KV of an ended job: {errors}"
 
     # slurmdbd refuses the query the way it refuses scripts and environments
