@@ -418,13 +418,16 @@ with reclaim and penalty sleeps, so the job can stall long before it reaches
 <i>memory.max</i> and is OOM-killed.
 </li>
 
-<li>When using cgroup/v1, some configurations can exclude the swap cgroup
+<li>Some configurations can exclude the swap cgroup
 accounting. This accounting is part of the features provided by the memory
 controller.  If this feature is disabled from the kernel or boot parameters,
-trying to enable swap constraints will produce an error. If this is required,
-add the following parameters to the kernel command line:
+trying to enable swap constraints will produce an error. Some kernels older
+than 5.8, such as the 5.4 kernel in Ubuntu 20.04, disable this accounting by
+default, so the <i>memory.memsw.*</i> (cgroup/v1) or <i>memory.swap.*</i>
+(cgroup/v2) files do not exist. Newer kernels enable it by default. If this is
+required, add the following parameter to the kernel command line:
 
-<pre>cgroup_enable=memory swapaccount=1</pre>
+<pre>swapaccount=1</pre>
 
 This can usually be placed in /etc/default/grub inside
 the <i>GRUB_CMDLINE_LINUX</i> variable. A command such as <i>update-grub</i>

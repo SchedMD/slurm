@@ -291,13 +291,20 @@ the parent process of a job/step. The default setting is "no".
 .SH "DISTRIBUTION\-SPECIFIC NOTES"
 
 .LP
-Debian and derivatives (e.g. Ubuntu) usually exclude the memory and memsw (swap)
-cgroups by default. To include them, add the following parameters to the kernel
-command line: \fBcgroup_enable=memory swapaccount=1\fR
+Swap accounting is required by \fBConstrainSwapSpace\fR.
+Some Linux kernels older than 5.8, such as the 5.4 kernel in Ubuntu 20.04,
+disable it by default.
+In that case the \fImemory.memsw.*\fR (cgroup/v1) or
+\fImemory.swap.*\fR (cgroup/v2)
+interface files do not exist.
+To enable it, add the following parameter to the kernel command line:
+\fBswapaccount=1\fR
 .LP
 This can usually be placed in /etc/default/grub inside the
 \fBGRUB_CMDLINE_LINUX\fR variable. A command such as update\-grub must be run
 after updating the file.
+.LP
+Kernels 5.8 and newer enable swap accounting by default.
 
 .SH "EXAMPLE"
 
