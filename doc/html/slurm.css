@@ -32,6 +32,7 @@ body:before {
 	font-size: 18px;
 	font-weight: 600;
 	margin-top: .5em;
+	margin-bottom: 1.5em;
 	line-height: 1.2em;
 	font-family: 'Ubuntu', 'Source Sans Pro', Helvetica, Arial, sans-serif;
 }
@@ -77,13 +78,6 @@ body:before {
 /* ELEMENT: Google Custom Search */
 /* ---------------------------- */
 
-.slurm-search {
-	background: #FCFCFC;
-	border-bottom: 1px solid #D8D8D8;
-	padding: 14px 0 10px;
-	height: 70px;
-}
-
 #cse * {
 	box-sizing: content-box;
 	overflow: visible;
@@ -99,6 +93,10 @@ body:before {
 
 .gsc-control-cse {
 	padding: 0 !important;
+}
+
+.gsc-control-wrapper-cse {
+        background: #fcfcfc;
 }
 
 

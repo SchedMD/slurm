@@ -25,7 +25,8 @@
 		});
 	});
 	</script>
-	<script async src="https://cse.google.com/cse.js?cx=011890816164765777536:jvrtxrd3f0w"></script>
+	<script async src="https://cse.google.com/cse.js?cx=011612593158067573887:bmckasj55jw">
+	</script>
 </head>
 
 <body>
@@ -51,6 +52,8 @@
 				<div class="slurm-logo"><a href="/">Slurm Workload Manager</a></div>
 				<div class="slurm-title__version">Version @SLURM_VERSION@</div>
 			</div>
+
+			<div class="gcse-search"></div>
 
 			<ul class="site-nav__menu site-menu menu">
 				<li class="site-menu__item">
@@ -85,17 +88,10 @@
 					</ul>
 				</li>
 			</ul>
-
 		</nav>
 
 	</header>
 
 	<div class="content" role="main">
-		<section class="slurm-search">
-			<div class="container" id="cse">
-				<gcse:search></gcse:search>
-			</div>
-		</section>
-
 		<div class="section">
 			<div class="container">
