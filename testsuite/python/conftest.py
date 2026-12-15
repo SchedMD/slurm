@@ -1381,21 +1381,45 @@ def sql_statement_repeat(module_setup):
     return mysql_command_base
 
 
-@pytest.fixture(scope="module")
-def openapi_spec(request, module_setup):
-    """
-    Returns the given version of the OpenAPI specs saved in testsuite_data_dir
-    """
-    openapi_specs = None
-    version = request.param
-    json_file = f"{atf.properties['testsuite_data_dir']}/openapi_specs/openapi_spec_v{version}.json"
-    with open(json_file, "r") as f:
-        openapi_specs = json.load(f)
-        f.close()
-    if openapi_specs is None:
-        pytest.fail(f"Error parsing OpenAPI specs from: {json_file}")
+def pytest_generate_tests(metafunc):
+    """Parametrizes the data_parser fixture, see data_parser().
 
-    yield openapi_specs
+    The data_parsers that are older than the min_data_parser mark of the test
+    get a skip mark. So they skip before any fixture is set up, e.g. without
+    the job cleanup of function_setup().
+    """
+    if "data_parser" not in metafunc.fixturenames:
+        return
+
+    marker = metafunc.definition.get_closest_marker("min_data_parser")
+    params = []
+    for name in atf.get_supported_data_parsers():
+        marks = []
+        if marker and int(name.split(".")[-1]) < marker.args[0]:
+            reason = marker.kwargs.get("reason", marker.args[-1])
+            marks.append(pytest.mark.skip(reason=reason))
+        params.append(pytest.param(name, marks=marks, id=name))
+    metafunc.parametrize("data_parser", params, indirect=True)
+
+
+@pytest.fixture
+def data_parser(request):
+    """Returns the atf.openapi_data_parser() of one data_parser version.
+
+    A test that requests it runs once for each data_parser that slurmrestd
+    supports, see atf.get_supported_data_parsers(), with the data_parser name
+    as its test id. The module setup must start slurmrestd with all of them,
+    and run atf.require_openapi_generator() to use their generated OpenAPI
+    clients.
+
+    Mark a test with min_data_parser(number, reason) to skip it for the
+    data_parsers older than v0.0.<number>. These skip before any fixture is
+    set up, see pytest_generate_tests().
+    """
+    # Testing all the data_parsers takes longer than the lifespan of the
+    # auth/jwt token, so get a new one for each test
+    atf.setup_slurmrestd_headers()
+    return atf.openapi_data_parser(request.param)
 
 
 @pytest.fixture(scope="module")

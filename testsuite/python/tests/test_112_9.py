@@ -3,29 +3,20 @@
 ############################################################################
 """Verify external and mixed hetjobs submitted through slurmrestd."""
 
-import importlib
 import json
 import os
-import types
 
 import pytest
 
 import atf
 
-# Every REST test runs once per data_parser version. 26.05 has no v0.0.46,
-# and slurmrestd fatals on a parser it lacks.
-serves_v0046 = atf.get_version("sbin/slurmrestd") >= (26, 11)
-rest_versions = [
-    "v0.0.45",
-    pytest.param(
-        "v0.0.46",
-        marks=pytest.mark.skipif(
-            not serves_v0046,
-            reason="Ticket 25423: data_parser v0.0.46 was added in 26.11",
-        ),
-    ),
-]
-data_parsers = ["v0.0.45", "v0.0.46"] if serves_v0046 else ["v0.0.45"]
+pytestmark = pytest.mark.min_data_parser(
+    43, reason="The EXTERNAL_JOB flag was added in v0.0.43"
+)
+
+# The data_parser versions to test, all loaded by the same slurmrestd
+data_parsers = atf.get_supported_data_parsers()
+
 
 # One external node per component of the widest all-external hetjob here
 component_count = 3
@@ -87,7 +78,7 @@ def setup():
     atf.require_accounting(enabled=False)
 
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt")
-    atf.require_slurmrestd("slurmctld", ",".join(data_parsers))
+    atf.require_slurmrestd("slurmctld", data_parsers)
 
     # require_slurm_running() starts a slurmd for every NodeName line, but an
     # EXTERNAL node has none, so start the controller and the compute nodes'
@@ -124,32 +115,16 @@ def openapi_generated(setup):
     atf.require_openapi_generator("7.3.0")
 
 
-@pytest.fixture(params=rest_versions)
-def rest(request, openapi_generated):
-    """The job submit method and models of one data_parser version."""
-    # "v0.0.45" names its models "V0045..." in openapi_client.models.v0045_...
-    tag = request.param.replace(".", "")
-    prefix = tag.capitalize()
-
-    def model(module, name):
-        return getattr(
-            importlib.import_module(f"openapi_client.models.{tag}_{module}"),
-            f"{prefix}{name}",
-        )
-
-    return types.SimpleNamespace(
-        submit=getattr(atf.openapi_slurm(), f"slurm_{tag}_post_job_submit"),
-        JobDescMsg=model("job_desc_msg", "JobDescMsg"),
-        JobSubmitReq=model("job_submit_req", "JobSubmitReq"),
-        Uint32NoValStruct=model("uint32_no_val_struct", "Uint32NoValStruct"),
-    )
+@pytest.fixture(scope="function")
+def slurm(data_parser, openapi_generated):
+    yield data_parser.slurm
 
 
-def regular_component(rest, **fields):
+def regular_component(data_parser, **fields):
     """Return a one task component for the compute nodes."""
-    return rest.JobDescMsg(
+    return data_parser.models.JobDescMsg(
         tasks=1,
-        time_limit=rest.Uint32NoValStruct(set=True, number=5),
+        time_limit={"set": True, "number": 5},
         partition="primary",
         environment=["PATH=/bin/:/sbin/:/usr/bin/:/usr/sbin/"],
         # conftest chdirs each test into an isolated, exec-enabled tmp dir
@@ -158,12 +133,12 @@ def regular_component(rest, **fields):
     )
 
 
-def external_component(rest):
+def external_component(data_parser):
     """Return a one task external component for the external nodes."""
-    return rest.JobDescMsg(
+    return data_parser.models.JobDescMsg(
         flags=["EXTERNAL_JOB"],
         tasks=1,
-        time_limit=rest.Uint32NoValStruct(set=True, number=5),
+        time_limit={"set": True, "number": 5},
         partition=partition_name,
     )
 
@@ -173,26 +148,27 @@ def batch_script(marker):
     return f"#!/bin/bash\necho {marker}\nsleep infinity\n"
 
 
-def submit_hetjob(rest, components):
+def submit_hetjob(data_parser, slurm, components):
     """Submit components as one hetjob and return the leader's job id."""
-    resp = rest.submit(rest.JobSubmitReq(jobs=components))
+    resp = slurm.post_job_submit(data_parser.models.JobSubmitReq(jobs=components))
     assert not resp.errors, f"Hetjob submission returned errors: {resp.errors}"
     assert resp.job_id, "Hetjob submission returned no job_id"
     return int(resp.job_id)
 
 
-def submit_mixed_hetjob(rest):
+def submit_mixed_hetjob(data_parser, slurm):
     """Submit a regular leader with a batch script plus an external component.
 
     Returns the leader's job id.
     """
     return submit_hetjob(
-        rest,
+        data_parser,
+        slurm,
         [
             regular_component(
-                rest, name="mixed_leader", script=batch_script(batch_marker)
+                data_parser, name="mixed_leader", script=batch_script(batch_marker)
             ),
-            external_component(rest),
+            external_component(data_parser),
         ],
     )
 
@@ -258,7 +234,7 @@ def assert_refused(exc, error_number, error, source):
     ), f"Expected error {error_number} ({error}) from {source}, got {errors}"
 
 
-def test_external_hetjob_rest(rest):
+def test_external_hetjob_rest(data_parser, slurm):
     """
     An external hetjob submits and runs on external nodes. No component
     carries a batch script, so this exercises the REST job submission path's
@@ -266,7 +242,9 @@ def test_external_hetjob_rest(rest):
     """
 
     leader_job_id = submit_hetjob(
-        rest, [external_component(rest) for _ in range(component_count)]
+        data_parser,
+        slurm,
+        [external_component(data_parser) for _ in range(component_count)],
     )
     component_list = running_components(leader_job_id, component_count)
 
@@ -286,7 +264,7 @@ def test_external_hetjob_rest(rest):
         assert_on_external_nodes(jobs_dict, component_job_id)
 
 
-def test_hetjob_regular_leader_with_external_component(rest):
+def test_hetjob_regular_leader_with_external_component(data_parser, slurm):
     """
     A hetjob may mix a regular leader with external components, as long as the
     leader supplies the batch script.
@@ -295,7 +273,7 @@ def test_hetjob_regular_leader_with_external_component(rest):
     component only reserves external capacity and never gets a script.
     """
 
-    leader_job_id = submit_mixed_hetjob(rest)
+    leader_job_id = submit_mixed_hetjob(data_parser, slurm)
     component_list = running_components(leader_job_id, 2)
 
     jobs_dict = atf.get_jobs(fatal=True)
@@ -313,22 +291,26 @@ def test_hetjob_regular_leader_with_external_component(rest):
 
 
 @pytest.mark.parametrize("trailer", ["regular", "external"])
-def test_scriptless_regular_leader_rejected(rest, trailer):
+def test_scriptless_regular_leader_rejected(data_parser, slurm, trailer):
     """
     slurmrestd refuses a hetjob whose regular leader has no batch script,
     whatever component follows it.
     """
 
-    from openapi_client.exceptions import ApiException
+    ApiException = data_parser.openapi_client.ApiException
 
     components = [
-        regular_component(rest, name="scriptless_leader"),
-        regular_component(rest) if trailer == "regular" else external_component(rest),
+        regular_component(data_parser, name="scriptless_leader"),
+        (
+            regular_component(data_parser)
+            if trailer == "regular"
+            else external_component(data_parser)
+        ),
     ]
 
     jobs_before = atf.get_jobs(fatal=True).keys()
     with pytest.raises(ApiException) as exc_info:
-        rest.submit(rest.JobSubmitReq(jobs=components))
+        slurm.post_job_submit(data_parser.models.JobSubmitReq(jobs=components))
 
     assert (
         exc_info.value.status == 422
@@ -342,7 +324,7 @@ def test_scriptless_regular_leader_rejected(rest, trailer):
     assert not new_jobs, f"Refused hetjob created jobs {sorted(new_jobs)}"
 
 
-def test_external_leader_with_regular_component_rejected(rest):
+def test_external_leader_with_regular_component_rejected(data_parser, slurm):
     """
     A hetjob whose leader is external must not carry non-external components.
 
@@ -351,22 +333,22 @@ def test_external_leader_with_regular_component_rejected(rest):
     submission path's handling of that controller rule.
     """
 
-    from openapi_client.exceptions import ApiException
+    ApiException = data_parser.openapi_client.ApiException
 
     components = [
-        external_component(rest),
+        external_component(data_parser),
         # No script, and no EXTERNAL_JOB: a component is non-external simply
         # by lacking the flag. Giving it a script would make it external-with
         # -a-script if the flag ever leaked onto it, and _validate_job_desc()
         # refuses that with the same errno as the rule under test.
-        rest.JobDescMsg(
+        data_parser.models.JobDescMsg(
             tasks=1,
-            time_limit=rest.Uint32NoValStruct(set=True, number=5),
+            time_limit={"set": True, "number": 5},
         ),
     ]
 
     with pytest.raises(ApiException) as exc_info:
-        rest.submit(rest.JobSubmitReq(jobs=components))
+        slurm.post_job_submit(data_parser.models.JobSubmitReq(jobs=components))
 
     # slurmrestd before 26.11 answers 500 for this errno
     if atf.get_version("sbin/slurmrestd") >= (26, 11):
@@ -385,13 +367,13 @@ def test_external_leader_with_regular_component_rejected(rest):
     atf.run_command("scontrol ping", fatal=True)
 
 
-def test_concurrent_mixed_hetjobs(rest):
+def test_concurrent_mixed_hetjobs(data_parser, slurm):
     """
     Two mixed hetjobs run at the same time, and each leader runs its own
     batch script.
     """
 
-    leader_job_ids = [submit_mixed_hetjob(rest) for _ in range(2)]
+    leader_job_ids = [submit_mixed_hetjob(data_parser, slurm) for _ in range(2)]
 
     for leader_job_id in leader_job_ids:
         atf.wait_for_job_state(leader_job_id, "RUNNING", fatal=True)
@@ -413,7 +395,7 @@ def test_concurrent_mixed_hetjobs(rest):
         )
 
 
-def test_leader_script_wins(rest):
+def test_leader_script_wins(data_parser, slurm):
     """
     A regular component may follow an external one, and only the leader's
     batch script runs; the trailing component's own script is ignored.
@@ -423,14 +405,15 @@ def test_leader_script_wins(rest):
     trailer_marker = "trailer_script_ran"
 
     leader_job_id = submit_hetjob(
-        rest,
+        data_parser,
+        slurm,
         [
             regular_component(
-                rest, name="mixed_leader", script=batch_script(leader_marker)
+                data_parser, name="mixed_leader", script=batch_script(leader_marker)
             ),
-            external_component(rest),
+            external_component(data_parser),
             regular_component(
-                rest, name="mixed_trailer", script=batch_script(trailer_marker)
+                data_parser, name="mixed_trailer", script=batch_script(trailer_marker)
             ),
         ],
     )

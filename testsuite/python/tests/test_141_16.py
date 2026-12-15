@@ -75,27 +75,29 @@ def test_show_partition():
     ), "show partition should report the largest finite ResumeTimeout"
 
 
-@pytest.mark.parametrize("data_parser", ["v0.0.45", "v0.0.46"])
-def test_json(data_parser):
+@pytest.mark.parametrize("json_version", ["v0.0.45", "v0.0.46"])
+def test_json(json_version):
     """data_parser v0.0.45 and v0.0.46 dump the full values. v0.0.45 keeps its
     published schemas, so its global ResumeTimeout is a plain number."""
 
     conf = json.loads(
-        atf.run_command_output(f"scontrol --json={data_parser} show config", fatal=True)
+        atf.run_command_output(
+            f"scontrol --json={json_version} show config", fatal=True
+        )
     )["slurm_conf"]
-    if data_parser == "v0.0.45":
+    if json_version == "v0.0.45":
         assert (
             conf["ResumeTimeout"] == g_resume_timeout
-        ), f"{data_parser} should dump the full global ResumeTimeout"
+        ), f"{json_version} should dump the full global ResumeTimeout"
     else:
         assert conf["ResumeTimeout"] == {
             "set": True,
             "infinite": False,
             "number": g_resume_timeout,
-        }, f"{data_parser} should dump the full global ResumeTimeout"
+        }, f"{json_version} should dump the full global ResumeTimeout"
     parts = json.loads(
         atf.run_command_output(
-            f"scontrol --json={data_parser} show partition", fatal=True
+            f"scontrol --json={json_version} show partition", fatal=True
         )
     )["partitions"]
     resume = {part["name"]: part["timeouts"]["resume"] for part in parts}
@@ -103,22 +105,22 @@ def test_json(data_parser):
         "set": False,
         "infinite": False,
         "number": 0,
-    }, f"{data_parser} should dump a partition without ResumeTimeout as unset"
+    }, f"{json_version} should dump a partition without ResumeTimeout as unset"
     assert resume["p1"] == {
         "set": True,
         "infinite": False,
         "number": p1_resume_timeout,
-    }, f"{data_parser} should dump the full partition ResumeTimeout"
+    }, f"{json_version} should dump the full partition ResumeTimeout"
     assert resume["p2"] == {
         "set": False,
         "infinite": True,
         "number": 0,
-    }, f"{data_parser} should dump ResumeTimeout=INFINITE as infinite"
+    }, f"{json_version} should dump ResumeTimeout=INFINITE as infinite"
     assert resume["p3"] == {
         "set": True,
         "infinite": False,
         "number": p3_resume_timeout,
-    }, f"{data_parser} should dump the largest finite ResumeTimeout"
+    }, f"{json_version} should dump the largest finite ResumeTimeout"
 
 
 @pytest.mark.parametrize(

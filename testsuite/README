@@ -842,21 +842,22 @@ test_112_#   Testing of slurmrestd options.
 ===========================================
 test_112_1   /commands/slurmrestd/test_options.py
 test_112_2   Test slurmrestd's http_parser plugin
-test_112_3   Test the implicit max_nodes rollback on a rejected update
-test_112_4   Test slurmrestd query flags whose names contain spaces
-test_112_5   Test slurmrestd's http status codes for rejected job submissions
 test_112_6   Test slurmrestd's http status codes for slurmdbd rejections
 test_112_7   Test slurmrestd keeps endpoint connections alive
-test_112_8   Test SLURM_JOB_NAME in the batch environment of slurmrestd jobs
 test_112_9   Test external and mixed hetjobs submitted through slurmrestd
 test_112_10   Test signaling jobs through the slurmrestd DELETE endpoints
-test_112_41  Test slurmrestd v0.0.41 requests
-test_112_42  Test slurmrestd v0.0.42 requests
-test_112_43  Test slurmrestd v0.0.43 requests
-test_112_44  Test slurmrestd v0.0.44 requests
-test_112_45  Test slurmrestd v0.0.45 requests
-test_112_46  Test slurmrestd v0.0.46 requests
-test_112_47  Test slurmrestd v0.0.47 requests
+test_112_11  Test the OpenAPI specs of all supported data_parser versions
+test_112_12  Test slurmrestd job requeue requests of all data_parser versions
+test_112_13  Test slurmrestd job requests of all supported data_parser versions
+test_112_14  Test slurmrestd node requests of all supported data_parser versions
+test_112_15  Test slurmrestd accounts, users and WCKeys of all data_parsers
+test_112_16  Test slurmrestd association requests of all data_parser versions
+test_112_17  Test slurmrestd QOS, TRES, cluster and other slurmdbd requests
+test_112_18  Test slurmrestd partition requests of all data_parser versions
+test_112_19  Test slurmrestd reservation requests of all data_parser versions
+test_112_20  Test slurmrestd ping, diag, licenses and util requests
+test_112_21  Test slurmrestd slurm.conf and slurmdbd.conf requests
+test_112_22  Test slurmrestd topology requests of all data_parser versions
 
 test_113_#   Testing of sprio options.
 ======================================
