@@ -1,5 +1,5 @@
-slurm-smd (26.11.1-1) UNRELEASED; urgency=medium
+slurm-smd (26.11.2-0pre1) UNRELEASED; urgency=medium
 
   * Initial release.
 
- -- Tim McMullan <tmcmullan@nvidia.com>  Tue, 15 Dec 2026 15:53:38 -0500
+ -- Tim McMullan <tmcmullan@nvidia.com>  Tue, 15 Dec 2026 15:55:28 -0500
