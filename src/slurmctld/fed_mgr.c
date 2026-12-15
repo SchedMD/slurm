@@ -2912,6 +2912,9 @@ extern int fed_mgr_init(void *db_conn)
 		FREE_NULL_LIST(fed_list);
 	}
 
+	if (fed && !xstrstr(slurm_conf.fed_params, "fed_enable"))
+		fatal("Part of an active Federation. Please contact slurm-federation@nvidia.com to discuss the pending removal of this feature. Set FederationParameters=fed_enable to continue operating with Federation support.");
+
 	if (fed) {
 		slurmdb_cluster_rec_t *cluster = NULL;
 		slurmctld_lock_t fedr_jobw_lock = {
