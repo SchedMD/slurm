@@ -1,3 +1,71 @@
+## Changes in 26.11.1
+
+* slurmdbd - Fix a memory leak of the TRES list of every reservation record returned with usage.
+* slurmctld - Fix jobs submitted to multiple hidden partitions being shown in job listings without --all.
+* slurmrestd - Fix crash when a QOS preempt list or association QOS list in a request contains an empty string or null. A list containing only empty strings or null now clears the list, matching sacctmgr.
+* stepmgr - Prevent a crash caused by setting an unneeded environment variable while another thread read environ.
+* srun - Fix minor memory leak on step launch failure.
+* slurmctld - Fix recreated dynamic nodes being set DOWN as unexpectedly rebooted by a reply from the deleted node's slurmd.
+* slurmctld - Check all requested QOS against partition limits on job updates.
+* slurmctld - Correctly replace multi-QOS requests with a single QOS matching the currently selected QOS.
+* srun - Fix a crash with --input=<task> when the task's node is down, and a stdin hang when a node's IO stream never connects or closes early.
+* srun - Fix tasks on a node that was marked down, but still started, never seeing stdin EOF, which delayed srun exit by EioTimeout.
+* Fix --gpu-freq and GpuFreqDef with AutoDetect=rsmi setting no frequency at all when the GPU's memory frequency cannot be changed.
+* slurmctld - Fix accounting records not being sent to slurmdbd after a backup slurmctld takes control, a regression in 26.05.0.
+* srun - Fix steps using --exclude inside an allocation all waiting for the same node instead of starting on any free node.
+* srun - A --distribution=arbitrary step that uses --exclude without a host list now fails like one without --exclude, instead of running one task on each node left.
+* srun - Fix steps using --nodelist and --exclude inside an allocation waiting for a busy node that was not requested.
+* Fix spank_get_item with S_SLURM_RESTART_COUNT not returning the job restart count.
+* Fix scontrol delete PartitionName deleting a partition that a pending job submitted to several partitions still requests.
+* slurmctld - Fix jobs in LLN partitions, or with CR_LLN, being held with "sync loop not progressing" when the least-loaded node has fewer free CPUs than the job needs. This was a regression in 25.11.0.
+* scontrol - Fix missing space after the colon in error messages, a regression introduced in 25.05.0.
+* slurmctld - Fix possible crash in the main scheduler when the federation is updated or a sibling cluster disconnects.
+* Fix acct_gather_energy/xcc inflating the consumed energy of a step running across a slurmd restart.
+* scrontab - Reset a job's launch failure count after each run so failures from separate runs no longer add up towards MaxBatchRequeue.
+* slurmstepd - Fix closing an unrelated file descriptor after a write error or timeout on a TLS X11 forwarding connection.
+* stepmgr - Fix a crash when a step create request names the step id of a running srun --async step.
+* Fix memory leak when loading node information for nodes with per-node Parameters= set in slurm.conf.
+* Fix possible crash when a node information response fails to unpack.
+* slurmctld - Fix jobs under a GrpTRES, MaxTRESPerUser or MaxTRESPerAccount node limit not preferring nodes already counted against it when nodes of equal Weight are on separate NodeName lines. With topology/block such jobs were unintentionally spread across blocks, which could leave no block free for whole-block jobs.
+* Allow coordinators to raise association Max limits up to their parent association's limit, and Grp limits up to the most restrictive ancestor association limit. Previously a limit that was already set could not be raised even when it stayed within the parent's limit.
+* Allow coordinators to only set MinPrioThreshold equal to or above the parent association limit since higher values are more restrictive.
+* slurmctld - Avoid ending a backfill cycle early due to a node or reservation state change when a node update only sets a state that the node was already in.
+* slurmdbd - Fix rollups re-rolling usage from a job's start, eligible or submit time each time slurmctld re-sent the record of a job already stored, a regression introduced in 25.11.0.
+* slurmrestd - Add a node's Parameters to the output of GET /slurm/v0.0.46/nodes/ and GET /slurm/v0.0.46/node/{node_name}.
+* scontrol - Add a node's Parameters to the output of 'scontrol show node --json' and 'scontrol show node --yaml'.
+* switch/hpe_slingshot - Disable stepmgr for heterogeneous jobs when SwitchType=switch/hpe_slingshot to prevent segfaulting the stepmgr on step launch.
+* Fix building RPMs against versioned MySQL or MariaDB development packages, such as mysql8.4-devel on RHEL 10.
+* slurmdbd - Fix associations added with sacctmgr load, sacctmgr add cluster or slurmrestd being recorded twice in the transaction log.
+* slurmdbd - Fix a memory leak when a coordinator adds a default association and the lookup of the user's default account fails.
+* Fix requests for the sub-accounts of account root, such as sacctmgr show assoc WithSubAccounts or sreport's account reports, matching no associations.
+* slurmdbd - Refuse changing an account's or cluster's QOS or default QOS when it leaves associations under its sub-accounts without access to their default QOS.
+* slurmdbd - Fix clusters staying in slurmdbd's cluster list when adding several clusters at once failed part way.
+* Fix scontrol not showing the stepmgr steps of jobs running on other clusters in the federated view when enable_stepmgr is set.
+* Fix building the acct_gather_profile/hdf5 plugin on systems whose h5cc names the HDF5 libraries itself, such as Ubuntu 26.10.
+* Fix a partition update that sets both Exclusive=USER and Exclusive=TOPO also turning on every other partition flag, such as Hidden and RootOnly.
+* Fix held jobs and jobs waiting on a dependency keeping their accrue time, and so their age priority, when AccountingStorageEnforce does not include limits.
+* Fix jobs that the main scheduler holds with Reason=BadConstraints still accruing age priority.
+* Fix a TRES being read as one of another type when its name contains that type (e.g. license/nodelock as a node count).
+* Fix a TRES being ignored or rejected when its type is in upper case (e.g. GRES/gpu=1).
+* Fix reservation creation when a specified license has "gres" as a substring in its name.
+* Fix a slurmctld crash when creating a reservation with GRES and select/linear.
+* slurmctld - Fix a crash when sbcast --no-allocation runs while a node is being deleted.
+* slurmctld - Fix memory corruption and a possible crash when a dynamic node is deleted while its TLS certificate is being signed.
+* Lua - Fix slurm.to_json() and slurm.to_yaml() failing with "invalid key to 'next'" and leaking memory instead of reporting a conversion error for a table holding a value that cannot be converted.
+* Lua - Fix slurm.to_json() and slurm.to_yaml() failing with "invalid key to 'next'" for a table with a float key or a key with __tostring, and on Lua 5.1 and 5.2 for every table holding a list.
+* Lua - Fix slurm.to_json() and slurm.to_yaml() turning a table whose string keys read as numbers, such as {["1"] = "x"}, into a list.
+* Lua - Fix Lua script errors being logged as "Lua function execution failed due to runtime error" instead of the script's error message when DebugFlags=Script is set.
+* Lua - Fix slurm.to_json() and slurm.to_yaml() truncating integer table keys outside of the int range.
+* Lua - Fix undefined behavior in slurm.to_json() and slurm.to_yaml() for a table whose __len metafield is not a finite number in the int range.
+* squeue - Fix -r/--array omitting the last pending task of a job array whose remaining task IDs are evenly spaced.
+* Fix handling of very large stepped index ranges.
+* Fix node MCS label not preserved across reconfigure/restart with MCSParameters=select.
+* slurmd - Fix possible crash at shutdown when a message forward is still closing its connection.
+* slurmd - Fix a possible crash at shutdown while a request was still being forwarded to other nodes.
+* slurmd - Fix a slurmd crash when a forwarded RPC was handled without sending a reply.
+* slurmd - Fix older clients reporting a protocol version error instead of an authentication error when slurmd rejects their request.
+* Add new fatal error in slurmctld if the cluster is part of a Federation. Please contact slurm-federation@nvidia.com to discuss. Add new FederationParameters=fed_enable option to bypass this warning.
+
 ## Changes in 26.11.0
 
 * Fix scontrol update of a reservation whose end was set with EndTime, where adjusting Duration with += or -= produced a wrong EndTime.
