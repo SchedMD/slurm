@@ -1,3 +1,197 @@
+<h2 id="26111">Slurm 26.11.1<a class="slurm_link" href="#26111"></a></h2>
+<h3>data_parser/v0.0.46</h3>
+<h4>Modified Fields</h4>
+<table class="tchange">
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job"].properties.required.properties.memory_per_cpu.description = "Minimum memory in mebibytes per allocated CPU (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job"].properties.required.properties.memory_per_node.description = "Minimum memory in mebibytes per allocated node (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_desc_msg"].properties.cpus_per_tres.description = "Comma-separated list of TRES indicating how many CPUs should be allocated for each specified TRES (e.g. \"gres/gpu=4\"; currently only used for gres/gpu)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_desc_msg"].properties.memory_per_cpu.description = "Minimum memory in mebibytes per allocated CPU (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_desc_msg"].properties.memory_per_node.description = "Minimum memory in mebibytes per allocated node (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_desc_msg"].properties.memory_per_tres.description = "Comma-separated list of TRES indicating how much memory in mebibytes should be allocated for each specified TRES (e.g. \"gres/gpu=1024\"; currently only used for gres/gpu)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_desc_msg"].properties.tres_per_job.description = "Comma-separated list of TRES counts to be allocated for every job (e.g. \"gres/gpu=2\")";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_desc_msg"].properties.tres_per_node.description = "Comma-separated list of TRES counts to be allocated for every node (e.g. \"gres/gpu=2\")";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_desc_msg"].properties.tres_per_socket.description = "Comma-separated list of TRES counts to be allocated for every socket (e.g. \"gres/gpu=2\")";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_desc_msg"].properties.tres_per_task.description = "Comma-separated list of TRES counts to be allocated for every task (e.g. \"cpu=4,gres/gpu=1\")";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_info"].properties.cpus_per_tres.description = "Comma-separated list of TRES indicating how many CPUs should be allocated for each specified TRES (e.g. \"gres/gpu=4\"; currently only used for gres/gpu)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_info"].properties.memory_per_cpu.description = "Minimum memory in mebibytes per allocated CPU (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_info"].properties.memory_per_node.description = "Minimum memory in mebibytes per allocated node (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_info"].properties.memory_per_tres.description = "Comma-separated list of TRES indicating how much memory in mebibytes should be allocated for each specified TRES (e.g. \"gres/gpu=1024\"; currently only used for gres/gpu)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_info"].properties.tres_per_job.description = "Comma-separated list of TRES counts to be allocated per job (e.g. \"gres/gpu=2\")";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_info"].properties.tres_per_node.description = "Comma-separated list of TRES counts to be allocated per node (e.g. \"gres/gpu=2\")";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_info"].properties.tres_per_socket.description = "Comma-separated list of TRES counts to be allocated per socket (e.g. \"gres/gpu=2\")";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_info"].properties.tres_per_task.description = "Comma-separated list of TRES counts to be allocated per task (e.g. \"cpu=4,gres/gpu=1\")";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_node"].properties.alloc_memory.description = "Total memory in MiB currently allocated for jobs";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_node"].properties.free_mem.description = "Total memory in MiB currently free as reported by the OS (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Added</td>
+	<td class="tdchange">.components.schemas["v0.0.46_node"].properties.parameters = {};</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Added</td>
+	<td class="tdchange">.components.schemas["v0.0.46_node"].properties.parameters.$ref = "#/components/schemas/v0.0.46_csv_string";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Added</td>
+	<td class="tdchange">.components.schemas["v0.0.46_node"].properties.parameters.description = "Node-specific additions to SlurmdParameters (Parameters in slurm.conf plus slurmd --parameters)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_node"].properties.real_memory.description = "Total memory in MiB on the node";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_node"].properties.specialized_memory.description = "Combined memory limit, in MiB, for Slurm compute node daemons";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_node"].properties.temporary_disk.description = "Total size in MiB of temporary disk storage in TmpFS";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_partition_info"].properties.defaults.properties.partition_memory_per_cpu.description = "DefMemPerCPU - Default real memory size available per allocated CPU in mebibytes (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_partition_info"].properties.defaults.properties.partition_memory_per_node.description = "DefMemPerNode - Default real memory size available per allocated node in mebibytes (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_partition_info"].properties.maximums.properties.partition_memory_per_cpu.description = "MaxMemPerCPU - Maximum real memory size available per allocated CPU in mebibytes (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_partition_info"].properties.maximums.properties.partition_memory_per_node.description = "MaxMemPerNode - Maximum real memory size available per allocated node in a job allocation in mebibytes (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_slurm_conf"].properties.DefMemPerCPU.description = "Default memory in MiB per allocated CPU (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_slurm_conf"].properties.MaxMemPerCPU.description = "Maximum memory in MiB per allocated CPU (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info.version = "Slurm-26.11.1";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].release = "26.11.1";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].version.micro = "1";</td>
+</tr>
+</table>
+<h3>data_parser/v0.0.45</h3>
+<h4>Modified Fields</h4>
+<table class="tchange">
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info.version = "Slurm-26.11.1";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].release = "26.11.1";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].version.micro = "1";</td>
+</tr>
+</table>
+<h3>data_parser/v0.0.44</h3>
+<h4>Modified Fields</h4>
+<table class="tchange">
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info.version = "Slurm-26.11.1";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].release = "26.11.1";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].version.micro = "1";</td>
+</tr>
+</table>
+<h3>data_parser/v0.0.43</h3>
+<h4>Modified Fields</h4>
+<table class="tchange">
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info.version = "Slurm-26.11.1";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].release = "26.11.1";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].version.micro = "1";</td>
+</tr>
+</table>
+
 <h2 id="26110">Slurm 26.11.0<a class="slurm_link" href="#26110"></a></h2>
 <h3>data_parser/v0.0.46</h3>
 <h4>Modified Fields</h4>
