@@ -6,6 +6,10 @@ Slurm 26.11 supports upgrading directly from 26.05, 25.11, and 25.05.
 
 Changes to the database schema may make upgrading SlurmDBD more time consuming than usual. It is strongly recommended to test upgrading the database before upgrading the production SlurmDBD instance.
 
+Federation support has been deprecated in 26.11 and a Federated slurmctld will
+now print a fatal warning and exit. A new FederationParameters=fed_enable option
+has been added to bypass this fatal warning.
+
 See the [Upgrade Guide](https://slurm.schedmd.com/upgrades.html) for further details.
 
 ## Highlights
