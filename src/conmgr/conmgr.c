@@ -236,6 +236,7 @@ extern void conmgr_init(int max_connections)
 	pollctl_init(max_connections);
 
 	slurm_mutex_lock(&mgr.mutex);
+	xassert(!mgr.initialized);
 	mgr.initialized = true;
 	slurm_mutex_unlock(&mgr.mutex);
 
