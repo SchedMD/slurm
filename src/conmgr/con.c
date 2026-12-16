@@ -1944,7 +1944,7 @@ static int _set_fd_polling(conmgr_fd_t *con, int fd, pollctl_fd_type_t *old,
 	if (*old != PCTL_TYPE_NONE) {
 		int rc;
 
-		if (!(rc = pollctl_relink_fd(fd, new, con_name, caller)))
+		if (!(rc = pollctl_relink_fd(con, fd, new, con_name, caller)))
 			*old = new;
 
 		return rc;
@@ -2063,7 +2063,8 @@ static void _on_change_polling_rc(conmgr_fd_t *con, int rc,
 			 pollctl_type_to_string(old_type),
 			 pollctl_type_to_string(new_type), fd_name, fd);
 
-		if ((rc = pollctl_relink_fd(fd, new_type, con->name, __func__)))
+		if ((rc = pollctl_relink_fd(con, fd, new_type, con->name,
+					    __func__)))
 			_on_change_polling_fail(con, rc, old_type, new_type,
 						fd_name, fd, dst, caller);
 		else
