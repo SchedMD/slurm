@@ -1949,7 +1949,7 @@ static int _set_fd_polling(conmgr_fd_t *con, int fd, pollctl_fd_type_t *old,
 
 		return rc;
 	} else {
-		int rc = pollctl_link_fd(fd, new, con_name, caller);
+		int rc = pollctl_link_fd(con, fd, new, con_name, caller);
 
 		if (!rc)
 			*old = new;

@@ -179,8 +179,8 @@ extern void pollctl_fini(void)
 	_get_funcs()->fini();
 }
 
-extern int pollctl_link_fd(int fd, pollctl_fd_type_t type, const char *con_name,
-			   const char *caller)
+extern int pollctl_link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
+			   const char *con_name, const char *caller)
 {
 	return _get_funcs()->link_fd(fd, type, con_name, caller);
 }

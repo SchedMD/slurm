@@ -39,6 +39,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "src/conmgr/conmgr.h"
+
 /* typedef for the type of events returned by epoll */
 typedef uint32_t pollctl_events_t;
 
@@ -127,14 +129,15 @@ extern bool pollctl_fd_type_is_write(pollctl_fd_type_t type);
 /*
  * Add new connection to monitor via poll()
  * NOTE: Caller must hold mgr.mutex lock.
+ * IN con - connection that owns fd (or NULL)
  * IN fd - file descriptor to start polling
  * IN type - type of file descriptor
  * IN con_name - connection name for logging
  * IN caller - __func__ from caller
  * RET SLURM_SUCCESS or error
  */
-extern int pollctl_link_fd(int fd, pollctl_fd_type_t type, const char *con_name,
-			   const char *caller);
+extern int pollctl_link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
+			   const char *con_name, const char *caller);
 
 /*
  * Update existing connection type of monitoring via poll()
