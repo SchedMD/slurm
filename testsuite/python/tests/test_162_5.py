@@ -259,7 +259,7 @@ def test_step_wait_queued_step_reported():
         f"env SLURM_JOB_ID={job_id} SLURM_STEPMGR={atf.get_stepmgr_host(job_id)} "
         f"swait -v --timeout=30 {step} >{out_file} 2>{err_file} & sw=$!; "
         + atf.swait_await_subscribe(err_file)
-        + f"scancel {job_id}.0; wait $sw"
+        + f"scancel {job_id}.0; wait $sw; rc=$?; cat {err_file} >&2; exit $rc"
     )
     result = atf.run_command(script, timeout=BLOCKING_CMD_SECS)
     assert result["exit_code"] == 0, (
