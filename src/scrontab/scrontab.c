@@ -178,7 +178,7 @@ static void _update_crontab_with_disabled_lines(char **crontab,
 		return;
 
 	lines = convert_file_to_line_array(*crontab, &line_count);
-	disabled = bit_alloc(line_count);
+	disabled = bit_alloc(line_count + 1);
 
 	bit_unfmt(disabled, disabled_lines);
 
