@@ -166,8 +166,8 @@ static struct pctl_s {
 	} interrupt;
 } pctl = PCTL_INITIALIZER;
 
-static int _link_fd(int fd, pollctl_fd_type_t type, const char *con_name,
-		    const char *caller);
+static int _link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
+		    const char *con_name, const char *caller);
 static int _unlink_fd(int fd, const char *con_name, const char *caller);
 static void _interrupt(const char *caller);
 
@@ -307,7 +307,7 @@ static void _init(const int max_connections)
 
 	_check_pctl_magic();
 
-	if (_link_fd(pctl.interrupt.receive, PCTL_TYPE_READ_ONLY,
+	if (_link_fd(NULL, pctl.interrupt.receive, PCTL_TYPE_READ_ONLY,
 		     INTERRUPT_CON_NAME, __func__))
 		fatal_abort("unable to monitor interrupt");
 
@@ -353,8 +353,8 @@ static void _fini(void)
 }
 
 /* caller must hold pctl.mutex lock */
-static int _link_fd(int fd, pollctl_fd_type_t type, const char *con_name,
-		    const char *caller)
+static int _link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
+		    const char *con_name, const char *caller)
 {
 	for (int i = 0; i < pctl.events_count; i++) {
 		xassert(pctl.fds[i].fd != fd);
@@ -384,7 +384,7 @@ static int _link_fd(int fd, pollctl_fd_type_t type, const char *con_name,
 	xrecalloc(pctl.fds, pctl.events_count, sizeof(*pctl.fds));
 
 	/* Run again as there will be enough slots available */
-	return _link_fd(fd, type, con_name, caller);
+	return _link_fd(con, fd, type, con_name, caller);
 }
 
 static int _lock_link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
@@ -394,7 +394,7 @@ static int _lock_link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 
 	slurm_mutex_lock(&pctl.mutex);
 	_check_pctl_magic();
-	rc = _link_fd(fd, type, con_name, caller);
+	rc = _link_fd(con, fd, type, con_name, caller);
 	slurm_mutex_unlock(&pctl.mutex);
 	_interrupt(caller);
 
