@@ -53,6 +53,7 @@
 #include "src/common/xmalloc.h"
 #include "src/common/xstring.h"
 
+#include "src/conmgr/mgr.h"
 #include "src/conmgr/polling.h"
 
 /*
@@ -148,6 +149,8 @@ static struct pctl_s {
 	struct {
 		pollctl_fd_type_t type;
 		int fd;
+		/* connection that owns fd (or NULL) */
+		conmgr_fd_t *con;
 	} *fds;
 
 	/* number of file descriptors currently registered */
@@ -369,8 +372,10 @@ static int _link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 			 _fd_type_to_type_string(type), fd,
 			 _fd_type_to_events_string(type));
 
+		xassert(!con || (con->magic == MAGIC_CON_MGR_FD));
 		pctl.fds[i].fd = fd;
 		pctl.fds[i].type = type;
+		pctl.fds[i].con = con;
 		pctl.fd_count++;
 		return SLURM_SUCCESS;
 	}
@@ -424,7 +429,9 @@ static int _relink_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 			 _fd_type_to_type_string(type), fd,
 			 _fd_type_to_events_string(type));
 
+		xassert(!con || (con->magic == MAGIC_CON_MGR_FD));
 		pctl.fds[i].type = type;
+		pctl.fds[i].con = con;
 		slurm_mutex_unlock(&pctl.mutex);
 		_interrupt(caller);
 		return SLURM_SUCCESS;
@@ -450,8 +457,11 @@ static int _unlink_fd(int fd, const char *con_name, const char *caller)
 	log_flag(CONMGR, "%s->%s: [POLL:%s] deregistered fd:%d events", caller,
 		 __func__, con_name, fd);
 
+	xassert(!pctl.fds[i].con ||
+		(pctl.fds[i].con->magic == MAGIC_CON_MGR_FD));
 	pctl.fds[i].fd = -1;
 	pctl.fds[i].type = PCTL_TYPE_NONE;
+	pctl.fds[i].con = NULL;
 	pctl.fd_count--;
 
 	return SLURM_SUCCESS;
