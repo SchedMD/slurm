@@ -356,6 +356,8 @@ static void _fini(void)
 static int _link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 		    const char *con_name, const char *caller)
 {
+	const int old_count = pctl.events_count;
+
 	for (int i = 0; i < pctl.events_count; i++) {
 		xassert(pctl.fds[i].fd != fd);
 
@@ -382,6 +384,12 @@ static int _link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 	pctl.events_count = POLL_EVENTS_INCREASE(pctl.events_count);
 	xrecalloc(pctl.events, pctl.events_count, sizeof(*pctl.events));
 	xrecalloc(pctl.fds, pctl.events_count, sizeof(*pctl.fds));
+
+	/* xrecalloc() zeroes the new slots which would be fd 0 */
+	for (int i = old_count; i < pctl.events_count; i++) {
+		pctl.fds[i].fd = -1;
+		pctl.fds[i].type = PCTL_TYPE_NONE;
+	}
 
 	/* Run again as there will be enough slots available */
 	return _link_fd(con, fd, type, con_name, caller);
