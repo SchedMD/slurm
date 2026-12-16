@@ -387,8 +387,8 @@ static int _link_fd(int fd, pollctl_fd_type_t type, const char *con_name,
 	return _link_fd(fd, type, con_name, caller);
 }
 
-static int _lock_link_fd(int fd, pollctl_fd_type_t type, const char *con_name,
-			 const char *caller)
+static int _lock_link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
+			 const char *con_name, const char *caller)
 {
 	int rc;
 
