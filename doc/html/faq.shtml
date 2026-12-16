@@ -138,8 +138,6 @@
 </ul>
 <h3>Accounting Database</h3>
 <ul>
-<li><a href="#slurmdbd">Why should I use the slurmdbd instead of the
-  regular database plugins?</a></li>
 <li><a href="#ha_db">How critical is configuring high availability for my
   database?</a></li>
 <li><a href="#sql">How can I use double quotes in MySQL queries?</a></li>
@@ -1332,25 +1330,6 @@ had a "none" plugin are:
 </ul></p>
 
 <h3>Accounting Database</h3>
-
-<p><a id="slurmdbd"><b>Why should I use the slurmdbd instead of the
-regular database plugins?</b></a><br>
-While the normal storage plugins will work fine without the added
-layer of the slurmdbd there are some great benefits to using the
-slurmdbd.</p>
-<ol>
-<li>Added security.  Using the slurmdbd you can have an authenticated
-connection to the database.</li>
-<li>Offloading processing from the controller. With the slurmdbd there is no
-slowdown to the controller due to a slow or overloaded database.</li>
-<li>Keeping enterprise wide accounting from all Slurm clusters in one database.
-The slurmdbd is multi-threaded and designed to handle all the
-accounting for the entire enterprise.</li>
-<li>With the database plugins you can query with sacct accounting stats from
-any node Slurm is installed on. With the slurmdbd you can also query any
-cluster using the slurmdbd from any other cluster's nodes. Other tools like
-sreport are also available.</li>
-</ol>
 
 <p><a id="ha_db"><b>How critical is configuring high availability for my
 database?</b></a></p>
