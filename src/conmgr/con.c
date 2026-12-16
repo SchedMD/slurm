@@ -1935,7 +1935,7 @@ static int _set_fd_polling(conmgr_fd_t *con, int fd, pollctl_fd_type_t *old,
 		int rc = SLURM_SUCCESS;
 
 		if ((*old != PCTL_TYPE_NONE) &&
-		    !(rc = pollctl_unlink_fd(fd, con_name, caller)))
+		    !(rc = pollctl_unlink_fd(con, fd, con_name, caller)))
 			*old = new;
 
 		return rc;

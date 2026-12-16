@@ -155,12 +155,14 @@ extern int pollctl_relink_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 /*
  * Remove connection from monitoring via poll()
  * NOTE: Caller must hold mgr.mutex lock.
+ * IN con - connection that owns fd (or NULL)
  * IN fd - file descriptor to stop polling
  * IN con_name - connection name for logging
  * IN caller - __func__ from caller
  * RET SLURM_SUCCESS or error
  */
-extern int pollctl_unlink_fd(int fd, const char *con_name, const char *caller);
+extern int pollctl_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
+			     const char *caller);
 
 /*
  * Run poll() against array of file descriptors
