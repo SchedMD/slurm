@@ -1379,6 +1379,12 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		return 0;
 	}
 
+	/* epoll link holds a reference so con->refs would never reach 0 */
+	if ((con->output_fd >= 0) &&
+	    (con->polling_output_fd != PCTL_TYPE_NONE) &&
+	    (con->polling_output_fd != PCTL_TYPE_UNSUPPORTED))
+		con_set_polling(con, PCTL_TYPE_NONE, __func__);
+
 	xassert(con->refs < INT_MAX);
 	xassert(con->refs >= 0);
 	if (con->refs > 0) {

@@ -157,6 +157,21 @@ extern void pollctl_init(const int max_connections)
 	_get_funcs()->init(max_connections);
 }
 
+extern void pollctl_run(void)
+{
+	_get_funcs()->run();
+}
+
+extern void pollctl_quiesce(void)
+{
+	_get_funcs()->quiesce();
+}
+
+extern void pollctl_unquiesce(void)
+{
+	_get_funcs()->unquiesce();
+}
+
 extern void pollctl_set_mode(poll_mode_t new_mode)
 {
 	/* This should only be called before polling has been initialized */

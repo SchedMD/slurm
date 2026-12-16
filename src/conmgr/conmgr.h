@@ -1192,6 +1192,7 @@ extern bool conmgr_con_is_quiesced(conmgr_fd_ref_t *con);
 
 /*
  * Block until conmgr is quiesced
+ * No file descriptor is polled until conmgr_unquiesce() is called.
  * IN caller - __func__ from caller for logging
  */
 extern void conmgr_quiesce(const char *caller);

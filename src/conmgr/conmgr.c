@@ -344,6 +344,8 @@ extern int conmgr_run(bool blocking)
 
 	slurm_mutex_unlock(&mgr.mutex);
 
+	pollctl_run();
+
 	if (blocking) {
 		if (running)
 			wait_for_watch();
@@ -519,6 +521,9 @@ extern void conmgr_quiesce(const char *caller)
 	}
 
 	slurm_mutex_unlock(&mgr.mutex);
+
+	/* poller locks mgr.mutex before it returns */
+	pollctl_quiesce();
 }
 
 static int _foreach_clear_on_quiesce_complete(void *x, void *arg)
@@ -539,6 +544,9 @@ static int _foreach_clear_on_quiesce_complete(void *x, void *arg)
 
 extern void conmgr_unquiesce(const char *caller)
 {
+	/* Another conmgr_quiesce() may start once mgr.quiesce is cleared */
+	pollctl_unquiesce();
+
 	slurm_mutex_lock(&mgr.mutex);
 
 	xassert(mgr.quiesce.requested);

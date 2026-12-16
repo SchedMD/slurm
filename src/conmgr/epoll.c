@@ -38,37 +38,33 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <sys/epoll.h>
+#include <sys/eventfd.h>
 
 #include "slurm/slurm.h"
 #include "slurm/slurm_errno.h"
 
 #include "src/common/events.h"
 #include "src/common/fd.h"
+#include "src/common/list.h"
 #include "src/common/log.h"
 #include "src/common/macros.h"
 #include "src/common/read_config.h"
+#include "src/common/slurm_time.h"
 #include "src/common/timers.h"
+#include "src/common/workerpool.h"
 #include "src/common/xassert.h"
 #include "src/common/xmalloc.h"
 #include "src/common/xstring.h"
 
+#include "src/conmgr/mgr.h"
 #include "src/conmgr/polling.h"
 
 /*
  * Size event count for 1 input and 1 output per connection and
- * interrupt pipe fd. Allocated once to avoid calling
- * xrecalloc() every time poll() is called.
+ * interrupt eventfd. Allocated once to avoid calling
+ * xrecalloc() every time epoll_wait() is called.
  */
 #define MAX_POLL_EVENTS(max_connections) ((max_connections * 2) + 1)
-
-/* string used for interrupt name in logging to match style of others fds */
-#define INTERRUPT_CON_NAME "interrupt"
-
-/*
- * Need an arbitrary sized of bytes to ensure the pipe has been cleared of all
- * bytes in a single read() even though there should only ever be 1 byte.
- */
-#define FLUSH_BUFFER_BYTES 100
 
 /* Flags to be used for each type of fd */
 #define T(type, events) { type, XSTRINGIFY(type), events, XSTRINGIFY(events) }
@@ -92,37 +88,45 @@ static const struct {
 };
 #undef T
 
-#define T(flag) { flag, XSTRINGIFY(flag) }
+#define T(event, flag) { event, XSTRINGIFY(event), flag }
 static const struct {
-	uint32_t flag;
-	const char *string;
+	uint32_t event;
+	const char *event_string;
+	poll_flags_t flag;
 } epoll_events[] = {
-	T(EPOLLIN),
-	T(EPOLLOUT),
-	T(EPOLLPRI),
-	T(EPOLLERR),
-	T(EPOLLHUP),
-	T(EPOLLRDHUP),
-	T(EPOLLET),
-	T(EPOLLONESHOT),
-	T(EPOLLWAKEUP),
+	T(EPOLLIN, POLL_FLAG_IN),          T(EPOLLOUT, POLL_FLAG_OUT),
+	T(EPOLLPRI, POLL_FLAG_NONE),       T(EPOLLERR, POLL_FLAG_ERR),
+	T(EPOLLHUP, POLL_FLAG_HUP),        T(EPOLLRDHUP, POLL_FLAG_RD_HUP),
+	T(EPOLLET, POLL_FLAG_NONE),        T(EPOLLONESHOT, POLL_FLAG_NONE),
+	T(EPOLLWAKEUP, POLL_FLAG_NONE),
 #ifdef EPOLLEXCLUSIVE
-	T(EPOLLEXCLUSIVE),
+	T(EPOLLEXCLUSIVE, POLL_FLAG_NONE),
 #endif
 };
 #undef T
 
+#define MAGIC_EPOLL_FILE 0x6e5a1c3f
+
+typedef struct {
+	int magic; /* MAGIC_EPOLL_FILE */
+	/* registered file descriptor or -1 once unlinked */
+	int fd;
+	/* reference to connection that owns fd (or NULL) */
+	conmgr_fd_ref_t *ref;
+} epoll_file_t;
+
+typedef struct {
+	conmgr_fd_t *con;
+	int fd;
+} find_file_t;
+
 #define PCTL_INITIALIZER \
-{ \
-	.mutex = PTHREAD_MUTEX_INITIALIZER, \
-	.poll_return = EVENT_INITIALIZER("POLL_RETURN"), \
-	.interrupt_return = EVENT_INITIALIZER("INTERRUPT_RETURN"), \
-	.epoll = -1, \
-	.interrupt =  { \
-		.send = -1, \
-		.receive = 1, \
-	}, \
-}
+	{ \
+		.mutex = PTHREAD_MUTEX_INITIALIZER, \
+		.poll_return = EVENT_INITIALIZER("POLL_RETURN"), \
+		.epoll = -1, \
+		.interrupt = -1, \
+	}
 
 static struct pctl_s {
 	/* Lock order: mgr.mutex before pctl.mutex */
@@ -130,44 +134,32 @@ static struct pctl_s {
 
 	/* Is currently initialized */
 	bool initialized;
+	bool shutdown_requested;
+	/* True while poller must not run */
+	bool quiesced;
 
 	/* event to wait on pollctl_for_each_event() to return */
 	event_signal_t poll_return;
-	/* event to wait on pollctl_interrupt() to return */
-	event_signal_t interrupt_return;
 
-	/* True if actively polling() */
+	/* True while poller is running */
 	bool polling;
 	/* file descriptor for epoll */
 	int epoll;
-	/* array holding results of epoll */
-	struct epoll_event *events;
-	/* number of elements in events array */
-	int events_count;
+	int max_connections;
+	/* eventfd() used to break out of epoll() */
+	int interrupt;
+
+	/* list of epoll_file_t currently registered with epoll */
+	list_t *files;
 	/*
-	 * Number of elements triggred in last epoll_wait().
-	 * Only set when polling=true.
+	 * list of unlinked epoll_file_t that epoll_wait() may have returned.
+	 * Only the poller frees them.
 	 */
-	int events_triggered;
-	/* number of file descriptors currently registered */
-	int fd_count;
-
-	struct {
-		/* pipe() used to break out of epoll() */
-		int send;
-		int receive;
-
-		/* number of times interrupt requested */
-		int requested;
-
-		/* if a thread currently trying to send byte */
-		bool sending;
-	} interrupt;
+	list_t *released;
 } pctl = PCTL_INITIALIZER;
 
-static int _link_fd(int fd, pollctl_fd_type_t type, const char *con_name,
-		    const char *caller);
-static int _unlink_fd(int fd, const char *con_name, const char *caller);
+static int _unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
+		      const char *caller);
 
 static const char *_type_to_string(pollctl_fd_type_t type)
 {
@@ -176,6 +168,21 @@ static const char *_type_to_string(pollctl_fd_type_t type)
 			return fd_types[i].type_string;
 
 	fatal_abort("should never execute");
+}
+
+static poll_flags_t _epoll_events_to_flags(uint32_t events)
+{
+	poll_flags_t flags = POLL_FLAG_NONE;
+
+	if (!events)
+		return flags;
+
+	for (int i = 0; i < ARRAY_SIZE(epoll_events); i++) {
+		if ((epoll_events[i].event & events) == epoll_events[i].event)
+			flags |= epoll_events[i].flag;
+	}
+
+	return flags;
 }
 
 static char *_epoll_events_to_string(uint32_t events)
@@ -187,10 +194,10 @@ static char *_epoll_events_to_string(uint32_t events)
 		return xstrdup_printf("0");
 
 	for (int i = 0; i < ARRAY_SIZE(epoll_events); i++) {
-		if ((epoll_events[i].flag & events) == epoll_events[i].flag) {
+		if ((epoll_events[i].event & events) == epoll_events[i].event) {
 			xstrfmtcatat(str, &at, "%s%s", (str ? "|" : ""),
-				     epoll_events[i].string);
-			matched |= epoll_events[i].flag;
+				     epoll_events[i].event_string);
+			matched |= epoll_events[i].event;
 		}
 	}
 
@@ -230,19 +237,10 @@ static const char *_fd_type_to_events_string(pollctl_fd_type_t type)
 
 static void _check_pctl_magic(void)
 {
-#ifndef NDEBUG
-	/* check file descriptors are not sane */
 	xassert(pctl.initialized);
 	xassert(pctl.epoll >= 0);
-	xassert(pctl.interrupt.send >= 0);
-	xassert(pctl.interrupt.receive >= 0);
-	xassert(pctl.epoll != pctl.interrupt.send);
-	xassert(pctl.epoll != pctl.interrupt.receive);
-	xassert(pctl.interrupt.send != pctl.interrupt.receive);
-	xassert(pctl.fd_count >= 0);
-
-	xassert(pctl.interrupt.requested >= 0);
-#endif /* !NDEBUG */
+	xassert(pctl.interrupt >= 0);
+	xassert(pctl.epoll != pctl.interrupt);
 }
 
 static void _atfork_child(void)
@@ -254,9 +252,204 @@ static void _atfork_child(void)
 	pctl = (struct pctl_s) PCTL_INITIALIZER;
 }
 
+static void _destroy_file(void *x)
+{
+	epoll_file_t *file = x;
+
+	if (!file)
+		return;
+
+	xassert(file->magic == MAGIC_EPOLL_FILE);
+	xassert(!file->ref);
+
+	file->magic = ~MAGIC_EPOLL_FILE;
+	xfree(file);
+}
+
+/* Match connection too as another connection may reuse a closed fd */
+static int _find_file(void *x, void *key)
+{
+	epoll_file_t *file = x;
+	find_file_t *find = key;
+
+	xassert(file->magic == MAGIC_EPOLL_FILE);
+
+	if (fd_get_ref(file->ref) != find->con)
+		return false;
+
+	return (file->fd == find->fd);
+}
+
+/* Caller must hold mgr.mutex */
+static int _free_file_ref(void *x, void *arg)
+{
+	epoll_file_t *file = x;
+
+	xassert(file->magic == MAGIC_EPOLL_FILE);
+
+	if (file->ref)
+		fd_free_ref(&file->ref);
+
+	return SLURM_SUCCESS;
+}
+
+/*
+ * Handle a single event from epoll_wait()
+ * RET true if event was the interrupt eventfd
+ * NOTE: Caller must hold mgr.mutex and pctl.mutex
+ */
+static bool _handle_event(const struct epoll_event *event)
+{
+	bool interrupted = false;
+	char *events_str = NULL;
+	const poll_flags_t flags = _epoll_events_to_flags(event->events);
+	epoll_file_t *file = event->data.ptr;
+	conmgr_fd_t *con = NULL;
+
+	if (slurm_conf.debug_flags & DEBUG_FLAG_CONMGR)
+		events_str = _epoll_events_to_string(event->events);
+
+	xassert(!file || (file->magic == MAGIC_EPOLL_FILE));
+
+	if (!file) {
+		log_flag(CONMGR, "%s: [EPOLL] interrupted by (%s)", __func__,
+			 events_str);
+		interrupted = true;
+	} else if (file->fd == -1) {
+		log_flag(CONMGR, "%s: [EPOLL] dropping events (%s) of unlinked fd",
+			 __func__, events_str);
+	} else if (!(con = fd_get_ref(file->ref))) {
+		log_flag(CONMGR, "%s: [EPOLL->fd:%d] dropping events (%s) without connection",
+			 __func__, file->fd, events_str);
+	} else {
+		xassert(con->magic == MAGIC_CON_MGR_FD);
+
+		if ((con->input_fd == file->fd) &&
+		    (con->output_fd == file->fd)) {
+			log_flag(CONMGR, "%s: [EPOLL->%s] input_fd and output_fd:%d events (%s)",
+				 __func__, con->name, file->fd, events_str);
+			con->polled_input |= (flags & ~POLL_FLAG_OUT);
+			con->polled_output |= (flags & POLL_FLAG_OUT);
+		} else if (con->input_fd == file->fd) {
+			log_flag(CONMGR, "%s: [EPOLL->%s] input_fd:%d events (%s)",
+				 __func__, con->name, file->fd, events_str);
+			con->polled_input |= flags;
+		} else if (con->output_fd == file->fd) {
+			log_flag(CONMGR, "%s: [EPOLL->%s] output_fd:%d events (%s)",
+				 __func__, con->name, file->fd, events_str);
+			con->polled_output |= flags;
+		}
+
+		EVENT_SIGNAL(&mgr.watch_sleep);
+	}
+
+	xfree(events_str);
+
+	return interrupted;
+}
+
+static void _poll(int epoll, int events_count, struct epoll_event *events)
+{
+	int nfds = 0, interrupt = -1;
+	const timespec_t ts = timespec_now();
+
+	xassert(events_count > 0);
+	xassert(events);
+	xassert(epoll >= 0);
+
+	log_flag(CONMGR, "%s: [EPOLL] BEGIN: epoll_wait()", __func__);
+
+	if ((nfds = epoll_wait(epoll, events, events_count, -1)) < 0) {
+		if (errno != EINTR)
+			fatal("epoll_wait() failed: %m");
+
+		log_flag(CONMGR, "%s: [EPOLL] END: epoll_wait() interrupted after %s",
+			 __func__, TIMESPEC_ELAPSED_STR(ts));
+		return;
+	}
+
+	xassert(nfds <= events_count);
+	if (!nfds)
+		return;
+
+	slurm_mutex_lock(&mgr.mutex);
+	slurm_mutex_lock(&pctl.mutex);
+
+	for (int i = 0; i < nfds; i++) {
+		if (_handle_event(&events[i]))
+			interrupt = pctl.interrupt;
+	}
+
+	slurm_mutex_unlock(&pctl.mutex);
+	slurm_mutex_unlock(&mgr.mutex);
+
+	if (interrupt >= 0) {
+		uint64_t val;
+
+		/* eventfd is only closed after the poller has returned */
+		while (read(interrupt, &val, sizeof(val)) < 0) {
+			if ((errno != EAGAIN) && (errno != EWOULDBLOCK) &&
+			    (errno != EINTR))
+				fatal("read() on eventfd:%d failed: %m",
+				      interrupt);
+		}
+	}
+
+	log_flag(CONMGR, "%s: [EPOLL] END: epoll_wait() with events for %d file descriptors after %s",
+		 __func__, nfds, TIMESPEC_ELAPSED_STR(ts));
+}
+
+static void _poller(const bool shutdown, void *arg)
+{
+	int events_count = 0, epoll = -1;
+	struct epoll_event *events = NULL;
+
+	log_flag(CONMGR, "%s: poller starting", __func__);
+
+	events_count = MAX_POLL_EVENTS(pctl.max_connections);
+	events = xcalloc(events_count, sizeof(*events));
+
+	slurm_mutex_lock(&pctl.mutex);
+
+	_check_pctl_magic();
+	xassert(pctl.polling);
+
+	epoll = pctl.epoll;
+
+	while (!shutdown) {
+		slurm_mutex_unlock(&pctl.mutex);
+		_poll(epoll, events_count, events);
+		slurm_mutex_lock(&pctl.mutex);
+
+		_check_pctl_magic();
+		xassert(pctl.polling);
+		xassert(pctl.epoll == epoll);
+
+		/* No event can still point to a released file */
+		list_flush(pctl.released);
+
+		if (pctl.shutdown_requested || pctl.quiesced)
+			break;
+	}
+
+	xassert(epoll == pctl.epoll);
+	xassert(pctl.polling);
+	pctl.polling = false;
+
+	EVENT_BROADCAST(&pctl.poll_return);
+	slurm_mutex_unlock(&pctl.mutex);
+
+	xfree(events);
+
+	log_flag(CONMGR, "%s: poller shutdown", __func__);
+}
+
 static void _init(const int max_connections)
 {
-	int rc;
+	int rc = EINVAL;
+
+	xassert(max_connections > 1);
+	xassert(max_connections < NO_VAL);
 
 	slurm_mutex_lock(&pctl.mutex);
 
@@ -266,116 +459,197 @@ static void _init(const int max_connections)
 		return;
 	}
 
-	pctl.events_count = MAX_POLL_EVENTS(max_connections);
-
 	if ((rc = pthread_atfork(NULL, NULL, _atfork_child)))
 		fatal_abort("%s: pthread_atfork() failed: %s",
 			    __func__, slurm_strerror(rc));
-
-	{
-		int fd[2] = { -1, -1 };
-		if (pipe(fd))
-			fatal("%s: unable to open unnamed pipe: %m", __func__);
-
-		fd_set_nonblocking(fd[0]);
-		fd_set_close_on_exec(fd[0]);
-		pctl.interrupt.receive = fd[0];
-
-		fd_set_blocking(fd[1]);
-		fd_set_close_on_exec(fd[1]);
-		pctl.interrupt.send = fd[1];
-	}
 
 	if ((pctl.epoll = epoll_create1(EPOLL_CLOEXEC)) < 0)
 		fatal_abort("%s: epoll_create1(FD_CLOEXEC) failed which should never happen: %m",
 			    __func__);
 
-	pctl.events = xcalloc(pctl.events_count, sizeof(*pctl.events));
+	if ((pctl.interrupt = eventfd(0, (EFD_NONBLOCK | EFD_CLOEXEC))) < 0) {
+		fatal("eventfd() failed: %m");
+	} else {
+		struct epoll_event ev = {
+			.events = EPOLLIN,
+		};
+
+		if (epoll_ctl(pctl.epoll, EPOLL_CTL_ADD, pctl.interrupt, &ev))
+			fatal("epoll_ctl() failed: %m");
+	}
+
+	pctl.max_connections = max_connections;
+	xassert(!pctl.files);
+	xassert(!pctl.released);
+	pctl.files = list_create(_destroy_file);
+	pctl.released = list_create(_destroy_file);
+	xassert(!pctl.shutdown_requested);
 	pctl.initialized = true;
 
 	_check_pctl_magic();
 
-	if (_link_fd(pctl.interrupt.receive, PCTL_TYPE_READ_ONLY,
-		     INTERRUPT_CON_NAME, __func__))
-		fatal_abort("unable to monitor interrupt");
+	slurm_mutex_unlock(&pctl.mutex);
+}
+
+/* conmgr_run() may be called more than once */
+static void _run(void)
+{
+	slurm_mutex_lock(&pctl.mutex);
+
+	if (!pctl.initialized || pctl.shutdown_requested || pctl.quiesced ||
+	    pctl.polling) {
+		slurm_mutex_unlock(&pctl.mutex);
+		return;
+	}
+
+	pctl.polling = true;
+
+	slurm_mutex_unlock(&pctl.mutex);
+
+	workerpool_enqueue_idle(_poller, NULL);
+}
+
+/* Caller must hold pctl.mutex */
+static void _send_interrupt(void)
+{
+	uint64_t one = 1;
+
+	_check_pctl_magic();
+
+	while (write(pctl.interrupt, &one, sizeof(one)) <= 0)
+		if ((errno != EAGAIN) && (errno != EWOULDBLOCK) &&
+		    (errno != EINTR))
+			fatal("write() on eventfd:%d failed: %m",
+			      pctl.interrupt);
+}
+
+static void _quiesce(void)
+{
+	slurm_mutex_lock(&pctl.mutex);
+
+	pctl.quiesced = true;
+
+	if (pctl.polling)
+		_send_interrupt();
+
+	while (pctl.polling)
+		EVENT_WAIT(&pctl.poll_return, &pctl.mutex);
 
 	slurm_mutex_unlock(&pctl.mutex);
 }
 
-static void _fini(void)
+static void _unquiesce(void)
 {
 	slurm_mutex_lock(&pctl.mutex);
-	_check_pctl_magic();
+	pctl.quiesced = false;
+	slurm_mutex_unlock(&pctl.mutex);
+
+	_run();
+}
+
+static void _fini(void)
+{
+	list_t *files = NULL, *released = NULL;
+
+	slurm_mutex_lock(&pctl.mutex);
 
 	if (!pctl.initialized) {
 		slurm_mutex_unlock(&pctl.mutex);
 		return;
 	}
 
-	while (pctl.interrupt.sending)
-		EVENT_WAIT(&pctl.interrupt_return, &pctl.mutex);
+	_send_interrupt();
+
+	pctl.shutdown_requested = true;
 
 	while (pctl.polling)
 		EVENT_WAIT(&pctl.poll_return, &pctl.mutex);
 
-#ifdef MEMORY_LEAK_DEBUG
-	(void) _unlink_fd(pctl.interrupt.receive, INTERRUPT_CON_NAME, __func__);
-
-	fd_close(&pctl.interrupt.receive);
-	fd_close(&pctl.interrupt.send);
+	fd_close(&pctl.interrupt);
 	fd_close(&pctl.epoll);
-
-	xfree(pctl.events);
-	EVENT_FREE_MEMBERS(&pctl.poll_return);
-	EVENT_FREE_MEMBERS(&pctl.interrupt_return);
-
 	pctl.initialized = false;
-#endif /* MEMORY_LEAK_DEBUG */
+	pctl.shutdown_requested = false;
+
+	files = pctl.files;
+	released = pctl.released;
+	pctl.files = NULL;
+	pctl.released = NULL;
 
 	slurm_mutex_unlock(&pctl.mutex);
 
-	/*
-	 * lock is never destroyed
-	 * slurm_mutex_destroy(&pctl.mutex);
-	 */
+	slurm_mutex_lock(&mgr.mutex);
+	list_for_each(files, _free_file_ref, NULL);
+	slurm_mutex_unlock(&mgr.mutex);
+
+	FREE_NULL_LIST(files);
+	FREE_NULL_LIST(released);
 }
 
-/* caller must hold pctl.mutex lock */
-static int _link_fd(int fd, pollctl_fd_type_t type, const char *con_name,
-		    const char *caller)
+/*
+ * caller must hold pctl.mutex lock
+ * On success, file is owned by pctl.files. On failure, caller must release
+ * file.
+ */
+static int _link_fd(epoll_file_t *file, pollctl_fd_type_t type,
+		    const char *con_name, const char *caller)
 {
 	struct epoll_event ev = {
-		.events = _fd_type_to_events(type),
-		.data.fd = fd,
+		.events = (_fd_type_to_events(type) | EPOLLET),
+		.data.ptr = file,
 	};
 
-	if (epoll_ctl(pctl.epoll, EPOLL_CTL_ADD, ev.data.fd, &ev)) {
+	xassert(file->magic == MAGIC_EPOLL_FILE);
+
+	if (epoll_ctl(pctl.epoll, EPOLL_CTL_ADD, file->fd, &ev)) {
 		int rc = errno;
 
 		log_flag(CONMGR, "%s->%s: [EPOLL:%s] epoll_ctl(EPOLL_CTL_ADD, %d, %s) failed: %s",
-			 caller, __func__, con_name, ev.data.fd,
+			 caller, __func__, con_name, file->fd,
 			 _fd_type_to_events_string(type), slurm_strerror(rc));
 
 		return rc;
 	} else if (slurm_conf.debug_flags & DEBUG_FLAG_CONMGR)
 		log_flag(CONMGR, "%s->%s: [EPOLL:%s] registered fd[%s]:%d for %s events",
 			 caller, __func__, con_name,
-			 _fd_type_to_type_string(type), fd,
+			 _fd_type_to_type_string(type), file->fd,
 			 _fd_type_to_events_string(type));
 
-	pctl.fd_count++;
+	/* Linking the same connection and fd twice leaks the older file */
+	xassert(!list_find_first_ro(pctl.files, _find_file,
+				    &(find_file_t) {
+					    .con = fd_get_ref(file->ref),
+					    .fd = file->fd,
+				    }));
+
+	list_append(pctl.files, file);
+
 	return SLURM_SUCCESS;
 }
 
 static int _lock_link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 			 const char *con_name, const char *caller)
 {
-	int rc;
+	int rc = EINVAL;
+	epoll_file_t *file = xmalloc(sizeof(*file));
+
+	*file = (epoll_file_t) {
+		.magic = MAGIC_EPOLL_FILE,
+		.fd = fd,
+	};
+
+	if (con)
+		fd_new_ref(con, &file->ref);
 
 	slurm_mutex_lock(&pctl.mutex);
 	_check_pctl_magic();
-	rc = _link_fd(fd, type, con_name, caller);
+	rc = _link_fd(file, type, con_name, caller);
 	slurm_mutex_unlock(&pctl.mutex);
+
+	if (rc) {
+		if (file->ref)
+			fd_free_ref(&file->ref);
+		xfree(file);
+	}
 
 	return rc;
 }
@@ -383,20 +657,33 @@ static int _lock_link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 static int _relink_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 		      const char *con_name, const char *caller)
 {
+	epoll_file_t *file = NULL;
+	find_file_t find = { .con = con, .fd = fd };
 	struct epoll_event ev = {
-		.events = _fd_type_to_events(type),
-		.data.fd = fd,
+		.events = (_fd_type_to_events(type) | EPOLLET),
 	};
 	int rc = SLURM_SUCCESS;
 
 	slurm_mutex_lock(&pctl.mutex);
 	_check_pctl_magic();
 
-	if (epoll_ctl(pctl.epoll, EPOLL_CTL_MOD, ev.data.fd, &ev)) {
+	if (!(file = list_find_first(pctl.files, _find_file, &find))) {
+		rc = ENOENT;
+		log_flag(CONMGR, "%s->%s: [EPOLL:%s] fd:%d is not linked",
+			 caller, __func__, con_name, fd);
+		slurm_mutex_unlock(&pctl.mutex);
+		return rc;
+	}
+
+	ev.data.ptr = file;
+
+	if (epoll_ctl(pctl.epoll, EPOLL_CTL_MOD, fd, &ev)) {
 		rc = errno;
 		log_flag(CONMGR, "%s->%s: [EPOLL:%s] epoll_ctl(EPOLL_CTL_MOD, %d, %s) failed: %m",
-			 caller, __func__, con_name, ev.data.fd,
+			 caller, __func__, con_name, fd,
 			 _fd_type_to_events_string(type));
+
+		(void) _unlink_fd(con, fd, con_name, caller);
 	} else if (slurm_conf.debug_flags & DEBUG_FLAG_CONMGR)
 		log_flag(CONMGR, "%s->%s: [EPOLL:%s] Modified fd[%s]:%d for %s events",
 			 caller, __func__, con_name,
@@ -409,9 +696,12 @@ static int _relink_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 }
 
 /* caller must hold pctl.mutex */
-static int _unlink_fd(int fd, const char *con_name, const char *caller)
+static int _unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
+		      const char *caller)
 {
 	int rc = SLURM_SUCCESS;
+	epoll_file_t *file = NULL;
+	find_file_t find = { .con = con, .fd = fd };
 
 	_check_pctl_magic();
 
@@ -423,7 +713,14 @@ static int _unlink_fd(int fd, const char *con_name, const char *caller)
 		log_flag(CONMGR, "%s->%s: [EPOLL:%s] deregistered fd:%d events",
 			 caller, __func__, con_name, fd);
 
-	pctl.fd_count--;
+	/* Reference is no longer needed even if epoll_ctl() failed */
+	if ((file = list_remove_first(pctl.files, _find_file, &find))) {
+		xassert(file->magic == MAGIC_EPOLL_FILE);
+
+		_free_file_ref(file, NULL);
+		file->fd = -1;
+		list_append((rc ? pctl.files : pctl.released), file);
+	}
 
 	return rc;
 }
@@ -431,269 +728,16 @@ static int _unlink_fd(int fd, const char *con_name, const char *caller)
 static int _lock_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
 			   const char *caller)
 {
-	int rc;
+	int rc = EINVAL;
 
 	slurm_mutex_lock(&pctl.mutex);
 	_check_pctl_magic();
 
-	rc = _unlink_fd(fd, con_name, caller);
+	rc = _unlink_fd(con, fd, con_name, caller);
 
 	slurm_mutex_unlock(&pctl.mutex);
 
 	return rc;
-}
-
-static void _flush_interrupt(int intr_fd, uint32_t events, const char *caller)
-{
-	ssize_t event_read = -1;
-	char buf[FLUSH_BUFFER_BYTES]; /* buffer for event_read */
-
-	/* clear trash from the interrupt pipe */
-
-	if ((event_read = read(intr_fd, buf, sizeof(buf)) < 0) &&
-	    (errno != EWOULDBLOCK) && (errno != EAGAIN) && (errno != EINTR))
-		fatal_abort("this should never happen read(%d)=%m", intr_fd);
-
-	/* only 1 byte should ever get written to pipe at a time */
-	xassert(event_read <= 1);
-
-	slurm_mutex_lock(&pctl.mutex);
-
-	log_flag(CONMGR, "%s->%s: [EPOLL:%s] read %zd bytes representing %d pending requests while sending=%c",
-		 caller, __func__, INTERRUPT_CON_NAME, event_read,
-		 pctl.interrupt.requested,
-		 (pctl.interrupt.sending ? 'T' : 'F'));
-
-	/* reset counter */
-	pctl.interrupt.requested = 0;
-
-	slurm_mutex_unlock(&pctl.mutex);
-}
-
-static int _poll(const char *caller)
-{
-	int nfds = -1, rc = SLURM_SUCCESS, events_count = 0, epoll = -1;
-	int fd_count = 0;
-	struct epoll_event *events = NULL;
-
-	slurm_mutex_lock(&pctl.mutex);
-	_check_pctl_magic();
-
-	/*
-	 * Using pctl.polling as way to avoid touching pctl.events while not
-	 * holding the mutex so poll can be done without the lock.
-	 */
-	xassert(!pctl.polling);
-	xassert(!pctl.events_triggered);
-	pctl.polling = true;
-	events_count = pctl.events_count;
-	epoll = pctl.epoll;
-	fd_count = pctl.fd_count;
-	events = pctl.events;
-
-	/*
-	 * Honor _interrupt() by treating it like an actual interrupt was
-	 * received by exiting early.
-	 */
-	if (pctl.interrupt.requested) {
-		log_flag(CONMGR, "%s->%s: [EPOLL] skipping epoll_wait() to honor %d pending interrupt request(s)",
-			 caller, __func__, pctl.interrupt.requested);
-		pctl.interrupt.requested = 0;
-		pctl.events_triggered = 0;
-		slurm_mutex_unlock(&pctl.mutex);
-		return SLURM_SUCCESS;
-	}
-
-	log_flag(CONMGR, "%s->%s: [EPOLL] BEGIN: epoll_wait() with %d file descriptors",
-		    caller, __func__, pctl.fd_count);
-
-	slurm_mutex_unlock(&pctl.mutex);
-
-	xassert(events_count > 0);
-
-	if (fd_count <= 1) {
-		/*
-		 * No point in running poll() when only file descriptor is the
-		 * interrupt pipe
-		 */
-		log_flag(CONMGR, "%s->%s: [EPOLL] skipping epoll_wait() with %d file descriptors",
-			    caller, __func__, fd_count);
-		nfds = 0;
-	} else if ((nfds = epoll_wait(epoll, events, events_count, -1)) < 0) {
-		rc = errno;
-	}
-
-	slurm_mutex_lock(&pctl.mutex);
-
-	xassert(nfds <= pctl.events_count);
-
-	log_flag(CONMGR, "%s->%s: [EPOLL] END: epoll_wait() with events for %d/%d file descriptors",
-		   caller, __func__, nfds, pctl.fd_count);
-
-	if (nfds > 0) {
-		/* wait for pollctl_for_each_event() to do anything */
-		pctl.events_triggered = nfds;
-	} else if (!nfds) {
-		log_flag(CONMGR, "%s->%s: [EPOLL] END: epoll_wait() reported 0 events for %d file descriptors",
-			    caller, __func__, pctl.fd_count);
-	} else if (rc == EINTR) {
-		/* Treat EINTR as no events detected */
-		nfds = 0;
-		rc = SLURM_SUCCESS;
-
-		log_flag(CONMGR, "%s->%s: [EPOLL] END: epoll_wait() interrupted by signal",
-			    caller, __func__);
-	} else {
-		fatal_abort("%s->%s: [EPOLL] END: epoll_wait() failed: %m",
-			    caller, __func__);
-	}
-
-	/* pctl.polling is set to false by pollctl_for_each_event() */
-	xassert(pctl.polling);
-	slurm_mutex_unlock(&pctl.mutex);
-
-	return rc;
-}
-
-static int _for_each_event(pollctl_event_func_t func, void *arg,
-			   const char *func_name, const char *caller)
-{
-	int nfds = -1, rc = SLURM_SUCCESS, intr_fd = -1;
-	struct epoll_event *events = NULL;
-	event_signal_t *poll_return = NULL;
-
-	slurm_mutex_lock(&pctl.mutex);
-	_check_pctl_magic();
-
-	xassert(pctl.polling);
-
-	events = pctl.events;
-	nfds = pctl.events_triggered;
-	intr_fd = pctl.interrupt.receive;
-	slurm_mutex_unlock(&pctl.mutex);
-
-	for (int i = 0; !rc && (i < nfds); ++i) {
-		char *events_str = NULL;
-
-		if (events[i].data.fd == intr_fd) {
-			_flush_interrupt(intr_fd, events[i].events, caller);
-			continue;
-		}
-
-		if (slurm_conf.debug_flags & DEBUG_FLAG_CONMGR)
-			events_str = _epoll_events_to_string(events[i].events);
-
-		log_flag(CONMGR, "%s->%s: [EPOLL] BEGIN: calling %s(fd:%d, (%s), 0x%"PRIxPTR")",
-			 caller, __func__, func_name, events[i].data.fd,
-			 events_str, (uintptr_t) arg);
-
-		rc = func(events[i].data.fd, events[i].events, arg);
-
-		log_flag(CONMGR, "%s->%s: [EPOLL] END: called %s(fd:%d, (%s), 0x%"PRIxPTR")=%s",
-			 caller, __func__, func_name, events[i].data.fd,
-			 events_str, (uintptr_t) arg, slurm_strerror(rc));
-
-		xfree(events_str);
-	}
-
-	slurm_mutex_lock(&pctl.mutex);
-
-	xassert(pctl.polling);
-	pctl.polling = false;
-	pctl.events_triggered = 0;
-	poll_return = &pctl.poll_return;
-
-	EVENT_BROADCAST(poll_return);
-	slurm_mutex_unlock(&pctl.mutex);
-
-	return rc;
-}
-
-/* send 1 byte without lock */
-static int _intr_send_byte(int fd, const char *caller)
-{
-	DEF_TIMERS;
-	char buf[] = "1";
-
-	if (slurm_conf.debug_flags & DEBUG_FLAG_CONMGR)
-		START_TIMER;
-
-	/* send 1 byte of trash to wake up poll() */
-	safe_write(fd, buf, 1);
-
-	if (slurm_conf.debug_flags & DEBUG_FLAG_CONMGR) {
-		END_TIMER;
-		log_flag(CONMGR, "%s->%s: [EPOLL] interrupt byte sent in %s",
-			 caller, __func__, TIMER_STR());
-	}
-
-	return SLURM_SUCCESS;
-rwfail:
-	return errno;
-}
-
-static void _interrupt(const char *caller)
-{
-	event_signal_t *interrupt_return = NULL;
-	int rc, fd = -1;
-
-	slurm_mutex_lock(&pctl.mutex);
-	_check_pctl_magic();
-
-	pctl.interrupt.requested++;
-
-	if (!pctl.polling) {
-		/*
-		 * There is no epoll_wait() to break out of right now, but
-		 * record the request so the next _poll() does not block. This
-		 * avoids losing an interrupt requested in the window between
-		 * the poll being queued (mgr.poll_active) and pctl.polling
-		 * being set, which could otherwise hang (e.g. on shutdown).
-		 */
-		log_flag(CONMGR, "%s->%s: [EPOLL] recording interrupt requested while not poll()ing requests=%d",
-			 caller, __func__, pctl.interrupt.requested);
-	} else {
-		/* Check for duplicate requests. */
-		if (pctl.interrupt.requested == 1) {
-			fd = pctl.interrupt.send;
-			xassert(!pctl.interrupt.sending);
-			pctl.interrupt.sending = true;
-			interrupt_return = &pctl.interrupt_return;
-
-			log_flag(CONMGR, "%s->%s: [EPOLL] sending interrupt requests=%d",
-				 caller, __func__,
-				 pctl.interrupt.requested);
-		} else {
-			log_flag(CONMGR, "%s->%s: [EPOLL] skipping sending another interrupt requests=%d sending=%c",
-				 caller, __func__,
-				 pctl.interrupt.requested,
-				 (pctl.interrupt.sending ? 'T' : 'F'));
-		}
-	}
-
-	slurm_mutex_unlock(&pctl.mutex);
-
-	if (fd < 0)
-		return;
-
-	if ((rc = _intr_send_byte(fd, caller))) {
-		error("%s->%s: [EPOLL] write(%d) failed: %s",
-		      caller, __func__, fd, slurm_strerror(errno));
-	}
-
-	slurm_mutex_lock(&pctl.mutex);
-	_check_pctl_magic();
-
-	log_flag(CONMGR, "%s->%s: [EPOLL] interrupt sent requests=%d polling=%c",
-		 caller, __func__, pctl.interrupt.requested,
-		 (pctl.polling ? 'T' : 'F'));
-
-	xassert(fd == pctl.interrupt.send);
-	xassert(pctl.interrupt.sending);
-	pctl.interrupt.sending = false;
-
-	EVENT_BROADCAST(interrupt_return);
-	slurm_mutex_unlock(&pctl.mutex);
 }
 
 static bool _events_can_read(pollctl_events_t events)
@@ -724,14 +768,14 @@ static bool _events_has_hangup(pollctl_events_t events)
 const poll_funcs_t epoll_funcs = {
 	.mode = POLL_MODE_EPOLL,
 	.init = _init,
+	.run = _run,
+	.quiesce = _quiesce,
+	.unquiesce = _unquiesce,
 	.fini = _fini,
 	.type_to_string = _type_to_string,
 	.link_fd = _lock_link_fd,
 	.relink_fd = _relink_fd,
 	.unlink_fd = _lock_unlink_fd,
-	.poll = _poll,
-	.for_each_event = _for_each_event,
-	.interrupt = _interrupt,
 	.events_can_read = _events_can_read,
 	.events_can_write = _events_can_write,
 	.events_has_error = _events_has_error,

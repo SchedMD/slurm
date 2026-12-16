@@ -90,6 +90,24 @@ extern bool pollctl_events_has_hangup(pollctl_events_t events);
 extern void pollctl_init(const int max_connections);
 
 /*
+ * Start polling
+ * NOTE: Caller must call workerpool_init() first.
+ */
+extern void pollctl_run(void);
+
+/*
+ * Stop polling and wait until poller has returned
+ * pollctl_run() will not start polling again until pollctl_unquiesce().
+ * NOTE: Caller must not hold mgr.mutex lock.
+ */
+extern void pollctl_quiesce(void);
+
+/*
+ * Start polling again after pollctl_quiesce()
+ */
+extern void pollctl_unquiesce(void);
+
+/*
  * Release memory and resources of polling controller
  */
 extern void pollctl_fini(void);
@@ -221,6 +239,9 @@ typedef struct {
 	bool (*events_has_error)(pollctl_events_t events);
 	bool (*events_has_hangup)(pollctl_events_t events);
 	void (*init)(const int max_connections);
+	void (*run)(void);
+	void (*quiesce)(void);
+	void (*unquiesce)(void);
 	void (*fini)(void);
 	const char *(*type_to_string)(pollctl_fd_type_t type);
 	int (*link_fd)(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
