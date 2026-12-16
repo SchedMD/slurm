@@ -225,8 +225,8 @@ typedef struct {
 	const char *(*type_to_string)(pollctl_fd_type_t type);
 	int (*link_fd)(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 		       const char *con_name, const char *caller);
-	int (*relink_fd)(int fd, pollctl_fd_type_t type, const char *con_name,
-			 const char *caller);
+	int (*relink_fd)(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
+			 const char *con_name, const char *caller);
 	int (*unlink_fd)(int fd, const char *con_name, const char *caller);
 	int (*poll)(const char *caller);
 	int (*for_each_event)(pollctl_event_func_t func, void *arg,

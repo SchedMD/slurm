@@ -380,8 +380,8 @@ static int _lock_link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 	return rc;
 }
 
-static int _relink_fd(int fd, pollctl_fd_type_t type, const char *con_name,
-		      const char *caller)
+static int _relink_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
+		      const char *con_name, const char *caller)
 {
 	struct epoll_event ev = {
 		.events = _fd_type_to_events(type),
