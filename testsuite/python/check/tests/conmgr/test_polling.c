@@ -21,7 +21,11 @@ static int _link_fd(int fd)
 	int rc = EINVAL;
 
 	slurm_mutex_lock(&mgr.mutex);
+#if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(27, 5, 0)
+	rc = pollctl_link_fd(NULL, fd, PCTL_TYPE_READ_ONLY, "test", __func__);
+#else
 	rc = pollctl_link_fd(fd, PCTL_TYPE_READ_ONLY, "test", __func__);
+#endif
 	slurm_mutex_unlock(&mgr.mutex);
 
 	return rc;
