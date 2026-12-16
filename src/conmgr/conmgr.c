@@ -231,9 +231,11 @@ extern void conmgr_init(int max_connections)
 	mgr.listen_conns = list_create(NULL);
 	mgr.complete_conns = list_create(NULL);
 	init_delayed_work();
+	slurm_mutex_unlock(&mgr.mutex);
 
-	pollctl_init(mgr.max_connections);
+	pollctl_init(max_connections);
 
+	slurm_mutex_lock(&mgr.mutex);
 	mgr.initialized = true;
 	slurm_mutex_unlock(&mgr.mutex);
 
