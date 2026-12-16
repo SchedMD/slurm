@@ -2161,7 +2161,7 @@ static int _foreach_priority_factor_job(void *x, void *arg)
 	      !assoc_mgr_is_user_acct_coord(&args->msg->auth, job_ptr->account,
 					    true)) ||
 	     ((slurm_mcs_get_privatedata() == 1) &&
-	      (mcs_g_check_mcs_label(args->msg, job_ptr->mcs_label, false) !=
+	      (mcs_g_check_mcs_label(args->msg, job_ptr->mcs_label, true) !=
 	       0))))
 		return 0;
 
