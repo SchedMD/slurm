@@ -992,7 +992,7 @@ def classify_failure(failure, report):
             # TODO: Add version when i51369 is fixed
             return False, reason
 
-    reason = "Issue 51370: a one-way message to a client (e.g. SRUN_JOB_COMPLETE, SRUN_STEP_SIGNAL, SRUN_STEPS_DRAINED) was lost with s2n"
+    reason = "Issue 51370: a one-way message to a client (e.g. SRUN_JOB_COMPLETE, SRUN_STEP_SIGNAL, SRUN_STEPS_DRAINED) was lost with s2n. Fixed in 27.05"
     # Only the client's own receive error: S2N_ERR_CLOSED alone is not enough,
     # and s2n_negotiate() errors are spurious handshake noise (Issue 50973)
     client_error = r"(srun|salloc|sattach|scrun|swait): error: tls_p_recv: s2n_recv\(\) failed S2N_ERR_CLOSED"
@@ -1053,8 +1053,9 @@ def classify_failure(failure, report):
             if found:
                 logging.warning(f"{reason}: no step create after the last wake-up")
         if found:
-            # TODO: Add version when i51370 is fixed
-            return False, reason
+            if atf.get_version("bin/srun") >= (27, 5):
+                return False, reason
+            return True, reason
 
     reason = "Issue 51380: slurmd - SIGABRT on shutdown: on_extract(): Assertion (!get_buf_offset(con->in)) failed"
     component = "sbin/slurmd"
