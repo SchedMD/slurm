@@ -304,8 +304,6 @@ extern void conmgr_fini(void)
 	xassert(!mgr.quiesce.active);
 	xassert(!mgr.quiesce.start.tv_sec);
 
-	pollctl_fini();
-
 	/*
 	 * Do not destroy the mutex or cond so that this function does not
 	 * crash when it tries to lock mgr.mutex if called more than once.
@@ -313,6 +311,8 @@ extern void conmgr_fini(void)
 	/* slurm_mutex_destroy(&mgr.mutex); */
 
 	slurm_mutex_unlock(&mgr.mutex);
+
+	pollctl_fini();
 
 	(void) tls_g_fini();
 	url_parser_g_fini();
