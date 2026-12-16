@@ -1973,7 +1973,7 @@ extern list_t *priority_p_get_priority_factors_list(uid_t uid)
 							    true)) ||
 			     ((slurm_mcs_get_privatedata() == 1) &&
 			      (mcs_g_check_mcs_label(uid, job_ptr->mcs_label,
-						     false) != 0))))
+						     true) != 0))))
 				continue;
 
 			/*

@@ -1816,6 +1816,7 @@ static void _slurm_rpc_get_priority_factors(slurm_msg_t *msg)
 		.part = READ_LOCK,
 	};
 	assoc_mgr_lock_t assoc_read_locks = {
+		.assoc = READ_LOCK,
 		.qos = READ_LOCK,
 		.user = READ_LOCK,
 	};
