@@ -730,7 +730,8 @@ static int _relink_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 }
 
 /* caller must hold pctl.mutex */
-static int _unlink_fd(int fd, const char *con_name, const char *caller)
+static int _unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
+		      const char *caller)
 {
 	int i = -1;
 
@@ -763,7 +764,7 @@ static int _lock_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
 
 	slurm_mutex_lock(&pctl.mutex);
 	_check_pctl_magic();
-	rc = _unlink_fd(fd, con_name, caller);
+	rc = _unlink_fd(con, fd, con_name, caller);
 	slurm_mutex_unlock(&pctl.mutex);
 	_interrupt(caller);
 
