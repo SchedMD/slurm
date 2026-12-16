@@ -140,7 +140,6 @@
 <ul>
 <li><a href="#ha_db">How critical is configuring high availability for my
   database?</a></li>
-<li><a href="#sql">How can I use double quotes in MySQL queries?</a></li>
 </ul>
 <h3>Compute Nodes (slurmd)</h3>
 <ul>
@@ -1350,16 +1349,6 @@ backup on primary mysql failure.</li>
 </ul>
 </li>
 </ul>
-
-<p><a id="sql"><b>How can I use double quotes in MySQL queries?</b></a><br>
-Execute:</p>
-<pre>
-SET session sql_mode='ANSI_QUOTES';
-</pre>
-<p>This will allow double quotes in queries like this:</p>
-<pre>
-show columns from "tux_assoc_table" where Field='is_def';
-</pre>
 
 <h3>Compute Nodes (slurmd)</h3>
 
