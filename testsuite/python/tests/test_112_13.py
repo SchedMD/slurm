@@ -1256,6 +1256,9 @@ def test_jobs_post_empty_modify_returns_200(data_parser, slurmdb, admin_level):
     ), f"empty modify of job {job_id}: expected a no-change warning: {resp.data.warnings}"
 
 
+@pytest.mark.min_data_parser(
+    41, reason="The slurmdb job stdio fields were added in v0.0.41"
+)
 def test_job_stdio_expanded(slurmdb, create_local_user_assoc):
     """Verify the slurmdb job record exposes raw and expanded stdio paths."""
     # --expand-patterns is a text-only flag for sacct/squeue; the data parser
