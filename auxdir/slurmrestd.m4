@@ -22,19 +22,19 @@ AC_DEFUN([X_AC_SLURMRESTD],
         yes) x_ac_slurmrestd=yes ;;
          no) x_ac_slurmrestd=no ;;
           *) AC_MSG_RESULT([doh!])
-             AC_MSG_ERROR([bad value "$enableval" for --enable-slurmrested])
+             AC_MSG_ERROR([bad value "$enableval" for --enable-slurmrestd])
       esac
     ]
   )
 
   if test "x$x_ac_slurmrestd" != "xno"; then
-    if [ test -n "$x_ac_cv_libhttp_parser_dir" || test -n "$x_ac_cv_llhttp_parser_dir" ] && test -n "$x_ac_cv_json_dir"; then
+    if test -n "$x_ac_cv_libhttp_parser_dir" || test -n "$x_ac_cv_llhttp_parser_dir"; then
       x_ac_slurmrestd=yes
     else
       if test "x$x_ac_slurmrestd" = "xyes"; then
-        AC_MSG_ERROR([unable to build slurmrestd without http-parser and json libraries])
+        AC_MSG_ERROR([unable to build slurmrestd without http-parser or llhttp library])
       else
-        AC_MSG_WARN([unable to build slurmrestd without http-parser and json libraries])
+        AC_MSG_WARN([unable to build slurmrestd without http-parser or llhttp library])
         x_ac_slurmrestd=no
       fi
     fi

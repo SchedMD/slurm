@@ -4,9 +4,8 @@ SUBDIRS = common
 
 if WITH_JSON_PARSER
 SUBDIRS += datawarp
+endif
 
 if HAVE_LUA
 SUBDIRS += lua
-endif
-
 endif
