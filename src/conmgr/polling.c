@@ -194,7 +194,7 @@ extern int pollctl_relink_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 extern int pollctl_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
 			     const char *caller)
 {
-	return _get_funcs()->unlink_fd(fd, con_name, caller);
+	return _get_funcs()->unlink_fd(con, fd, con_name, caller);
 }
 
 extern int pollctl_poll(const char *caller)

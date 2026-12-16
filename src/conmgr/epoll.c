@@ -428,7 +428,8 @@ static int _unlink_fd(int fd, const char *con_name, const char *caller)
 	return rc;
 }
 
-static int _lock_unlink_fd(int fd, const char *con_name, const char *caller)
+static int _lock_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
+			   const char *caller)
 {
 	int rc;
 
