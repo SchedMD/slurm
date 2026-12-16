@@ -297,7 +297,22 @@ def cleanup_created_account3():
     )
 
 
-def test_db_accounts(data_parser, slurm, slurmdb, create_wckeys, admin_level):
+@pytest.fixture(scope="function")
+def cleanup_db_accounts():
+    """Removes the accounts of test_db_accounts if it fails before deleting
+    them, as the test of the next data_parser expects that they don't exist.
+    """
+    yield
+    for account in (account_name, account2_name):
+        atf.run_command(
+            f"sacctmgr -i delete account {account}",
+            user=atf.properties["slurm-user"],
+        )
+
+
+def test_db_accounts(
+    data_parser, slurm, slurmdb, create_wckeys, admin_level, cleanup_db_accounts
+):
     # make sure account doesn't already exist
     resp = slurmdb.get_account_with_http_info(account_name)
     assert resp.status_code == 200
@@ -378,7 +393,11 @@ def test_db_accounts(data_parser, slurm, slurmdb, create_wckeys, admin_level):
         assert account.name == account_name
 
     # check full listing works
-    resp = slurmdb.get_accounts(deleted="true")
+    if data_parser.number < 41:
+        # v0.0.40 named the query parameter with_deleted
+        resp = slurmdb.get_accounts(with_deleted="true")
+    else:
+        resp = slurmdb.get_accounts(deleted="true")
     assert resp.accounts
     resp = slurmdb.get_accounts()
     assert resp.accounts
