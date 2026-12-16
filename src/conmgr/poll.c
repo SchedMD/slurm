@@ -420,6 +420,45 @@ static int _set_pfds(struct pollfd **pfds_ptr, pfd_slot_t **slots_ptr,
 	return nfds;
 }
 
+/* Connection must interrupt poller after clearing recorded events */
+static void _mask_recorded(struct pollfd *pfds, const pfd_slot_t *slots,
+			   const int nfds)
+{
+	slurm_mutex_lock(&mgr.mutex);
+	slurm_mutex_lock(&pctl.mutex);
+
+	for (int i = 1; i < nfds; i++) {
+		const int fd = pfds[i].fd;
+		poll_flags_t flags = POLL_FLAG_NONE;
+		conmgr_fd_t *con = NULL;
+
+		/* Interrupt rebuilds pfds for fd unlinked or relinked since */
+		if (!(con = _slot_con(&pfds[i], &slots[i])))
+			continue;
+
+		xassert(con->magic == MAGIC_CON_MGR_FD);
+
+		if (con->input_fd == fd)
+			flags |= con->polled_input;
+		if (con->output_fd == fd)
+			flags |= con->polled_output;
+
+		if (flags & (POLL_FLAG_ERR | POLL_FLAG_HUP)) {
+			/* poll() always reports POLLERR and POLLHUP */
+			pfds[i].fd = -1;
+			continue;
+		}
+
+		if (flags & POLL_FLAG_IN)
+			pfds[i].events &= ~POLLIN;
+		if (flags & POLL_FLAG_OUT)
+			pfds[i].events &= ~POLLOUT;
+	}
+
+	slurm_mutex_unlock(&pctl.mutex);
+	slurm_mutex_unlock(&mgr.mutex);
+}
+
 static void _poll(struct pollfd *pfds, const pfd_slot_t *slots, const int nfds)
 {
 	int rc = -1;
@@ -509,6 +548,7 @@ static void _poller(const bool shutdown, void *arg)
 		if (!nfds)
 			break;
 
+		_mask_recorded(pfds, slots, nfds);
 		_poll(pfds, slots, nfds);
 	}
 
