@@ -524,15 +524,20 @@ extern void data_free(data_t *data)
 extern data_type_t data_get_type(const data_t *data)
 {
 	if (!data)
-		return DATA_TYPE_NONE;
+		return DATA_TYPE_INVALID;
 
 	_check_magic(data);
 
-	for (int i = 0; i < ARRAY_SIZE(type_map); i++)
-		if (type_map[i].internal_type == data->type)
+	for (int i = 0; i < ARRAY_SIZE(type_map); i++) {
+		if (type_map[i].internal_type == data->type) {
+			xassert(type_map[i].external_type > DATA_TYPE_INVALID);
+			/* DETECT is only a data_convert_type() match */
+			xassert(type_map[i].external_type < DATA_TYPE_DETECT);
 			return type_map[i].external_type;
+		}
+	}
 
-	return DATA_TYPE_NONE;
+	return DATA_TYPE_INVALID;
 }
 
 extern data_t *data_set_float(data_t *data, double value)
@@ -1686,7 +1691,7 @@ static void _convert_data_force_bool(data_t *data)
 	_check_magic(data);
 
 	/* attempt to detect the type first */
-	(void) data_convert_type(data, DATA_TYPE_NONE);
+	(void) data_convert_type(data, DATA_TYPE_DETECT);
 
 	switch (data_get_type(data)) {
 	case DATA_TYPE_STRING:
@@ -2105,7 +2110,7 @@ extern data_type_t data_convert_type(data_t *data, data_type_t match)
 	_check_magic(data);
 
 	if (!data)
-		return DATA_TYPE_NONE;
+		return DATA_TYPE_INVALID;
 
 	switch (match) {
 	case DATA_TYPE_STRING:
@@ -2123,7 +2128,7 @@ extern data_type_t data_convert_type(data_t *data, data_type_t match)
 	case DATA_TYPE_NULL:
 		(void) _convert_data_null(data);
 		break;
-	case DATA_TYPE_NONE:
+	case DATA_TYPE_DETECT:
 		/* If a conversion succeeds skip calling the others */
 		if (!_convert_data_null(data) ||
 		    !_convert_data_int(data, false) ||
@@ -2150,8 +2155,6 @@ extern data_type_t data_convert_type(data_t *data, data_type_t match)
 
 		/* data_parser should be used for this conversion instead. */
 		break;
-	case DATA_TYPE_MAX:
-		fatal_abort("%s: unexpected data type", __func__);
 	default:
 		fatal_abort("%s: invalid conversion requested", __func__);
 	}
@@ -2772,6 +2775,8 @@ static char *_type_to_string(type_t type)
 
 extern char *data_type_to_string(data_type_t type)
 {
+	xassert(type != DATA_TYPE_DETECT);
+
 	switch(type) {
 		case DATA_TYPE_NULL:
 			return "null";
@@ -2787,9 +2792,9 @@ extern char *data_type_to_string(data_type_t type)
 			return "floating point number";
 		case DATA_TYPE_BOOL:
 			return "boolean";
-		case DATA_TYPE_NONE:
+		case DATA_TYPE_INVALID:
 			/* fall through */
-		case DATA_TYPE_MAX:
+		case DATA_TYPE_DETECT:
 			return "INVALID";
 	}
 

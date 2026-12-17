@@ -1430,10 +1430,8 @@ static int _from_data(lua_State *L, const data_t *src)
 	case DATA_TYPE_BOOL:
 		lua_pushboolean(L, data_get_bool(src));
 		return SLURM_SUCCESS;
-	case DATA_TYPE_NONE:
-		;/* fall through */
-	case DATA_TYPE_MAX:
-		;/* fall through */
+	case DATA_TYPE_INVALID:; /* fall through */
+	case DATA_TYPE_DETECT:; /* fall through */
 	};
 
 	fatal_abort("should never happen");

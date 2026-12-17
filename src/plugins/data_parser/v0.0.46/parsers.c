@@ -983,9 +983,9 @@ static int PARSE_FUNC(ASSOC_ID)(const parser_t *const parser, void *obj,
 		return parse_error(
 			parser, args, parent_path, ESLURM_INVALID_ASSOC,
 			"Expected numeric Association ID but got %pd", src);
-	case DATA_TYPE_NONE:
+	case DATA_TYPE_INVALID:
 		/* fall through */
-	case DATA_TYPE_MAX:
+	case DATA_TYPE_DETECT:
 		fatal_abort("invalid type");
 	}
 
@@ -1695,7 +1695,7 @@ static int PARSE_FUNC(STEP_ID)(const parser_t *const parser, void *obj,
 {
 	uint32_t *id = obj;
 
-	(void) data_convert_type(src, DATA_TYPE_NONE);
+	(void) data_convert_type(src, DATA_TYPE_DETECT);
 
 	if (data_get_type(src) == DATA_TYPE_INT_64) {
 		if (data_get_int(src) > SLURM_MAX_NORMAL_STEP_ID)
@@ -1760,7 +1760,7 @@ static int PARSE_FUNC(SLURM_STEP_ID_STRING)(const parser_t *const parser,
 {
 	slurm_step_id_t *id = obj;
 
-	(void) data_convert_type(src, DATA_TYPE_NONE);
+	(void) data_convert_type(src, DATA_TYPE_DETECT);
 
 	if (data_get_type(src) == DATA_TYPE_STRING) {
 		slurm_selected_step_t step = { 0 };
@@ -1838,7 +1838,7 @@ static int PARSE_FUNC(USER_ID)(const parser_t *const parser, void *obj,
 	uid_t *uid_ptr = obj;
 	uid_t uid;
 
-	(void) data_convert_type(src, DATA_TYPE_NONE);
+	(void) data_convert_type(src, DATA_TYPE_DETECT);
 
 	switch (data_get_type(src)) {
 	case DATA_TYPE_FLOAT:
@@ -1893,8 +1893,8 @@ static int PARSE_FUNC(USER_ID)(const parser_t *const parser, void *obj,
 		return parse_error(parser, args, parent_path,
 				   ESLURM_DATA_CONV_FAILED,
 				   "Invalid user field: %pd", src);
-	case DATA_TYPE_NONE:
-	case DATA_TYPE_MAX:
+	case DATA_TYPE_INVALID:
+	case DATA_TYPE_DETECT:
 		fatal_abort("invalid type");
 	}
 
@@ -1935,7 +1935,7 @@ static int PARSE_FUNC(GROUP_ID)(const parser_t *const parser, void *obj,
 	gid_t *gid_ptr = obj;
 	gid_t gid;
 
-	switch (data_convert_type(src, DATA_TYPE_NONE)) {
+	switch (data_convert_type(src, DATA_TYPE_DETECT)) {
 	case DATA_TYPE_FLOAT:
 		if (data_convert_type(src, DATA_TYPE_INT_64) !=
 		    DATA_TYPE_INT_64)
@@ -1988,8 +1988,8 @@ static int PARSE_FUNC(GROUP_ID)(const parser_t *const parser, void *obj,
 		return parse_error(parser, args, parent_path,
 				   ESLURM_DATA_CONV_FAILED,
 				   "Invalid group field: %pd", src);
-	case DATA_TYPE_NONE:
-	case DATA_TYPE_MAX:
+	case DATA_TYPE_INVALID:
+	case DATA_TYPE_DETECT:
 		fatal_abort("invalid type");
 	}
 
@@ -2530,9 +2530,9 @@ static int PARSE_FUNC(FLOAT64_NO_VAL)(const parser_t *const parser, void *obj,
 				   ESLURM_DATA_CONV_FAILED,
 				   "Expected floating point number but got %pd",
 				   src);
-	case DATA_TYPE_NONE:
+	case DATA_TYPE_INVALID:
 		/* fall through */
-	case DATA_TYPE_MAX:
+	case DATA_TYPE_DETECT:
 		fatal_abort("invalid type");
 	}
 
@@ -2714,9 +2714,9 @@ static int PARSE_FUNC(INT64_NO_VAL)(const parser_t *const parser, void *obj,
 		return parse_error(parser, args, parent_path,
 				   ESLURM_DATA_CONV_FAILED,
 				   "Expected integer but got %pd", src);
-	case DATA_TYPE_NONE:
+	case DATA_TYPE_INVALID:
 		/* fall through */
-	case DATA_TYPE_MAX:
+	case DATA_TYPE_DETECT:
 		fatal_abort("invalid type");
 	}
 
@@ -2922,9 +2922,9 @@ static int PARSE_FUNC(UINT64_NO_VAL)(const parser_t *const parser, void *obj,
 		return parse_error(parser, args, parent_path,
 				   ESLURM_DATA_CONV_FAILED,
 				   "Expected integer but got %pd", src);
-	case DATA_TYPE_NONE:
+	case DATA_TYPE_INVALID:
 		/* fall through */
-	case DATA_TYPE_MAX:
+	case DATA_TYPE_DETECT:
 		fatal_abort("invalid type: %d", data_get_type(src));
 	}
 
@@ -5429,7 +5429,7 @@ static int _parse_timestamp(const parser_t *const parser, time_t *time_ptr,
 	}
 
 	/* try detecting data's actual type if it was passed as a string */
-	(void) data_convert_type(src, DATA_TYPE_NONE);
+	(void) data_convert_type(src, DATA_TYPE_DETECT);
 
 	switch (data_get_type(src)) {
 	case DATA_TYPE_NULL:
@@ -5472,8 +5472,8 @@ static int _parse_timestamp(const parser_t *const parser, time_t *time_ptr,
 	case DATA_TYPE_DICT:
 		/* no clear way to parse/convert */
 		break;
-	case DATA_TYPE_NONE:
-	case DATA_TYPE_MAX:
+	case DATA_TYPE_INVALID:
+	case DATA_TYPE_DETECT:
 		return ESLURM_DATA_CONV_FAILED;
 	}
 
@@ -7878,8 +7878,8 @@ static int PARSE_FUNC(SLUID)(const parser_t *const parser, void *obj,
 		return parse_error(
 			parser, args, parent_path, ESLURM_DATA_CONV_FAILED,
 			"Unable to convert %pd to string to parse SLUID", src);
-	case DATA_TYPE_NONE:
-	case DATA_TYPE_MAX:
+	case DATA_TYPE_INVALID:
+	case DATA_TYPE_DETECT:
 		fatal_abort("invalid type");
 	}
 
@@ -7958,7 +7958,7 @@ static int PARSE_FUNC(TIME_SECONDS)(const parser_t *const parser, void *obj,
 {
 	uint32_t *secs = obj;
 
-	switch (data_convert_type(src, DATA_TYPE_NONE)) {
+	switch (data_convert_type(src, DATA_TYPE_DETECT)) {
 	case DATA_TYPE_STRING:
 		if ((*secs = time_str2secs(data_get_string(src))) == NO_VAL)
 			return parse_error(parser, args, parent_path,
@@ -8053,7 +8053,7 @@ static int PARSE_FUNC(PORT_RANGE_ARRAY)(const parser_t *const parser, void *obj,
 
 	xassert(!*range_ptr);
 
-	switch (data_convert_type(src, DATA_TYPE_NONE)) {
+	switch (data_convert_type(src, DATA_TYPE_DETECT)) {
 	case DATA_TYPE_NULL:
 		rc = SLURM_SUCCESS;
 		/* Avoid providing range array when NULL */

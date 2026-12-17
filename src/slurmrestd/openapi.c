@@ -1608,7 +1608,7 @@ static int _on_path_entry(const char *entry, bool template, void *arg)
 	resolve_params_args_t *args = arg;
 	const entry_t *e = args->entry;
 	data_t *param = NULL;
-	data_type_t type = DATA_TYPE_NONE;
+	data_type_t type = DATA_TYPE_INVALID;
 
 	xassert(args->magic == RESOLVE_PARAMS_ARGS_MAGIC);
 	xassert(!template);
@@ -1639,7 +1639,7 @@ static int _on_path_entry(const char *entry, bool template, void *arg)
 	 * can not be converted from one to a string, including types that
 	 * never resolved, instead of rejecting the request.
 	 */
-	if ((type == DATA_TYPE_NONE) || (type == DATA_TYPE_DICT) ||
+	if ((type == DATA_TYPE_INVALID) || (type == DATA_TYPE_DICT) ||
 	    (type == DATA_TYPE_LIST)) {
 		debug5("%s: parameter %s[%s] forced to string",
 		       __func__, e->entry,

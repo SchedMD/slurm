@@ -1271,7 +1271,7 @@ static int _dump_data(dump_state_t *state, const int index)
 
 	stack = &state->stack[index];
 	src = stack->src;
-	xassert(data_get_type(src) != DATA_TYPE_NONE);
+	xassert(data_get_type(src) != DATA_TYPE_INVALID);
 
 	switch (data_get_type(src)) {
 	case DATA_TYPE_NULL:
@@ -1300,9 +1300,9 @@ static int _dump_data(dump_state_t *state, const int index)
 	case DATA_TYPE_DICT:
 		rc = _dump_dict(state, index);
 		break;
-	case DATA_TYPE_MAX:
+	case DATA_TYPE_DETECT:
 		/* fall through */
-	case DATA_TYPE_NONE:
+	case DATA_TYPE_INVALID:
 		fatal_abort("%s: invalid data type: %s", __func__,
 			    data_type_to_string(data_get_type(src)));
 	}
@@ -2031,7 +2031,7 @@ static int _parse_string_complete(parse_state_t *state, const int index,
 	 * always stay strings
 	 */
 	if ((stack->status & PARSE_UNQUOTED) && !(stack->status & PARSE_KEY))
-		(void) data_convert_type(stack->dst, DATA_TYPE_NONE);
+		(void) data_convert_type(stack->dst, DATA_TYPE_DETECT);
 
 	return _parse_pop(state, false);
 }

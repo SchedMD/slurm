@@ -657,7 +657,7 @@ static int _pack_data_string(const data_t *val, uint16_t protocol_version,
 static int _pack_data(const data_t *val, uint16_t protocol_version,
 		      buf_t *buffer, int depth, uint32_t *nodes)
 {
-	data_type_t type = DATA_TYPE_NONE;
+	data_type_t type = DATA_TYPE_INVALID;
 
 	if (!buffer)
 		return EINVAL;
@@ -692,9 +692,9 @@ static int _pack_data(const data_t *val, uint16_t protocol_version,
 		pack8(DATA_TAG_BOOL_8, buffer);
 		packbool(data_get_bool(val), buffer);
 		return SLURM_SUCCESS;
-	case DATA_TYPE_NONE:
+	case DATA_TYPE_INVALID:
 		/* fall through */
-	case DATA_TYPE_MAX:
+	case DATA_TYPE_DETECT:
 		fatal_abort("should never happen");
 	}
 

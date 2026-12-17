@@ -19590,7 +19590,7 @@ extern job_desc_msg_t *copy_job_record_to_job_desc(job_record_t *job_ptr)
 	job_desc->cluster_features  = xstrdup(details->cluster_features);
 	job_desc->immediate         = 0; /* nowhere to get this value */
 	job_desc->kill_on_node_fail = job_ptr->kill_on_node_fail;
-	if ((data_get_type(job_ptr->kv) != DATA_TYPE_NONE) &&
+	if ((data_get_type(job_ptr->kv) != DATA_TYPE_INVALID) &&
 	    (data_get_type(job_ptr->kv) != DATA_TYPE_NULL)) {
 		(void) data_clone(job_ptr->kv, job_desc->kv);
 		job_desc->kv_op = KV_OP_SET;
