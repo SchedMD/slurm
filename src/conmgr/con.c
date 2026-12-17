@@ -98,7 +98,6 @@ static const struct {
 	T(FLAG_IS_SOCKET),
 	T(FLAG_IS_LISTEN),
 	T(FLAG_WAIT_ON_FINISH),
-	T(FLAG_CAN_WRITE),
 	T(FLAG_READ_EOF),
 	T(FLAG_IS_CONNECTED),
 	T(FLAG_WORK_ACTIVE),
@@ -2008,7 +2007,6 @@ static void _on_change_polling_fail(conmgr_fd_t *con, int rc,
 		if (con->output_fd == fd) {
 			con->output_fd = -1;
 			con->polling_output_fd = PCTL_TYPE_UNSUPPORTED;
-			con_unset_flag(con, FLAG_CAN_WRITE);
 			con->polled_output &= ~(POLL_FLAG_OUT | POLL_FLAG_HUP);
 			con_set_flag(con, FLAG_WRITE_EOF);
 		}
@@ -2082,7 +2080,6 @@ extern void con_set_polling(conmgr_fd_t *con, pollctl_fd_type_t type,
 	int has_in, has_out, in, out, is_same;
 	int rc_in = SLURM_SUCCESS, rc_out = SLURM_SUCCESS;
 	pollctl_fd_type_t in_type = PCTL_TYPE_NONE, out_type = PCTL_TYPE_NONE;
-	pollctl_fd_type_t old_in = PCTL_TYPE_NONE, old_out = PCTL_TYPE_NONE;
 
 	_validate_pctl_type(type);
 	_validate_pctl_type(con->polling_input_fd);
@@ -2160,9 +2157,6 @@ extern void con_set_polling(conmgr_fd_t *con, pollctl_fd_type_t type,
 
 	_log_set_polling(con, has_in, has_out, type, in_type, out_type, caller);
 
-	old_in = con->polling_input_fd;
-	old_out = con->polling_output_fd;
-
 	if (is_same) {
 		/* same never link output_fd */
 		xassert((con->polling_output_fd == PCTL_TYPE_NONE) ||
@@ -2187,25 +2181,6 @@ extern void con_set_polling(conmgr_fd_t *con, pollctl_fd_type_t type,
 	if (rc_out)
 		_on_change_polling_rc(con, rc_out, con->polling_output_fd,
 				      out_type, false, caller);
-
-	/*
-	 * Because EPOLLET is used, POLLIN/POLLOUT events may have already been
-	 * triggered and consumed when a previous poll setting was used.
-	 *
-	 * Set FLAG_CAN_* optimistically on the not-monitored -> monitored
-	 * transition. If FLAG_CAN_READ/FLAG_CAN_WRITE is wrong, the connection
-	 * will hit a single EWOULDBLOCK/EAGAIN from read()/writev(), then wait
-	 * for another event on the fd.
-	 */
-	if (!con_flag(con, FLAG_IS_CONNECTED))
-		return;
-
-	if (!pollctl_fd_type_is_write(old_in) &&
-	    pollctl_fd_type_is_write(con->polling_input_fd))
-		con_set_flag(con, FLAG_CAN_WRITE);
-	if (!pollctl_fd_type_is_write(old_out) &&
-	    pollctl_fd_type_is_write(con->polling_output_fd))
-		con_set_flag(con, FLAG_CAN_WRITE);
 }
 
 /* Hangups are advisory: read() or writev() verifies the EOF */
@@ -2364,7 +2339,6 @@ extern void on_extract(conmgr_callback_args_t conmgr_args, void *arg)
 	/* clear all polling states */
 	con_set_flag(con, FLAG_READ_EOF);
 	con_set_flag(con, FLAG_WRITE_EOF);
-	con_unset_flag(con, FLAG_CAN_WRITE);
 	con_set_can_write(con, false, __func__);
 	con_unset_flag(con, FLAG_ON_DATA_TRIED);
 

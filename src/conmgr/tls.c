@@ -150,7 +150,6 @@ static void _wait_close(conmgr_fd_t *con)
 	con_set_flag(con, FLAG_WRITE_EOF);
 	con_set_flag(con, FLAG_TLS_WAIT_ON_CLOSE);
 	con_unset_flag(con, FLAG_ON_DATA_TRIED);
-	con_unset_flag(con, FLAG_CAN_WRITE);
 	con_set_can_write(con, false, __func__);
 	con_unset_flag(con, FLAG_IS_TLS_SHUTTING_DOWN);
 
