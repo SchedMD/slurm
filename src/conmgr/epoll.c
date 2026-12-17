@@ -138,7 +138,7 @@ static struct pctl_s {
 	/* True while poller must not run */
 	bool quiesced;
 
-	/* event to wait on pollctl_for_each_event() to return */
+	/* event to wait on poller to return */
 	event_signal_t poll_return;
 
 	/* True while poller is running */

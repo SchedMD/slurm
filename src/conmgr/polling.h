@@ -191,32 +191,6 @@ extern int pollctl_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
 extern int pollctl_poll(const char *caller);
 
 /*
- * Callback function prototype for walking all events
- * IN fd - file descriptor that had events
- * IN events - EPOLL* events from epoll_wait()
- * IN arg - arbitrary pointer handed to pollctl_for_each_event
- * RET SLURM_SUCCESS or error to stop for each loop
- */
-typedef int (*pollctl_event_func_t)(int fd, pollctl_events_t events, void *arg);
-
-/*
- * Walk every event and call func(arg)
- * Designed to be called after pollctl_poll() with locks active as this function
- * will not block for a lock
- *
- * Warning: Must be called after pollctl_poll() before next call of
- *	pollctl_poll()
- *
- * IN func - function to call
- * IN arg - arbitrary pointer handed to func
- * IN func_name - XSTRINGIFY(func) for logging
- * IN caller - __func__ from caller
- * RET SLURM_SUCCESS or error (could be propagated from func)
- */
-extern int pollctl_for_each_event(pollctl_event_func_t func, void *arg,
-				  const char *func_name, const char *caller);
-
-/*
  * Change active polling mode
  * WARNING: Only call before pollctl_link_fd() is called.
  * IN mode - set to polling mode
@@ -242,8 +216,6 @@ typedef struct {
 	int (*unlink_fd)(conmgr_fd_t *con, int fd, const char *con_name,
 			 const char *caller);
 	int (*poll)(const char *caller);
-	int (*for_each_event)(pollctl_event_func_t func, void *arg,
-			      const char *func_name, const char *caller);
 } poll_funcs_t;
 
 #endif /* _CONMGR_POLLING_H */

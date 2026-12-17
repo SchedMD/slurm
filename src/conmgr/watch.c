@@ -1631,94 +1631,6 @@ static void _inspect_connections(const bool shutdown, void *arg)
 	slurm_mutex_unlock(&mgr.mutex);
 }
 
-/* caller (or thread) must hold mgr.mutex lock */
-static int _handle_poll_event(int fd, pollctl_events_t events, void *arg)
-{
-	conmgr_fd_t *con = NULL;
-	con_flags_t old_flags;
-	char flags_str[CON_FLAGS_STR_BYTES];
-
-	xassert(fd >= 0);
-
-	if (!(con = con_find_by_fd(fd))) {
-		/* close_con() was called during poll() was running */
-		log_flag(CONMGR, "%s: Ignoring events for unknown fd:%d",
-			 __func__, fd);
-		return SLURM_SUCCESS;
-	}
-
-	/* record prior flags to know if something changed */
-	old_flags = con->flags;
-
-	con_unset_flag(con, FLAG_CAN_READ);
-	con_unset_flag(con, FLAG_CAN_WRITE);
-
-	if (pollctl_events_has_error(events)) {
-		con_close_on_poll_error(con, fd);
-		/* connection errored but not handling of the connection */
-		return SLURM_SUCCESS;
-	}
-
-	/*
-	 * Avoid poll()ing the connection until we handle the flags via
-	 * _handle_connection() to avoid the kernel thinking we successfully
-	 * received the new edge triggered events.
-	 */
-	con_set_polling(con, PCTL_TYPE_NONE, __func__);
-
-	if (con_flag(con, FLAG_IS_LISTEN)) {
-		/* Special handling for listening sockets */
-		if (pollctl_events_has_hangup(events)) {
-			log_flag(CONMGR, "%s: [%s] listener HANGUP",
-				 __func__, con->name);
-			con_set_flag(con, FLAG_READ_EOF);
-		} else if (pollctl_events_can_read(events)) {
-			con_set_flag(con, FLAG_CAN_READ);
-		} else {
-			fatal_abort("should never happen");
-		}
-
-		log_flag(CONMGR, "%s: [%s] listener fd=%u flags=%s",
-			 __func__, con->name, fd,
-			 con_flags_print(con->flags, flags_str,
-					 sizeof(flags_str)));
-
-		return SLURM_SUCCESS;
-	}
-
-	if (fd == con->input_fd) {
-		con_assign_flag(con, FLAG_CAN_READ,
-				pollctl_events_can_read(events));
-
-		/* Avoid setting FLAG_READ_EOF if FLAG_CAN_READ */
-		if (!con_flag(con, FLAG_CAN_READ) &&
-		    !con_flag(con, FLAG_READ_EOF))
-			con_assign_flag(con, FLAG_READ_EOF,
-					pollctl_events_has_hangup(events));
-	}
-	if (fd == con->output_fd) {
-		con_assign_flag(con, FLAG_CAN_WRITE,
-				pollctl_events_can_write(events));
-
-		/* Avoid setting FLAG_WRITE_EOF if FLAG_CAN_WRITE */
-		if (!con_flag(con, FLAG_CAN_WRITE) &&
-		    !con_flag(con, FLAG_WRITE_EOF) &&
-		    (con->output_fd != con->input_fd))
-			con_assign_flag(con, FLAG_WRITE_EOF,
-					pollctl_events_has_hangup(events));
-	}
-
-	log_flag(CONMGR, "%s: [%s] fd=%d flags=%s",
-		 __func__, con->name, fd,
-		 con_flags_print(con->flags, flags_str, sizeof(flags_str)));
-
-	/* Attempt to changed connection state immediately */
-	if ((con->flags & FLAGS_MASK_STATE) != (old_flags & FLAGS_MASK_STATE))
-		(void) _handle_connection(con, NULL);
-
-	return SLURM_SUCCESS;
-}
-
 /* caller must hold mgr.mutex lock */
 static bool _is_poll_interrupt(void)
 {
@@ -1753,12 +1665,6 @@ static void _poll_connections(const bool shutdown, void *arg)
 			    __func__, slurm_strerror(rc));
 
 	slurm_mutex_lock(&mgr.mutex);
-
-	if ((rc = pollctl_for_each_event(_handle_poll_event, NULL,
-					 XSTRINGIFY(_handle_poll_event),
-					 __func__)))
-		fatal_abort("%s: should never fail: pollctl_for_each_event()=%s",
-			    __func__, slurm_strerror(rc));
 
 done:
 	xassert(mgr.poll_active);
