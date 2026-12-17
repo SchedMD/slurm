@@ -257,6 +257,9 @@ static void _on_close_output_fd(conmgr_fd_t *con)
 
 	con_set_flag(con, FLAG_WRITE_EOF);
 
+	/* output is closed so any hangup is stale */
+	con->polled_output &= ~POLL_FLAG_HUP;
+
 	/*
 	 * Shared fd: the queued _close_output_fd() owns the close. Close the
 	 * input half now, while input_fd == output_fd, so close_con() only
@@ -510,7 +513,7 @@ static bool _handle_connection_wait_write(conmgr_fd_t *con,
 					  handle_connection_args_t *args,
 					  list_t *out)
 {
-	if (con_flag(con, FLAG_CAN_WRITE) ||
+	if (con_can_write(con) ||
 	    (con->polling_output_fd == PCTL_TYPE_UNSUPPORTED))
 		return false;
 
@@ -895,7 +898,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		   con_flag(con, FLAG_TLS_WAIT_ON_CLOSE)) {
 		/* continue on to follow other checks */
 	} else if (!con_flag(con, FLAG_IS_SOCKET) || con_can_read(con) ||
-		   con_flag(con, FLAG_CAN_WRITE)) {
+		   con_can_write(con)) {
 		/*
 		 * Only sockets need special handling to know when they are
 		 * connected. Enqueue on_connect callback if defined.
@@ -930,7 +933,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 	} else if (!con_flag(con, FLAG_READ_EOF) &&
 		   !con_flag(con, FLAG_WRITE_EOF) &&
 		   !con_flag(con, FLAG_CLOSE_REQUESTED)) {
-		xassert(!con_can_read(con) && !con_flag(con, FLAG_CAN_WRITE));
+		xassert(!con_can_read(con) && !con_can_write(con));
 
 		/*
 		 * Need to wait for connection to establish or fail.
