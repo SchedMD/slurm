@@ -125,6 +125,7 @@ static const struct {
 }
 
 static struct pctl_s {
+	/* Lock order: mgr.mutex before pctl.mutex */
 	pthread_mutex_t mutex;
 
 	/* Is currently initialized */
