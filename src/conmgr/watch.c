@@ -926,6 +926,8 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		.magic = MAGIC_HANDLE_CONNECTION,
 	};
 	char flags_str[CON_FLAGS_STR_BYTES];
+	char polled_in_str[POLL_FLAGS_STR_BYTES];
+	char polled_out_str[POLL_FLAGS_STR_BYTES];
 
 	if (!args) {
 		/*
@@ -1281,7 +1283,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 			return 0;
 		}
 
-		log_flag(CONMGR, "%s: [%s] waiting for events: pending_read=%u pending_writes=%u pending_tls_read=%d pending_tls_writes=%d work=%d write_complete_work=%d extract=%s flags=%s",
+		log_flag(CONMGR, "%s: [%s] waiting for events: pending_read=%u pending_writes=%u pending_tls_read=%d pending_tls_writes=%d work=%d write_complete_work=%d extract=%s polling_input_fd=%s polling_output_fd=%s polled_input=%s polled_output=%s flags=%s",
 			 __func__, con->name, get_buf_offset(con->in),
 			 list_count(con->out),
 			 (con->tls_in ? get_buf_offset(con->tls_in) : -1),
@@ -1289,6 +1291,14 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 			 list_count(con->work),
 			 list_count(con->write_complete_work),
 			 con->on_extract.func_name,
+			 pollctl_type_to_string(con->polling_input_fd),
+			 pollctl_type_to_string(con->polling_output_fd),
+			 pollctl_flags_to_string(con->polled_input,
+						 polled_in_str,
+						 sizeof(polled_in_str)),
+			 pollctl_flags_to_string(con->polled_output,
+						 polled_out_str,
+						 sizeof(polled_out_str)),
 			 con_flags_print(con->flags, flags_str,
 					 sizeof(flags_str)));
 		return 0;
