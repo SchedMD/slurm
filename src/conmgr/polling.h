@@ -127,6 +127,7 @@ extern int pollctl_relink_fd(int fd, pollctl_fd_type_t type,
 
 /*
  * Remove connection from monitoring via poll()
+ * NOTE: Caller must hold mgr.mutex lock.
  * IN fd - file descriptor to stop polling
  * IN con_name - connection name for logging
  * IN caller - __func__ from caller
