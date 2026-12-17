@@ -189,7 +189,6 @@ typedef struct {
 	bool (*events_has_error)(pollctl_events_t events);
 	bool (*events_has_hangup)(pollctl_events_t events);
 	void (*init)(const int max_connections);
-	void (*modify_max_connections)(const int max_connections);
 	void (*fini)(void);
 	const char *(*type_to_string)(pollctl_fd_type_t type);
 	int (*link_fd)(int fd, pollctl_fd_type_t type, const char *con_name,
