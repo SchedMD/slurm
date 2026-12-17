@@ -11,9 +11,32 @@
 
 #include "src/common/log.h"
 #include "src/common/read_config.h"
+#include "src/conmgr/mgr.h"
 #include "src/conmgr/polling.h"
 
 #include <check.h>
+
+static int _link_fd(int fd)
+{
+	int rc = EINVAL;
+
+	slurm_mutex_lock(&mgr.mutex);
+	rc = pollctl_link_fd(fd, PCTL_TYPE_READ_ONLY, "test", __func__);
+	slurm_mutex_unlock(&mgr.mutex);
+
+	return rc;
+}
+
+static int _unlink_fd(int fd)
+{
+	int rc = EINVAL;
+
+	slurm_mutex_lock(&mgr.mutex);
+	rc = pollctl_unlink_fd(fd, "test", __func__);
+	slurm_mutex_unlock(&mgr.mutex);
+
+	return rc;
+}
 
 static void setup(void)
 {
@@ -71,9 +94,7 @@ static void _run_interrupt_before_poll(void)
 	 * Link a real fd so the poll backend does not short-circuit on having
 	 * only the internal interrupt pipe registered (fd_count <= 1).
 	 */
-	ck_assert_int_eq(pollctl_link_fd(p[0], PCTL_TYPE_READ_ONLY, "test",
-					 __func__),
-			 SLURM_SUCCESS);
+	ck_assert_int_eq(_link_fd(p[0]), SLURM_SUCCESS);
 
 	/* Request an interrupt while not polling - the lost-wakeup window. */
 	pollctl_interrupt(__func__);
@@ -86,8 +107,7 @@ static void _run_interrupt_before_poll(void)
 						__func__),
 			 SLURM_SUCCESS);
 
-	ck_assert_int_eq(pollctl_unlink_fd(p[0], "test", __func__),
-			 SLURM_SUCCESS);
+	ck_assert_int_eq(_unlink_fd(p[0]), SLURM_SUCCESS);
 	pollctl_fini();
 
 	close(p[0]);
@@ -139,9 +159,7 @@ START_TEST(test_stale_revents_poll)
 	pollctl_set_mode(POLL_MODE_POLL);
 	pollctl_init(8);
 
-	ck_assert_int_eq(pollctl_link_fd(p[0], PCTL_TYPE_READ_ONLY, "test",
-					 __func__),
-			 SLURM_SUCCESS);
+	ck_assert_int_eq(_link_fd(p[0]), SLURM_SUCCESS);
 
 	/*
 	 * Linking an fd requests an interrupt on the poll backend, so drain it
@@ -179,8 +197,7 @@ START_TEST(test_stale_revents_poll)
 						__func__),
 			 SLURM_SUCCESS);
 
-	ck_assert_int_eq(pollctl_unlink_fd(p[0], "test", __func__),
-			 SLURM_SUCCESS);
+	ck_assert_int_eq(_unlink_fd(p[0]), SLURM_SUCCESS);
 	pollctl_fini();
 
 	close(p[0]);
