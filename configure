@@ -25721,26 +25721,25 @@ HDF5 support is being disabled (equivalent to --with-hdf5=no).
 
                 HDF5_CPPFLAGS="-I${HDF5_tmp_inst}/include"
 
-                for arg in $HDF5_SHOW $HDF5_tmp_flags ; do
+                                for arg in $HDF5_SHOW $HDF5_tmp_flags ; do
           case "$arg" in
-            -I*) echo $HDF5_CPPFLAGS | $GREP -e "$arg" 2>&1 >/dev/null \
-                  || HDF5_CPPFLAGS="$HDF5_CPPFLAGS $arg"
+            -I*) case " $HDF5_CPPFLAGS " in
+                   *" $arg "*) ;;
+                   *) HDF5_CPPFLAGS="$HDF5_CPPFLAGS $arg" ;;
+                 esac
               ;;
-            -L*) echo $HDF5_LDFLAGS | $GREP -e "$arg" 2>&1 >/dev/null \
-                  || HDF5_LDFLAGS="$HDF5_LDFLAGS $arg"
+            -L*) case " $HDF5_LDFLAGS " in
+                   *" $arg "*) ;;
+                   *) HDF5_LDFLAGS="$HDF5_LDFLAGS $arg" ;;
+                 esac
               ;;
-            -l*) echo $HDF5_LIBS | $GREP -e "$arg" 2>&1 >/dev/null \
-                  || HDF5_LIBS="$HDF5_LIBS $arg"
+            -l*) case " $HDF5_LIBS " in
+                   *" $arg "*) ;;
+                   *) HDF5_LIBS="$HDF5_LIBS $arg" ;;
+                 esac
               ;;
           esac
         done
-
-                                case " $HDF5_LIBS " in #(
-  *" -lhdf5"*) :
-     ;; #(
-  *) :
-    HDF5_LIBS="-lhdf5 $HDF5_LIBS" ;;
-esac
         { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes (version $HDF5_VERSION)" >&5
 printf "%s\n" "yes (version $HDF5_VERSION)" >&6; }
 
@@ -25767,15 +25766,77 @@ else case e in #(
 esac
 fi
 
-                ac_fn_c_check_func "$LINENO" "H5Fcreate" "ac_cv_func_H5Fcreate"
-if test "x$ac_cv_func_H5Fcreate" = xyes
+                                { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing H5Fcreate" >&5
+printf %s "checking for library containing H5Fcreate... " >&6; }
+if test ${ac_cv_search_H5Fcreate+y}
 then :
+  printf %s "(cached) " >&6
+else case e in #(
+  e) ac_func_search_save_LIBS=$LIBS
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+/* Override any GCC internal prototype to avoid an error.
+   Use char because int might match the return type of a GCC
+   builtin and then its argument prototype would still apply.
+   The 'extern "C"' is for builds by C++ compilers;
+   although this is not generally supported in C code supporting it here
+   has little cost and some practical benefit (sr 110532).  */
+#ifdef __cplusplus
+extern "C"
+#endif
+char H5Fcreate (void);
+int
+main (void)
+{
+return H5Fcreate ();
+  ;
+  return 0;
+}
+_ACEOF
+for ac_lib in '' hdf5
+do
+  if test -z "$ac_lib"; then
+    ac_res="none required"
+  else
+    ac_res=-l$ac_lib
+    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
+  fi
+  if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_search_H5Fcreate=$ac_res
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext
+  if test ${ac_cv_search_H5Fcreate+y}
+then :
+  break
+fi
+done
+if test ${ac_cv_search_H5Fcreate+y}
+then :
+
+else case e in #(
+  e) ac_cv_search_H5Fcreate=no ;;
+esac
+fi
+rm conftest.$ac_ext
+LIBS=$ac_func_search_save_LIBS ;;
+esac
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search_H5Fcreate" >&5
+printf "%s\n" "$ac_cv_search_H5Fcreate" >&6; }
+ac_res=$ac_cv_search_H5Fcreate
+if test "$ac_res" != no
+then :
+  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
   ac_cv_libhdf5=yes
 else case e in #(
   e) ac_cv_libhdf5=no ;;
 esac
 fi
 
+        HDF5_LIBS=$LIBS
         if test "$ac_cv_hadf5_h" = "no" || test "$ac_cv_libhdf5" = "no" ; then
           { printf "%s\n" "$as_me:${as_lineno-$LINENO}: WARNING: Unable to compile HDF5 test program, HDF5 support is being disabled" >&5
 printf "%s\n" "$as_me: WARNING: Unable to compile HDF5 test program, HDF5 support is being disabled" >&2;}
