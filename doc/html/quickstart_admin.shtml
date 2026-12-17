@@ -196,7 +196,7 @@ package of the same name.</td>
 <td><i><a href="related_software.html#httpparser">http_parser</a></i> or
 	<i><a href="related_software.html#llhttp">llhttp</a></i>
 <br><i><a href="related_software.html#json">json-c</a></i> (optional, only for
-	the <code>serializer/json</code> plugin)
+	the deprecated <code>serializer/json</code> plugin)
 <br><i><a href="related_software.html#yaml">yaml</a></i> (optional)
 <br><i><a href="related_software.html#jwt">jwt</a></i> (optional)
 <br><i><a href="tls.html#s2n">s2n</a></i> (optional)</td>

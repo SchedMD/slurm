@@ -5970,6 +5970,11 @@ Acceptable values at present are:
 \fBjson\fR
 Serialize to and from JSON.
 
+\fBNOTE\fR: \fBserializer/json\fR is deprecated and may be removed in a future
+release.
+To use \fBserializer/xjson\fR instead, list \fBxjson\fR and omit \fBjson\fR.
+See \fBxjson\fR below for differences in output and accepted input.
+
 \fBNOTE\fR: Default Slurm deployments require a serializer that provides the
 \fBapplication/json\fR MIME type.
 Either \fBjson\fR or \fBxjson\fR satisfies this requirement; omitting both

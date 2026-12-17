@@ -181,7 +181,7 @@ time as performed with this tool:
 	recognize a <code>--json</code> flag. The <code>serializer/xjson</code>
 	plugin is always built and needs no external library.
 	However, the <b>JSON-C library (&gt;= v0.15)</b> is needed to build the
-	<code>serializer/json</code>,
+	<code>serializer/json</code> (deprecated),
 	<a href="burst_buffer.html">burst_buffer/datawarp</a>, and
 	<code>switch/hpe_slingshot</code> plugins.
 	Instructions for the build with the JSON-C library are as follows:</p>

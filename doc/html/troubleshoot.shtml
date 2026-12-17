@@ -724,10 +724,10 @@ it is not documented here. Use the error above to find the missing format.
 <p>
 For <b>application/json</b>, the <code>serializer/xjson</code> plugin is always
 built and needs no external library. Make sure that at least one of the
-<code>serializer/xjson</code> or <code>serializer/json</code> plugins is
-installed. To use the <code>serializer/json</code> plugin, Slurm must be
-configured, compiled, and installed with the JSON-C library. Configure can be
-made to explicitly request it:
+<code>serializer/xjson</code> or deprecated <code>serializer/json</code>
+plugins is installed. To use the deprecated <code>serializer/json</code>
+plugin, Slurm must be configured, compiled, and installed with the JSON-C
+library. Configure can be made to explicitly request it:
 </p>
 
 <pre>
