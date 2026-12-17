@@ -647,6 +647,17 @@ static int _handle_listener(conmgr_fd_t *con, handle_connection_args_t *args)
 	xassert(con_flag(con, FLAG_WRITE_EOF));
 	xassert(list_is_empty(con->write_complete_work));
 
+	/* Listeners never have data to read so handle hangup at once */
+	if (con->polled_input & POLL_FLAG_HUP) {
+		if (!con_flag(con, FLAG_READ_EOF)) {
+			log_flag(CONMGR, "%s: [%s] listener input_fd:%d hangup",
+				 __func__, con->name, con->input_fd);
+			con_set_flag(con, FLAG_READ_EOF);
+		}
+
+		con->polled_input &= ~POLL_FLAG_HUP;
+	}
+
 	/* connection may have a running thread, do nothing */
 	if (con_flag(con, FLAG_WORK_ACTIVE)) {
 		log_flag(CONMGR, "%s: [%s] listener has work to do",
@@ -967,6 +978,17 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 
 		if (closed)
 			return 0;
+	}
+
+	/* The read of input_fd confirms a hangup on a shared fd */
+	if ((con->polled_output & POLL_FLAG_HUP) &&
+	    !con_flag(con, FLAG_WORK_ACTIVE) &&
+	    !con_flag(con, FLAG_WRITE_EOF) && (con->output_fd >= 0) &&
+	    (con->output_fd != con->input_fd)) {
+		log_flag(CONMGR, "%s: [%s] closing output after hangup of output_fd=%d",
+			 __func__, con->name, con->output_fd);
+		close_con_output(true, con);
+		return 0;
 	}
 
 	if (con_flag(con, FLAG_IS_LISTEN))
