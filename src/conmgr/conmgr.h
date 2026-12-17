@@ -628,6 +628,16 @@ extern int conmgr_fd_change_mode(conmgr_fd_t *con, conmgr_con_type_t type);
 extern int conmgr_con_change_mode(conmgr_fd_ref_t *con, conmgr_con_type_t type);
 
 /*
+ * Link two connections that relay data to each other.
+ * A linked connection is still read while it has pending writes, but not while
+ * the other connection has too many. The write timeout is only enforced once
+ * the connection is closing.
+ * IN con1 - one side of relay
+ * IN con2 - other side of relay
+ */
+extern void conmgr_con_link_relay(conmgr_fd_ref_t *con1, conmgr_fd_ref_t *con2);
+
+/*
  * Create listening socket
  * IN timeouts - timeouts for connection or NULL for defaults
  * IN type - connection type for new sockets
