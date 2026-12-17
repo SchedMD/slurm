@@ -543,12 +543,8 @@ static bool _handle_connection_wait_write(conmgr_fd_t *con,
 	    (con->polling_output_fd == PCTL_TYPE_UNSUPPORTED))
 		return false;
 
-	/*
-	 * Only monitor for when connection is ready for writes
-	 * as there is no point reading until the write is
-	 * complete since it will be ignored.
-	 */
-	con_set_polling(con, PCTL_TYPE_WRITE_ONLY, __func__);
+	/* The peer may wait for us to read before it reads our output */
+	con_set_polling(con, PCTL_TYPE_READ_WRITE, __func__);
 
 	if (_handle_time_limit(args, con->last_write, con->timeouts->write,
 			       "write", con->name, __func__)) {
