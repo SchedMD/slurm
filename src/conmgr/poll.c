@@ -811,11 +811,6 @@ static int _lock_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
 	return rc;
 }
 
-static bool _events_has_hangup(pollctl_events_t events)
-{
-	return (events & POLLHUP);
-}
-
 const poll_funcs_t poll_funcs = {
 	.mode = POLL_MODE_POLL,
 	.init = _init,
@@ -827,5 +822,4 @@ const poll_funcs_t poll_funcs = {
 	.link_fd = _lock_link_fd,
 	.relink_fd = _relink_fd,
 	.unlink_fd = _lock_unlink_fd,
-	.events_has_hangup = _events_has_hangup,
 };
