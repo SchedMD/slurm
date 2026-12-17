@@ -305,6 +305,7 @@ extern void write_output(conmgr_fd_t *con, const int out_count, list_t *out)
 				 __func__, con->name);
 			slurm_mutex_lock(&mgr.mutex);
 			con_unset_flag(con, FLAG_CAN_WRITE);
+			con_set_can_write(con, false, __func__);
 			slurm_mutex_unlock(&mgr.mutex);
 		} else {
 			int write_errno = errno;

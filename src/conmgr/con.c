@@ -2009,6 +2009,7 @@ static void _on_change_polling_fail(conmgr_fd_t *con, int rc,
 			con->output_fd = -1;
 			con->polling_output_fd = PCTL_TYPE_UNSUPPORTED;
 			con_unset_flag(con, FLAG_CAN_WRITE);
+			con->polled_output &= ~(POLL_FLAG_OUT | POLL_FLAG_HUP);
 			con_set_flag(con, FLAG_WRITE_EOF);
 		}
 	} else {
@@ -2364,6 +2365,7 @@ extern void on_extract(conmgr_callback_args_t conmgr_args, void *arg)
 	con_set_flag(con, FLAG_READ_EOF);
 	con_set_flag(con, FLAG_WRITE_EOF);
 	con_unset_flag(con, FLAG_CAN_WRITE);
+	con_set_can_write(con, false, __func__);
 	con_unset_flag(con, FLAG_ON_DATA_TRIED);
 
 	/* Remove extraction state from connection */
