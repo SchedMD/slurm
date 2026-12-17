@@ -17,6 +17,11 @@ def setup():
         component="bin/srun",
         reason="Issue 50935: Prelaunch RPC receipt logging requires the srun conmgr listener",
     )
+
+    # TODO: Issue 51306: Log TLS/conmgr details for troubleshoting.
+    for flag in ["Agent", "TLS", "Network", "ConMgr"]:
+        atf.require_config_parameter_includes("DebugFlags", flag)
+
     atf.require_slurm_running()
 
 
@@ -38,7 +43,7 @@ done
     )
     atf.make_bash_script(
         script,
-        f"""SLURM_DEBUG_FLAGS=AuditRPCs srun -vvv --mpi=none --job-name=test_116_67 --prolog={prolog} sleep infinity
+        f"""SLURM_DEBUG_FLAGS=AuditRPCs,TLS,Network,ConMgr srun -vvv --mpi=none --job-name=test_116_67 --prolog={prolog} sleep infinity
 echo "SRUN_RC=$?"
 """,
     )

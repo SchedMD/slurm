@@ -55,6 +55,11 @@ def setup():
     # Any value at or below the floor gives the same MAX(60, ...) wait, so
     # accept those rather than reconfiguring a site that already satisfies us.
     atf.require_config_parameter("SlurmctldTimeout", SLURMCTLD_TIMEOUT, "<=")
+
+    # TODO: Issue 51306: Log TLS/conmgr details for troubleshoting.
+    for flag in ["Agent", "TLS", "Network", "ConMgr"]:
+        atf.require_config_parameter_includes("DebugFlags", flag)
+
     atf.require_slurm_running()
 
 
