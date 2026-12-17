@@ -566,7 +566,7 @@ static void _poller(const bool shutdown, void *arg)
 
 static void _init(const int max_connections)
 {
-	int rc;
+	int rc = EINVAL;
 
 	slurm_mutex_lock(&pctl.mutex);
 
@@ -731,7 +731,7 @@ static int _link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 static int _lock_link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 			 const char *con_name, const char *caller)
 {
-	int rc;
+	int rc = EINVAL;
 
 	slurm_mutex_lock(&pctl.mutex);
 	_check_pctl_magic();
@@ -800,7 +800,7 @@ static int _unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
 static int _lock_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
 			   const char *caller)
 {
-	int rc;
+	int rc = EINVAL;
 
 	slurm_mutex_lock(&pctl.mutex);
 	_check_pctl_magic();
