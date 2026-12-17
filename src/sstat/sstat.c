@@ -297,6 +297,7 @@ int main(int argc, char **argv)
 				error("%ps not found running.",
 				      &selected_step->step_id);
 
+			slurm_free_job_step_info_response_msg(step_info);
 			continue;
 		}
 
@@ -328,6 +329,8 @@ int main(int argc, char **argv)
 				 step_info->job_steps[i].start_protocol_ver,
 				 step_info->job_steps[i].tres_fmt_alloc_str);
 		}
+
+		slurm_free_job_step_info_response_msg(step_info);
 	}
 	list_iterator_destroy(itr);
 

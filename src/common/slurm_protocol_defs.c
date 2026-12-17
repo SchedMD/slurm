@@ -4731,10 +4731,10 @@ extern void slurm_free_job_step_info_members(job_step_info_t * msg)
 		xfree(msg->cluster);
 		xfree(msg->container);
 		xfree(msg->container_id);
+		xfree(msg->cpus_per_tres);
 		xfree(msg->runtime);
 		xfree(msg->job_name);
 		xfree(msg->cwd);
-		xfree(msg->tres_per_node);
 		xfree(msg->mem_per_tres);
 		xfree(msg->name);
 		xfree(msg->network);
@@ -4747,6 +4747,7 @@ extern void slurm_free_job_step_info_members(job_step_info_t * msg)
 		xfree(msg->std_in);
 		xfree(msg->std_out);
 		xfree(msg->step_dependency);
+		xfree(msg->submit_line);
 		xfree(msg->tres_bind);
 		xfree(msg->tres_fmt_alloc_str);
 		xfree(msg->tres_freq);
