@@ -337,6 +337,7 @@ typedef struct {
 } foreach_hold_by_id_t;
 
 typedef struct {
+	job_record_t *acct_job_ptr; /* sent by the caller after its changes */
 	slurm_msg_t *msg;
 	uint32_t state_reason;
 } hold_job_args_t;
@@ -12639,8 +12640,12 @@ static int _hold_job_rec(void *x, void *arg)
 	job_ptr->direct_set_prio = 1;
 	job_mgr_hold_set(job_ptr, state_reason, NULL, JOBCOMP_EVENT_JOB_HOLD);
 
-	/* Update job with new begin_time. */
-	jobacct_storage_g_job_start(acct_db_conn, job_ptr);
+	/*
+	 * _update_job() will send this job to accounting when it finishes.
+	 * When a whole hetjob is held, its other components are sent here.
+	 */
+	if (job_ptr != args->acct_job_ptr)
+		jobacct_storage_g_job_start(acct_db_conn, job_ptr);
 
 	if (IS_JOB_PENDING(job_ptr))
 		acct_policy_remove_accrue_time(job_ptr, false);
@@ -12654,6 +12659,7 @@ static void _hold_job(slurm_msg_t *msg, job_record_t *job_ptr,
 {
 	job_record_t *het_job_leader = NULL;
 	hold_job_args_t args = {
+		.acct_job_ptr = job_ptr,
 		.msg = msg,
 		.state_reason = state_reason,
 	};
