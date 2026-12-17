@@ -59,6 +59,19 @@ typedef enum {
 	POLL_MODE_INVALID_MAX,
 } poll_mode_t;
 
+/* Bytes needed for pollctl_flags_to_string() to print every flag */
+#define POLL_FLAGS_STR_BYTES 128
+
+/*
+ * Convert poll flags to string
+ * IN flags - poll flags to convert
+ * IN str - buffer to populate with string
+ * IN bytes - size of str buffer
+ * RET pointer to str or "INVALID" if buffer was too small
+ */
+extern char *pollctl_flags_to_string(const poll_flags_t flags, char *str,
+				     size_t bytes);
+
 /* If events indicate connection is ready for READ operation */
 extern bool pollctl_events_can_read(pollctl_events_t events);
 /* If events indicate connection is ready for WRITE operation */

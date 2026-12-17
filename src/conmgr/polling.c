@@ -60,6 +60,18 @@ static const struct {
 
 extern const poll_funcs_t poll_funcs;
 
+#define TF(flag) { flag, XSTRINGIFY(flag) }
+
+static const struct {
+	poll_flags_t flag;
+	const char *string;
+} poll_flags[] = {
+	TF(POLL_FLAG_IN),     TF(POLL_FLAG_OUT), TF(POLL_FLAG_ERR),
+	TF(POLL_FLAG_RD_HUP), TF(POLL_FLAG_HUP),
+};
+
+#undef TF
+
 static poll_mode_t mode = POLL_MODE_INVALID;
 static const poll_funcs_t *polling_funcs[] = {
 #ifdef HAVE_EPOLL
@@ -89,6 +101,39 @@ static const poll_funcs_t *_get_funcs(void)
 extern const char *pollctl_type_to_string(pollctl_fd_type_t type)
 {
 	return _get_funcs()->type_to_string(type);
+}
+
+extern char *pollctl_flags_to_string(const poll_flags_t flags, char *str,
+				     size_t bytes)
+{
+	uint32_t matched = 0;
+	char *ptr = str;
+
+	if (flags == POLL_FLAG_NONE) {
+		(void) snprintf(ptr, bytes, "%s", XSTRINGIFY(POLL_FLAG_NONE));
+		return str;
+	}
+
+	for (int i = 0; (bytes > 0) && (i < ARRAY_SIZE(poll_flags)); i++) {
+		if ((poll_flags[i].flag & flags) == poll_flags[i].flag) {
+			int wrote = snprintf(ptr, bytes, "%s%s",
+					     (matched ? "|" : ""),
+					     poll_flags[i].string);
+			if ((wrote < 0) || (wrote >= bytes))
+				return "INVALID";
+
+			matched |= poll_flags[i].flag;
+			bytes -= wrote;
+			ptr += wrote;
+		}
+	}
+
+	if ((flags ^ matched) && (bytes > 0) &&
+	    (snprintf(ptr, bytes, "%s0x%08" PRIx32, (matched ? "|" : ""),
+		      (flags ^ matched)) >= bytes))
+		return "INVALID";
+
+	return str;
 }
 
 extern bool pollctl_fd_type_is_read(pollctl_fd_type_t type)
