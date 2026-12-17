@@ -200,11 +200,6 @@ extern int pollctl_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
 	return _get_funcs()->unlink_fd(con, fd, con_name, caller);
 }
 
-extern bool pollctl_events_can_write(pollctl_events_t events)
-{
-	return _get_funcs()->events_can_write(events);
-}
-
 extern bool pollctl_events_has_hangup(pollctl_events_t events)
 {
 	return _get_funcs()->events_has_hangup(events);
