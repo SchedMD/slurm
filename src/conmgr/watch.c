@@ -848,6 +848,48 @@ static void _check_on_quiesce_flags(const conmgr_fd_t *con)
 #endif /* !NDEBUG */
 }
 
+extern void con_close_on_poll_error(conmgr_fd_t *con, int fd)
+{
+	if (con_flag(con, FLAG_IS_SOCKET)) {
+		/* Ask kernel for socket error */
+		int rc = SLURM_ERROR, err = SLURM_ERROR;
+
+		if ((rc = fd_get_socket_error(fd, &err))) {
+			error("%s: [%s] error while getting socket error: %s",
+			      __func__, con->name, slurm_strerror(rc));
+		} else if (err == EPIPE) {
+			/*
+			 * EPIPE here is not separately actionable. It is
+			 * usually a delayed error: a prior write() already
+			 * returned success and the kernel is only reporting
+			 * afterwards that the peer had closed. An RST that
+			 * arrives after the peer's FIN can also set EPIPE
+			 * without any local write. The connection is being
+			 * closed either way and the status code below carries
+			 * the condition to the callbacks, so this does not
+			 * warrant error(). A write that actually fails, and
+			 * therefore drops queued output, is still reported by
+			 * write_output().
+			 */
+			err = SLURM_COMMUNICATIONS_DELAYED_ERROR;
+			log_flag(CONMGR, "%s: [%s] socket error encountered while polling: %s",
+				 __func__, con->name, slurm_strerror(err));
+		} else if (err) {
+			error("%s: [%s] socket error encountered while polling: %s",
+			      __func__, con->name, slurm_strerror(err));
+		}
+
+		con_set_status_code(con, (rc ? rc : err));
+	}
+
+	/*
+	 * Socket must not continue to be considered valid to avoid a
+	 * infinite calls to poll() which will immediately fail. Close
+	 * the relevant file descriptor and remove from connection.
+	 */
+	close_con(true, con);
+}
+
 /*
  * handle connection states and apply actions required.
  * mgr mutex must be locked.
