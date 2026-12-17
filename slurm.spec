@@ -205,6 +205,11 @@ BuildRequires: pkgconfig(ucx)
 BuildRequires: pkgconfig(libcurl)
 %endif
 
+%if %{with hpe_slingshot}
+BuildRequires: pkgconfig(json-c)
+BuildRequires: pkgconfig(libcurl)
+%endif
+
 %if %{with jwt}
 BuildRequires: libjwt-devel >= 1.10.0
 BuildRequires: libjwt-devel < 3
@@ -412,7 +417,6 @@ BuildRequires: http-parser-devel
 %else
 BuildRequires: (llhttp-devel or http-parser-devel)
 %endif
-BuildRequires: pkgconfig(json-c)
 %description slurmrestd
 Provides a REST interface to Slurm.
 %endif
