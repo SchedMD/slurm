@@ -842,7 +842,6 @@ const poll_funcs_t poll_funcs = {
 	.link_fd = _lock_link_fd,
 	.relink_fd = _relink_fd,
 	.unlink_fd = _lock_unlink_fd,
-	.interrupt = _interrupt,
 	.events_can_read = _events_can_read,
 	.events_can_write = _events_can_write,
 	.events_has_error = _events_has_error,

@@ -223,11 +223,6 @@ extern int pollctl_for_each_event(pollctl_event_func_t func, void *arg,
 	return _get_funcs()->for_each_event(func, arg, func_name, caller);
 }
 
-extern void pollctl_interrupt(const char *caller)
-{
-	_get_funcs()->interrupt(caller);
-}
-
 extern bool pollctl_events_can_read(pollctl_events_t events)
 {
 	return _get_funcs()->events_can_read(events);

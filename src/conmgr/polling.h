@@ -217,15 +217,6 @@ extern int pollctl_for_each_event(pollctl_event_func_t func, void *arg,
 				  const char *func_name, const char *caller);
 
 /*
- * Send interrupt (via pipe()) to poll()
- * Note: Ignored if poll() is not running
- * WARNING: This is called while holding mgr.mutex. Do not wait in this
- * function.
- * IN caller - __func__ from caller
- */
-extern void pollctl_interrupt(const char *caller);
-
-/*
  * Change active polling mode
  * WARNING: Only call before pollctl_link_fd() is called.
  * IN mode - set to polling mode
@@ -253,7 +244,6 @@ typedef struct {
 	int (*poll)(const char *caller);
 	int (*for_each_event)(pollctl_event_func_t func, void *arg,
 			      const char *func_name, const char *caller);
-	void (*interrupt)(const char *caller);
 } poll_funcs_t;
 
 #endif /* _CONMGR_POLLING_H */

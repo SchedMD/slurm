@@ -1944,9 +1944,6 @@ static void _on_quiesce_timeout(void)
 
 	/* Close all connections but not listeners */
 	list_for_each(mgr.connections, _close_con_for_each, NULL);
-
-	/* Wake up poll() as all the connections should be closed */
-	pollctl_interrupt(__func__);
 }
 
 static void _quiesce_max_sleep(void)
@@ -2080,15 +2077,6 @@ extern void *watch(void *arg)
 
 	while (_watch_loop()) {
 		char timeout_str[CTIME_STR_LEN];
-
-		if (mgr.poll_active && _is_poll_interrupt()) {
-			/*
-			 * poll() hasn't returned yet but we want to
-			 * shutdown. Send interrupt before sleeping or
-			 * watch() may end up sleeping forever.
-			 */
-			pollctl_interrupt(__func__);
-		}
 
 		if (slurm_conf.debug_flags & DEBUG_FLAG_CONMGR)
 			timespec_ctime(mgr.watch_max_sleep, true, timeout_str,
