@@ -103,6 +103,7 @@ extern bool pollctl_fd_type_is_write(pollctl_fd_type_t type);
 
 /*
  * Add new connection to monitor via poll()
+ * NOTE: Caller must hold mgr.mutex lock.
  * IN fd - file descriptor to start polling
  * IN type - type of file descriptor
  * IN con_name - connection name for logging
