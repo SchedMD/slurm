@@ -2701,7 +2701,9 @@ command was run.
 
 .TP
 \fBEnd\fR=<\fIOPT\fR>
-Period ending of reservations. Default is now.
+The end of the time window to search for reservations.
+Only reservations that start before this time are included.
+Default is now when Start is also specified.
 
 Valid time formats are:
 .br
@@ -2742,7 +2744,11 @@ see it.
 
 .TP
 \fBStart\fR=<\fIOPT\fR>
-Period start of reservations. Default is 00:00:00 of previous day.
+The beginning of the time window to search for reservations.
+Only reservations that end at or after this time, or that have no
+end time, are included.
+Default is 00:00:00 of the previous day when \fBshow reservations\fR
+is run with no arguments.
 
 Valid time formats are:
 .br
