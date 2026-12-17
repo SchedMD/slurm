@@ -87,8 +87,6 @@ typedef enum {
 	FLAG_WAIT_ON_FINISH = SLURM_BIT(3),
 	/* poll has indicated write is possible */
 	FLAG_CAN_WRITE = SLURM_BIT(4),
-	/* poll has indicated read is possible */
-	FLAG_CAN_READ = SLURM_BIT(5),
 	/* connection received read EOF for input_fd */
 	FLAG_READ_EOF = SLURM_BIT(6),
 	/* is connection established and enqueued on_connection() */
@@ -158,12 +156,11 @@ typedef enum {
 /* Mask over flags that track connection state */
 #define FLAGS_MASK_STATE \
 	(FLAG_ON_DATA_TRIED | FLAG_IS_SOCKET | FLAG_IS_LISTEN | \
-	 FLAG_WAIT_ON_FINISH | FLAG_CAN_WRITE | FLAG_CAN_READ | \
-	 FLAG_READ_EOF | FLAG_WRITE_EOF | FLAG_IS_CONNECTED | \
-	 FLAG_WORK_ACTIVE | FLAG_IS_FIFO | FLAG_IS_CHR | \
-	 FLAG_IS_TLS_SHUTTING_DOWN | FLAG_INITIATE_TLS_SHUTDOWN | \
-	 FLAG_CLOSE_REQUESTED | FLAG_WAIT_ON_QUIESCE | \
-	 FLAG_ON_QUIESCE_COMPLETE)
+	 FLAG_WAIT_ON_FINISH | FLAG_CAN_WRITE | FLAG_READ_EOF | \
+	 FLAG_WRITE_EOF | FLAG_IS_CONNECTED | FLAG_WORK_ACTIVE | \
+	 FLAG_IS_FIFO | FLAG_IS_CHR | FLAG_IS_TLS_SHUTTING_DOWN | \
+	 FLAG_INITIATE_TLS_SHUTDOWN | FLAG_CLOSE_REQUESTED | \
+	 FLAG_WAIT_ON_QUIESCE | FLAG_ON_QUIESCE_COMPLETE)
 
 /* con_flags_t macro helpers to test, set, and unset flags */
 #define con_flag(con, flag) ((con)->flags & (flag))

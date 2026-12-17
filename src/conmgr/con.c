@@ -99,7 +99,6 @@ static const struct {
 	T(FLAG_IS_LISTEN),
 	T(FLAG_WAIT_ON_FINISH),
 	T(FLAG_CAN_WRITE),
-	T(FLAG_CAN_READ),
 	T(FLAG_READ_EOF),
 	T(FLAG_IS_CONNECTED),
 	T(FLAG_WORK_ACTIVE),
@@ -249,7 +248,6 @@ static int _close_con_for_each(void *x, void *arg)
 	if (con_flag(con, FLAG_IS_LISTEN) && con_flag(con, FLAG_WORK_ACTIVE)) {
 		con_set_flag(con, FLAG_CLOSE_REQUESTED);
 		con_set_flag(con, FLAG_READ_EOF);
-		con_unset_flag(con, FLAG_CAN_READ);
 		log_flag(CONMGR, "%s: [%s] deferring close of listener until its work is complete",
 			 __func__, con->name);
 		return 1;
@@ -365,7 +363,6 @@ extern void close_con(bool locked, conmgr_fd_t *con)
 
 	/* mark it as EOF even if it hasn't */
 	con_set_flag(con, FLAG_READ_EOF);
-	con_unset_flag(con, FLAG_CAN_READ);
 
 	/* input is closed so any input event or hangup is stale */
 	con->polled_input &= ~(POLL_FLAG_IN | POLL_FLAG_HUP | POLL_FLAG_RD_HUP);
@@ -2005,7 +2002,6 @@ static void _on_change_polling_fail(conmgr_fd_t *con, int rc,
 		if (con->input_fd == fd) {
 			con->input_fd = -1;
 			con->polling_input_fd = PCTL_TYPE_UNSUPPORTED;
-			con_unset_flag(con, FLAG_CAN_READ);
 			con_set_flag(con, FLAG_READ_EOF);
 		}
 
@@ -2203,9 +2199,6 @@ extern void con_set_polling(conmgr_fd_t *con, pollctl_fd_type_t type,
 	if (!con_flag(con, FLAG_IS_CONNECTED))
 		return;
 
-	if (!pollctl_fd_type_is_read(old_in) &&
-	    pollctl_fd_type_is_read(con->polling_input_fd))
-		con_set_flag(con, FLAG_CAN_READ);
 	if (!pollctl_fd_type_is_write(old_in) &&
 	    pollctl_fd_type_is_write(con->polling_input_fd))
 		con_set_flag(con, FLAG_CAN_WRITE);
@@ -2370,7 +2363,6 @@ extern void on_extract(conmgr_callback_args_t conmgr_args, void *arg)
 	/* clear all polling states */
 	con_set_flag(con, FLAG_READ_EOF);
 	con_set_flag(con, FLAG_WRITE_EOF);
-	con_unset_flag(con, FLAG_CAN_READ);
 	con_unset_flag(con, FLAG_CAN_WRITE);
 	con_unset_flag(con, FLAG_ON_DATA_TRIED);
 

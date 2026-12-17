@@ -715,8 +715,7 @@ static int _handle_listener(conmgr_fd_t *con, handle_connection_args_t *args)
 	/* check if there is new connection waiting */
 	if (!con_flag(con, FLAG_READ_EOF) && con_can_read(con)) {
 		/* disable polling until _listen_accept() completes */
-		con_set_polling(con, PCTL_TYPE_CONNECTED, __func__);
-		con_unset_flag(con, FLAG_CAN_READ);
+		con_set_can_read(con, false, __func__);
 
 		if (mgr_is_accept_deferred()) {
 			warning_in_daemon(
