@@ -6,6 +6,8 @@
  * Permutations on one socket select the data sizes and how the peer closes it.
  * A failed write to the peer or a reset of a socket closes the whole connection
  * by design, which may drop data that conmgr did not read yet.
+ *
+ * These permutations also run with the poll() backend.
  *****************************************************************************/
 
 #define _GNU_SOURCE
@@ -420,6 +422,16 @@ START_TEST(test_half_close)
 
 END_TEST
 
+START_TEST(test_half_close_poll)
+{
+	/* Each test runs in a new process before conmgr_init() was called */
+	ck_assert_int_eq(conmgr_set_params(CONMGR_PARAM_POLL_ONLY),
+			 SLURM_SUCCESS);
+	_test_shared_fd(_i);
+}
+
+END_TEST
+
 #endif /* >= 27.05 */
 
 int main(void)
@@ -437,6 +449,7 @@ int main(void)
 	/* Catch hangs outside of the STALL_MS waits */
 	tcase_set_timeout(tc, 5);
 	tcase_add_loop_test(tc, test_half_close, 0, SHARED_FD_TESTS);
+	tcase_add_loop_test(tc, test_half_close_poll, 0, SHARED_FD_TESTS);
 #endif
 	suite_add_tcase(s, tc);
 
