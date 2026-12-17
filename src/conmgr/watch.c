@@ -713,7 +713,7 @@ static int _handle_listener(conmgr_fd_t *con, handle_connection_args_t *args)
 	}
 
 	/* check if there is new connection waiting */
-	if (!con_flag(con, FLAG_READ_EOF) && con_flag(con, FLAG_CAN_READ)) {
+	if (!con_flag(con, FLAG_READ_EOF) && con_can_read(con)) {
 		/* disable polling until _listen_accept() completes */
 		con_set_polling(con, PCTL_TYPE_CONNECTED, __func__);
 		con_unset_flag(con, FLAG_CAN_READ);
@@ -888,8 +888,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 	} else if (con_flag(con, FLAG_IS_CONNECTED) ||
 		   con_flag(con, FLAG_TLS_WAIT_ON_CLOSE)) {
 		/* continue on to follow other checks */
-	} else if (!con_flag(con, FLAG_IS_SOCKET) ||
-		   con_flag(con, FLAG_CAN_READ) ||
+	} else if (!con_flag(con, FLAG_IS_SOCKET) || con_can_read(con) ||
 		   con_flag(con, FLAG_CAN_WRITE)) {
 		/*
 		 * Only sockets need special handling to know when they are
@@ -925,8 +924,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 	} else if (!con_flag(con, FLAG_READ_EOF) &&
 		   !con_flag(con, FLAG_WRITE_EOF) &&
 		   !con_flag(con, FLAG_CLOSE_REQUESTED)) {
-		xassert(!con_flag(con, FLAG_CAN_READ) &&
-			!con_flag(con, FLAG_CAN_WRITE));
+		xassert(!con_can_read(con) && !con_flag(con, FLAG_CAN_WRITE));
 
 		/*
 		 * Need to wait for connection to establish or fail.
@@ -1046,7 +1044,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 
 	/* read as much data as possible before processing */
 	if (!con_flag(con, FLAG_READ_EOF) &&
-	    (con_flag(con, FLAG_CAN_READ) ||
+	    (con_can_read(con) ||
 	     (con->polling_input_fd == PCTL_TYPE_UNSUPPORTED))) {
 		/*
 		 * reset if data has already been tried if about to read

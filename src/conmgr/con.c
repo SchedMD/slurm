@@ -325,8 +325,10 @@ extern void close_con(bool locked, conmgr_fd_t *con)
 	if (con->input_fd < 0) {
 		xassert(con_flag(con, FLAG_READ_EOF) ||
 			con_flag(con, FLAG_IS_LISTEN));
-		xassert(!con_flag(con, FLAG_CAN_READ) ||
-			con_flag(con, FLAG_IS_LISTEN));
+
+		/* input is closed so any input event or hangup is stale */
+		con->polled_input &=
+			~(POLL_FLAG_IN | POLL_FLAG_HUP | POLL_FLAG_RD_HUP);
 
 		if (!locked)
 			slurm_mutex_unlock(&mgr.mutex);
@@ -364,6 +366,9 @@ extern void close_con(bool locked, conmgr_fd_t *con)
 	/* mark it as EOF even if it hasn't */
 	con_set_flag(con, FLAG_READ_EOF);
 	con_unset_flag(con, FLAG_CAN_READ);
+
+	/* input is closed so any input event or hangup is stale */
+	con->polled_input &= ~(POLL_FLAG_IN | POLL_FLAG_HUP | POLL_FLAG_RD_HUP);
 
 	/*
 	 * Drop any unprocessed input buffer. While wrap_on_data() has con->in
@@ -2207,6 +2212,61 @@ extern void con_set_polling(conmgr_fd_t *con, pollctl_fd_type_t type,
 	if (!pollctl_fd_type_is_write(old_out) &&
 	    pollctl_fd_type_is_write(con->polling_output_fd))
 		con_set_flag(con, FLAG_CAN_WRITE);
+}
+
+/* Hangups are advisory: read() or writev() verifies the EOF */
+#define POLL_IN_FLAGS (POLL_FLAG_IN | POLL_FLAG_RD_HUP | POLL_FLAG_HUP)
+#define POLL_OUT_FLAGS (POLL_FLAG_OUT | POLL_FLAG_HUP)
+
+extern bool con_can_read(conmgr_fd_t *con)
+{
+	return (con->polled_input & POLL_IN_FLAGS);
+}
+
+/* A shared fd hangup in polled_input must also trigger writev() */
+static bool _is_shared_hangup(conmgr_fd_t *con)
+{
+	return ((con->input_fd == con->output_fd) &&
+		(con->polled_input & POLL_FLAG_HUP));
+}
+
+extern bool con_can_write(conmgr_fd_t *con)
+{
+	return ((con->polled_output & POLL_OUT_FLAGS) ||
+		_is_shared_hangup(con));
+}
+
+extern void con_set_can_read(conmgr_fd_t *con, bool set, const char *caller)
+{
+	if (set)
+		con->polled_input |= POLL_FLAG_IN;
+	else
+		con->polled_input &= ~POLL_IN_FLAGS;
+
+	/* Force a wake up of polling */
+	con_set_polling(con, PCTL_TYPE_NONE, caller);
+
+	EVENT_SIGNAL(&mgr.watch_sleep);
+}
+
+extern void con_set_can_write(conmgr_fd_t *con, bool set, const char *caller)
+{
+	if (set) {
+		con->polled_output |= POLL_FLAG_OUT;
+	} else {
+		con->polled_output &= ~POLL_OUT_FLAGS;
+
+		/* Keep a shared hangup only to trigger read() of input_fd */
+		if (_is_shared_hangup(con)) {
+			con->polled_input &= ~POLL_FLAG_HUP;
+			con->polled_input |= POLL_FLAG_RD_HUP;
+		}
+	}
+
+	/* Force a wake up of polling */
+	con_set_polling(con, PCTL_TYPE_NONE, caller);
+
+	EVENT_SIGNAL(&mgr.watch_sleep);
 }
 
 extern void on_extract(conmgr_callback_args_t conmgr_args, void *arg)

@@ -486,6 +486,36 @@ extern void con_set_polling(conmgr_fd_t *con, pollctl_fd_type_t type,
 			    const char *caller);
 
 /*
+ * Get if poll has indicated input_fd can be read or was hung up
+ * NOTE: Caller must hold mgr.mutex lock.
+ */
+extern bool con_can_read(conmgr_fd_t *con);
+
+/*
+ * Get if poll has indicated output_fd can be written or was hung up
+ * NOTE: Caller must hold mgr.mutex lock.
+ */
+extern bool con_can_write(conmgr_fd_t *con);
+
+/*
+ * Set or clear if poll has indicated input_fd can be read
+ * NOTE: Stops polling until handle_connection() sets it again.
+ * NOTE: Caller must hold mgr.mutex lock.
+ * IN set - true to set or false to clear
+ * IN caller - __func__ from caller
+ */
+extern void con_set_can_read(conmgr_fd_t *con, bool set, const char *caller);
+
+/*
+ * Set or clear if poll has indicated output_fd can be written
+ * NOTE: Stops polling until handle_connection() sets it again.
+ * NOTE: Caller must hold mgr.mutex lock.
+ * IN set - true to set or false to clear
+ * IN caller - __func__ from caller
+ */
+extern void con_set_can_write(conmgr_fd_t *con, bool set, const char *caller);
+
+/*
  * Write out list of buf_t to output_fd
  */
 extern void write_output(conmgr_fd_t *con, const int out_count, list_t *out);
