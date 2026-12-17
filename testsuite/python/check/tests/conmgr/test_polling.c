@@ -67,6 +67,8 @@ static void teardown(void)
 	log_fini();
 }
 
+#if SLURM_VERSION_NUMBER < SLURM_VERSION_NUM(27, 5, 0)
+/* Issue 51485: pollctl_poll() was removed */
 static int _noop_event(int fd, pollctl_events_t events, void *arg)
 {
 	return SLURM_SUCCESS;
@@ -216,6 +218,7 @@ START_TEST(test_stale_revents_poll)
 }
 
 END_TEST
+#endif
 
 #if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(27, 5, 0)
 #define LINK_DATA_BYTES (64 * 1024 * 1024)
@@ -294,9 +297,11 @@ int main(void)
 	 * as a failure instead of stalling the suite indefinitely.
 	 */
 	tcase_set_timeout(tc, 10);
+#if SLURM_VERSION_NUMBER < SLURM_VERSION_NUM(27, 5, 0)
 	tcase_add_test(tc, test_interrupt_before_poll);
 	tcase_add_test(tc, test_interrupt_before_poll_poll);
 	tcase_add_test(tc, test_stale_revents_poll);
+#endif
 #if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(27, 5, 0)
 	tcase_add_test(tc, test_link_growth_poll);
 #endif
