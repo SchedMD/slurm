@@ -136,12 +136,6 @@ extern char *pollctl_flags_to_string(const poll_flags_t flags, char *str,
 	return str;
 }
 
-extern bool pollctl_fd_type_is_read(pollctl_fd_type_t type)
-{
-	return ((type == PCTL_TYPE_READ_ONLY) ||
-		(type == PCTL_TYPE_READ_WRITE));
-}
-
 extern bool pollctl_fd_type_is_write(pollctl_fd_type_t type)
 {
 	return ((type == PCTL_TYPE_WRITE_ONLY) ||
