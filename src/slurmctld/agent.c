@@ -1212,7 +1212,10 @@ static void *_thread_per_group_rpc(void *args)
 			lock_slurmctld(job_write_lock);
 			job_complete(NULL, &launch_msg_ptr->step_id, false,
 				     false,
-				     (job_exit_rc_t) { .exit_code = status });
+				     (job_exit_rc_t) {
+					     .exit_code = status,
+					     .rc = rc,
+				     });
 			unlock_slurmctld(job_write_lock);
 			continue;
 		} else if ((msg_type == RESPONSE_RESOURCE_ALLOCATION) &&
