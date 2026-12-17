@@ -136,10 +136,9 @@ static void _probe_verbose(probe_log_t *log)
 		  BOOL_CHARIFY(mgr.initialized),
 		  BOOL_CHARIFY(mgr.shutdown_requested), mgr.work_count);
 
-	probe_log(log, "watch: max_sleep:%s polling:%c inspecting:%c waiting_on_work:%c",
+	probe_log(log, "watch: max_sleep:%s inspecting:%c",
 		  TIMESPEC_STR(mgr.watch_max_sleep, true),
-		  BOOL_CHARIFY(mgr.poll_active), BOOL_CHARIFY(mgr.inspecting),
-		  BOOL_CHARIFY(mgr.waiting_on_work));
+		  BOOL_CHARIFY(mgr.inspecting));
 
 	probe_log(log, "quiesce: requested:%c%s%s active:%c",
 	     BOOL_CHARIFY(mgr.quiesce.requested),

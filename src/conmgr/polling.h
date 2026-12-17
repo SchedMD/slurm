@@ -183,14 +183,6 @@ extern int pollctl_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
 			     const char *caller);
 
 /*
- * Run poll() against array of file descriptors
- * WARNING: will lock and unlock mgr.mutex during execution
- * IN caller - __func__ from caller
- * RET SLURM_SUCCESS or error
- */
-extern int pollctl_poll(const char *caller);
-
-/*
  * Change active polling mode
  * WARNING: Only call before pollctl_link_fd() is called.
  * IN mode - set to polling mode
@@ -215,7 +207,6 @@ typedef struct {
 			 const char *con_name, const char *caller);
 	int (*unlink_fd)(conmgr_fd_t *con, int fd, const char *con_name,
 			 const char *caller);
-	int (*poll)(const char *caller);
 } poll_funcs_t;
 
 #endif /* _CONMGR_POLLING_H */

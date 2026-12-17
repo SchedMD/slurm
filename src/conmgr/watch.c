@@ -1631,51 +1631,6 @@ static void _inspect_connections(const bool shutdown, void *arg)
 	slurm_mutex_unlock(&mgr.mutex);
 }
 
-/* caller must hold mgr.mutex lock */
-static bool _is_poll_interrupt(void)
-{
-	return (mgr.shutdown_requested ||
-		(mgr.waiting_on_work && mgr.work_count));
-}
-
-/* Poll all connections */
-static void _poll_connections(const bool shutdown, void *arg)
-{
-	int rc;
-
-	xassert(!shutdown);
-
-	slurm_mutex_lock(&mgr.mutex);
-	xassert(mgr.poll_active);
-
-	if (_is_poll_interrupt()) {
-		log_flag(CONMGR, "%s: skipping poll()", __func__);
-		goto done;
-	} else if (list_is_empty(mgr.connections) &&
-		   list_is_empty(mgr.listen_conns)) {
-		log_flag(CONMGR, "%s: skipping poll() with 0 connections",
-			 __func__);
-		goto done;
-	}
-
-	slurm_mutex_unlock(&mgr.mutex);
-
-	if ((rc = pollctl_poll(__func__)))
-		fatal_abort("%s: should never fail: pollctl_poll()=%s",
-			    __func__, slurm_strerror(rc));
-
-	slurm_mutex_lock(&mgr.mutex);
-
-done:
-	xassert(mgr.poll_active);
-	mgr.poll_active = false;
-
-	EVENT_SIGNAL(&mgr.watch_sleep);
-	slurm_mutex_unlock(&mgr.mutex);
-
-	log_flag(CONMGR, "%s: poll done", __func__);
-}
-
 extern void wait_for_watch(void)
 {
 	slurm_mutex_lock(&mgr.mutex);
@@ -1750,15 +1705,6 @@ static bool _handle_events(void)
 		mgr.inspecting = true;
 		workerpool_enqueue_normal(_inspect_connections, NULL);
 	}
-
-	/* start poll thread if needed */
-	if (!mgr.poll_active) {
-		/* request a listen thread to run */
-		log_flag(CONMGR, "%s: queuing up poll", __func__);
-		mgr.poll_active = true;
-		workerpool_enqueue_normal(_poll_connections, NULL);
-	} else
-		log_flag(CONMGR, "%s: poll active already", __func__);
 
 	return true;
 }
@@ -1905,7 +1851,6 @@ static bool _watch_loop(void)
 		} else if (mgr.work_count) {
 			log_flag(CONMGR, "%s: quiesced state waiting on work:%d",
 				 __func__, mgr.work_count);
-			mgr.waiting_on_work = true;
 			return true;
 		} else {
 			log_flag(CONMGR, "%s: BEGIN: quiesced state", __func__);
@@ -1929,20 +1874,13 @@ static bool _watch_loop(void)
 		/* Need to wait for all work to complete */
 		log_flag(CONMGR, "%s: waiting on work:%d delayed_work:%d",
 			 __func__, mgr.work_count, list_count(mgr.delayed_work));
-		mgr.waiting_on_work = true;
 		return true;
 	}
 
-	/* Avoid watch() ending if polling or inspecting */
+	/* Avoid watch() ending if inspecting */
 	if (mgr.inspecting) {
 		log_flag(CONMGR, "%s: waiting on connection inspections",
 			 __func__);
-		mgr.waiting_on_work = true;
-		return true;
-	}
-	if (mgr.poll_active) {
-		log_flag(CONMGR, "%s: waiting on polling", __func__);
-		mgr.waiting_on_work = true;
 		return true;
 	}
 
@@ -1988,22 +1926,19 @@ extern void *watch(void *arg)
 			timespec_ctime(mgr.watch_max_sleep, true, timeout_str,
 				       sizeof(timeout_str));
 
-		log_flag(CONMGR, "%s: waiting for new events: work:%d delayed_work:%d connections:%d listeners:%d complete:%d polling:%c inspecting:%c shutdown_requested:%c quiesce_requested:%c waiting_on_work:%c timeout:%s",
+		log_flag(CONMGR, "%s: waiting for new events: work:%d delayed_work:%d connections:%d listeners:%d complete:%d inspecting:%c shutdown_requested:%c quiesce_requested:%c timeout:%s",
 				 __func__, mgr.work_count,
 				 list_count(mgr.delayed_work),
 				 list_count(mgr.connections),
 				 list_count(mgr.listen_conns),
 				 list_count(mgr.complete_conns),
-				 BOOL_CHARIFY(mgr.poll_active),
 				 BOOL_CHARIFY(mgr.inspecting),
 				 BOOL_CHARIFY(mgr.shutdown_requested),
 				 BOOL_CHARIFY(mgr.quiesce.requested),
-				 BOOL_CHARIFY(mgr.waiting_on_work),
 				 timeout_str);
 
 		EVENT_WAIT_TIMED(&mgr.watch_sleep, mgr.watch_max_sleep,
 				 &mgr.mutex);
-		mgr.waiting_on_work = false;
 		_reset_watch_max_sleep();
 	}
 

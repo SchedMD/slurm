@@ -317,17 +317,11 @@ typedef struct {
 	timespec_t watch_max_sleep;
 
 	/*
-	 * True if there is a thread for poll queued or running
-	 */
-	bool poll_active;
-	/*
 	 * Is trying to shutdown?
 	 */
 	bool shutdown_requested;
 	/* will inspect connections (not listeners */
 	bool inspecting;
-	/* True if watch() is only waiting on work to complete */
-	bool waiting_on_work;
 
 	/* list of work_t */
 	list_t *delayed_work;
@@ -431,7 +425,7 @@ extern void work_mask_depend(work_t *work, conmgr_work_depend_t depend_mask);
 extern void handle_work(bool locked, work_t *work);
 
 /*
- * Poll all connections and handle any events
+ * Handle any events of all connections
  */
 extern void *watch(void *arg);
 
