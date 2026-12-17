@@ -48,6 +48,7 @@ Slurm via a REST API (in addition to the command line interface (CLI) or C API).
 <li><a href="#python-job-submission">Job Submission</a></li>
 <li><a href="#python-entity-control">Entity Control</a></li>
 <li><a href="#python-system-management">System Management</a></li>
+<li><a href="#python-accounting">Accounting Operations</a></li>
 </ul>
 </li>
 </li>
@@ -480,6 +481,53 @@ viewed with the following API functions:
 <li><code>slurm.slurm_v0047_get_diag()</code></li>
 <li><code>slurm.slurm_v0047_get_licenses()</code></li>
 </ul>
+
+<h3 id="python-accounting">Accounting Operations
+<a class="slurm_link" href="#python-accounting"></a>
+</h3>
+
+<p>
+Use the slurmdb client from the <a href="#python-setup">initial setup</a> to
+monitor and manage accounting data. This includes historical job data, as well
+as users, accounts, associations, and QOS. The same
+<a href="#python-usage-overview">naming conventions</a> apply when converting
+between the REST API and the Python client's slurmdb functions. Here is an
+example for viewing, deleting, adding, and modifying a QOS:
+</p>
+
+<pre>
+from openapi_client import V0047OpenapiSlurmdbdQosResp
+from openapi_client import V0047Qos
+
+# GET request to query QOS
+resp = slurmdb.slurmdb_v0047_get_qos()
+
+# Examine output of GET request
+if "test_qos" in [qos.name for qos in resp.qos]:
+	resp = slurmdb.slurmdb_v0047_delete_single_qos("test_qos")
+
+# POST request to create a QOS
+slurmdb.slurmdb_v0047_post_qos(
+	v0047_openapi_slurmdbd_qos_resp=V0047OpenapiSlurmdbdQosResp(
+		qos=[V0047Qos(name="test_qos", description="Test QOS")]
+	)
+)
+
+# POST request to modify the existing QOS: set the 'GrpSubmitJobs=3' limit
+# and REQUEUE preempt mode. The NOT_SET flag leaves the QOS's current flags
+# unchanged. If 'preempt' is omitted, PreemptMode is reset, so always include
+# it when modifying a QOS.
+slurmdb.slurmdb_v0047_post_qos(
+	v0047_openapi_slurmdbd_qos_resp=V0047OpenapiSlurmdbdQosResp(
+		qos=[V0047Qos(
+			name="test_qos",
+			limits={"max": {"jobs": {"count": {"set": True, "number": 3}}}},
+			flags=["NOT_SET"],
+			preempt={"mode": ["REQUEUE"]}
+		)]
+	)
+)
+</pre>
 
 <hr size=4 width="100%">
 
