@@ -848,7 +848,15 @@ static void _check_on_quiesce_flags(const conmgr_fd_t *con)
 #endif /* !NDEBUG */
 }
 
-extern void con_close_on_poll_error(conmgr_fd_t *con, int fd)
+/*
+ * Close connection due to poll error
+ *
+ * Note: Removal of fd from poll() will already be handled before calling this
+ * Note: Caller must lock mgr.mutex
+ * IN con - connection that owns fd that had error
+ * IN fd - file descriptor that had an error (probably from poll)
+ */
+static void _close_on_poll_error(conmgr_fd_t *con, int fd)
 {
 	if (con_flag(con, FLAG_IS_SOCKET)) {
 		/* Ask kernel for socket error */
@@ -917,6 +925,49 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 	}
 
 	_check_on_quiesce_flags(con);
+
+	if ((con->polled_input | con->polled_output) & POLL_FLAG_ERR) {
+		const int input_fd = con->input_fd, output_fd = con->output_fd;
+		const bool input_err = (con->polled_input & POLL_FLAG_ERR);
+		const bool output_err = (con->polled_output & POLL_FLAG_ERR);
+		bool closed = false;
+
+		/* Active work may use the fds or buffers without mgr.mutex */
+		if (con_flag(con, FLAG_WORK_ACTIVE)) {
+			log_flag(CONMGR, "%s: [%s] deferring close on poll error until active work is complete",
+				 __func__, con->name);
+			return 0;
+		}
+
+		/* Any other event recorded for an fd with an error is stale */
+		if (input_err || (output_err && (output_fd == input_fd)))
+			con->polled_input = POLL_FLAG_NONE;
+		if (output_err || (input_err && (output_fd == input_fd)))
+			con->polled_output = POLL_FLAG_NONE;
+
+		if (input_err && (input_fd >= 0)) {
+			_close_on_poll_error(con, input_fd);
+			closed = true;
+		}
+
+		/* Avoid handling the same fd twice */
+		if (output_err && (output_fd >= 0) &&
+		    (!input_err || (output_fd != input_fd))) {
+			_close_on_poll_error(con, output_fd);
+			closed = true;
+		}
+
+		/* close_con() only closes input */
+		if ((output_err || (input_err && (output_fd == input_fd))) &&
+		    !con_flag(con, FLAG_WRITE_EOF) && (output_fd >= 0)) {
+			log_flag(CONMGR, "%s: [%s] closing output after poll error of output_fd=%d",
+				 __func__, con->name, output_fd);
+			close_con_output(true, con);
+		}
+
+		if (closed)
+			return 0;
+	}
 
 	if (con_flag(con, FLAG_IS_LISTEN))
 		return _handle_listener(con, args);

@@ -451,17 +451,6 @@ extern void close_con_output(bool locked, conmgr_fd_t *con);
 extern void work_close_con(conmgr_callback_args_t conmgr_args, void *arg);
 
 /*
- * Close connection due to poll error
- *
- * Note: Removal of fd from poll() will already be handled before calling this
- * Note: Caller must lock mgr.mutex
- * IN con - connection that owns fd that had error
- * IN fd - file descriptor that had an error (probably from poll)
- * IN rc - error if known
- */
-extern void con_close_on_poll_error(conmgr_fd_t *con, int fd);
-
-/*
  * Update con->status_code following the "latest non-SLURM_ERROR wins"
  * policy. Filters SLURM_SUCCESS, SLURM_ERROR, EAGAIN, EWOULDBLOCK so the
  * stored value retains the most recent specific error. Logs every real
