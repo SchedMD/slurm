@@ -135,7 +135,7 @@ extern void read_input(conmgr_fd_t *con, buf_t *buf, const char *what)
 	}
 
 	/* Reset poll()ed status on the input */
-	con_unset_flag(con, FLAG_CAN_READ);
+	con_set_can_read(con, false, __func__);
 
 	input_fd = con->input_fd;
 	mss = con->mss;
