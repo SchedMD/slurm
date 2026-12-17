@@ -947,7 +947,9 @@ extern int add_connection(conmgr_con_type_t type,
 
 	_set_connection_name(con, &in_stat, &out_stat);
 
+	slurm_mutex_lock(&mgr.mutex);
 	fd_change_mode(con, type);
+	slurm_mutex_unlock(&mgr.mutex);
 
 	/* Always set last_read for connect timeout */
 	con->last_read = timespec_now();
