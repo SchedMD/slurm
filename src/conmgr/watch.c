@@ -506,6 +506,32 @@ extern void queue_on_quiesce(conmgr_fd_t *con)
 }
 
 /*
+ * Queue read of input_fd if it is ready to be read.
+ * RET true if read was queued
+ */
+static bool _handle_connection_read(conmgr_fd_t *con)
+{
+	if (con_flag(con, FLAG_READ_EOF) ||
+	    (!con_can_read(con) &&
+	     (con->polling_input_fd != PCTL_TYPE_UNSUPPORTED)))
+		return false;
+
+	/* reset if data has already been tried if about to read data */
+	con_unset_flag(con, FLAG_ON_DATA_TRIED);
+
+	if (con->tls_in) {
+		log_flag(CONMGR, "%s: [%s] queuing TLS read", __func__,
+			 con->name);
+		add_work_con_fifo(true, con, tls_handle_read, con);
+	} else {
+		log_flag(CONMGR, "%s: [%s] queuing read", __func__, con->name);
+		add_work_con_fifo(true, con, handle_read, con);
+	}
+
+	return true;
+}
+
+/*
  * Wait until output_fd is ready for writes or the write timeout expires
  * RET true if output_fd is not ready or false if the writes can be queued
  */
@@ -1164,25 +1190,8 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		return 0;
 
 	/* read as much data as possible before processing */
-	if (!con_flag(con, FLAG_READ_EOF) &&
-	    (con_can_read(con) ||
-	     (con->polling_input_fd == PCTL_TYPE_UNSUPPORTED))) {
-		/*
-		 * reset if data has already been tried if about to read
-		 * data
-		 */
-		con_unset_flag(con, FLAG_ON_DATA_TRIED);
-
-		if (con->tls_in) {
-			log_flag(CONMGR, "%s: [%s] queuing TLS read",
-				 __func__, con->name);
-			add_work_con_fifo(true, con, tls_handle_read, con);
-		} else {
-			log_flag(CONMGR, "%s: [%s] queuing read", __func__, con->name);
-			add_work_con_fifo(true, con, handle_read, con);
-		}
+	if (_handle_connection_read(con))
 		return 0;
-	}
 
 	if (is_tls && !con_flag(con, FLAG_ON_DATA_TRIED) &&
 	    !con_flag(con, FLAG_TLS_WAIT_ON_CLOSE) &&
