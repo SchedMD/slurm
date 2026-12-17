@@ -48,6 +48,11 @@ def setup():
     atf.require_config_parameter("SelectType", "select/cons_tres")
     atf.require_config_parameter("SelectTypeParameters", "CR_CPU")
     atf.require_nodes(1, [("CPUs", 2)])
+
+    # TODO: Issue 51306: Log TLS/conmgr details for troubleshoting.
+    for flag in ["Agent", "TLS", "Network", "ConMgr"]:
+        atf.require_config_parameter_includes("DebugFlags", flag)
+
     atf.require_slurm_running()
 
 

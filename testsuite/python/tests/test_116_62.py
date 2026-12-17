@@ -64,6 +64,11 @@ def setup(safe_port_range):
     # contention is never what makes the second step pend -- only the port
     # pool should be exhausted.
     atf.require_nodes(1, [("CPUs", 2)])
+
+    # TODO: Issue 51306: Log TLS/conmgr details for troubleshoting.
+    for flag in ["Agent", "TLS", "Network", "ConMgr"]:
+        atf.require_config_parameter_includes("DebugFlags", flag)
+
     atf.require_slurm_running()
 
 
