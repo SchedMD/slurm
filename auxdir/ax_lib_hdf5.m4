@@ -222,22 +222,28 @@ HDF5 support is being disabled (equivalent to --with-hdf5=no).
         dnl Add this to the CPPFLAGS
         HDF5_CPPFLAGS="-I${HDF5_tmp_inst}/include"
 
-        dnl Now sort the flags out based upon their prefixes
+        dnl Now sort the flags out based upon their prefixes. Skip only a
+        dnl flag that is already there as a whole word: -lhdf5 is not there
+        dnl because -lhdf5_hl is.
         for arg in $HDF5_SHOW $HDF5_tmp_flags ; do
           case "$arg" in
-            -I*) echo $HDF5_CPPFLAGS | $GREP -e "$arg" 2>&1 >/dev/null \
-                  || HDF5_CPPFLAGS="$HDF5_CPPFLAGS $arg"
+            -I*) case " $HDF5_CPPFLAGS " in
+                   *" $arg "*) ;;
+                   *) HDF5_CPPFLAGS="$HDF5_CPPFLAGS $arg" ;;
+                 esac
               ;;
-            -L*) echo $HDF5_LDFLAGS | $GREP -e "$arg" 2>&1 >/dev/null \
-                  || HDF5_LDFLAGS="$HDF5_LDFLAGS $arg"
+            -L*) case " $HDF5_LDFLAGS " in
+                   *" $arg "*) ;;
+                   *) HDF5_LDFLAGS="$HDF5_LDFLAGS $arg" ;;
+                 esac
               ;;
-            -l*) echo $HDF5_LIBS | $GREP -e "$arg" 2>&1 >/dev/null \
-                  || HDF5_LIBS="$HDF5_LIBS $arg"
+            -l*) case " $HDF5_LIBS " in
+                   *" $arg "*) ;;
+                   *) HDF5_LIBS="$HDF5_LIBS $arg" ;;
+                 esac
               ;;
           esac
         done
-
-        HDF5_LIBS="-lhdf5 $HDF5_LIBS"
         AC_MSG_RESULT([yes (version $[HDF5_VERSION])])
 
         dnl See if we can compile
@@ -251,13 +257,22 @@ HDF5 support is being disabled (equivalent to --with-hdf5=no).
         LIBS=$HDF5_LIBS
         LDFLAGS=$HDF5_LDFLAGS
         AC_CHECK_HEADER([hdf5.h], [ac_cv_hadf5_h=yes], [ac_cv_hadf5_h=no])
-        AC_CHECK_LIB([hdf5], [H5Fcreate], [ac_cv_libhdf5=yes],
-                     [ac_cv_libhdf5=no])
-        if test "$ac_cv_hadf5_h" = "no" && test "$ac_cv_libhdf5" = "no" ; then
-          AC_MSG_WARN([Unable to compile HDF5 test program])
+        dnl Link with the libraries h5cc named, as they may have another
+        dnl name (Debian and Ubuntu: -lhdf5_serial, without a -L for a
+        dnl plain libhdf5). Add -lhdf5 only when they don't link.
+        AC_SEARCH_LIBS([H5Fcreate], [hdf5], [ac_cv_libhdf5=yes],
+                       [ac_cv_libhdf5=no])
+        HDF5_LIBS=$LIBS
+        if test "$ac_cv_hadf5_h" = "no" || test "$ac_cv_libhdf5" = "no" ; then
+          AC_MSG_WARN([Unable to compile HDF5 test program, HDF5 support is being disabled])
+          with_hdf5="no"
+          with_hdf5_fortran="no"
         fi
-        dnl Look for HDF5's high level library
-        AC_CHECK_LIB([hdf5_hl], [main], [HDF5_LIBS="-lhdf5_hl $HDF5_LIBS"], [])
+        dnl Look for HDF5's high level library, unless h5cc named it
+        AS_CASE([" $HDF5_LIBS "],
+            [*"_hl "*], [],
+            [AC_CHECK_LIB([hdf5_hl], [main],
+                          [HDF5_LIBS="-lhdf5_hl $HDF5_LIBS"], [])])
 
         CC=$ax_lib_hdf5_save_CC
         CPPFLAGS=$ax_lib_hdf5_save_CPPFLAGS
