@@ -904,7 +904,9 @@ def classify_failure(failure, report):
             else:
                 return True, reason
 
-    reason = "Issue 51306: slurmctld stalled sending an SRUN_* message to srun with an untrusted cert. Fixed in 26.11."
+    reason = (
+        "Issue 51306: slurmctld stalled sending an SRUN_* message to srun with TLS."
+    )
     component = "sbin/slurmctld"
     if (
         not is_coredump
@@ -930,6 +932,36 @@ def classify_failure(failure, report):
                 r"^.*agent msg_type=SRUN_\w+ ran for (\d+) seconds$", ctld_log, re.M
             )
             stalls += [m.group(0) for m in agents if int(m.group(1)) >= 10]
+
+        # With DebugFlags=Agent, check the SRUN_* agents that run for 5s+
+        lines = [(atf.get_log_time(line), line) for line in ctld_log.splitlines()]
+        lines = [(t, line) for t, line in lines if t is not None]
+        running = []
+        for i, (line_time, line) in enumerate(lines):
+            restart = re.search(r"slurmctld version \S+ started", line)
+            if restart or i == len(lines) - 1:
+                # The agents of the previous slurmctld ended with it
+                end_time = lines[i - 1][0] if restart and i else line_time
+                stalls += [
+                    f"{start}\n(not ended)"
+                    for start, start_time, _ in running
+                    if end_time - start_time >= 5
+                ]
+                running = []
+            elif match := re.search(
+                r"AGENT: agent: New agent .*msg_type:(SRUN_\w+)", line
+            ):
+                running.append((line, line_time, match.group(1)))
+            elif match := re.search(
+                r"AGENT: agent: end agent .*msg_type:(SRUN_\w+)", line
+            ):
+                for j, (start, start_time, msg_type) in enumerate(running):
+                    if msg_type == match.group(1):
+                        if line_time - start_time >= 5:
+                            stalls.append(f"{start}\n{line}")
+                        del running[j]
+                        break
+
         if stalls:
             logging.warning(f"{reason}:\n" + "\n".join(stalls))
             if atf.get_version(component) >= (26, 11):
