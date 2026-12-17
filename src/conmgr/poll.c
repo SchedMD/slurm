@@ -821,11 +821,6 @@ static bool _events_can_write(pollctl_events_t events)
 	return (events & (POLLOUT | POLLHUP));
 }
 
-static bool _events_has_error(pollctl_events_t events)
-{
-	return (events & POLLERR);
-}
-
 static bool _events_has_hangup(pollctl_events_t events)
 {
 	return (events & POLLHUP);
@@ -844,6 +839,5 @@ const poll_funcs_t poll_funcs = {
 	.unlink_fd = _lock_unlink_fd,
 	.events_can_read = _events_can_read,
 	.events_can_write = _events_can_write,
-	.events_has_error = _events_has_error,
 	.events_has_hangup = _events_has_hangup,
 };

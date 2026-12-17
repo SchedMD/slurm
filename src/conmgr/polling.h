@@ -78,8 +78,6 @@ extern char *pollctl_flags_to_string(const poll_flags_t flags, char *str,
 extern bool pollctl_events_can_read(pollctl_events_t events);
 /* If events indicate connection is ready for WRITE operation */
 extern bool pollctl_events_can_write(pollctl_events_t events);
-/* If events indicate connection has active ERROR state */
-extern bool pollctl_events_has_error(pollctl_events_t events);
 /* If events indicate connection has received HANGUP notification */
 extern bool pollctl_events_has_hangup(pollctl_events_t events);
 
@@ -179,7 +177,6 @@ typedef struct {
 	poll_mode_t mode;
 	bool (*events_can_read)(pollctl_events_t events);
 	bool (*events_can_write)(pollctl_events_t events);
-	bool (*events_has_error)(pollctl_events_t events);
 	bool (*events_has_hangup)(pollctl_events_t events);
 	void (*init)(const int max_connections);
 	void (*run)(void);
