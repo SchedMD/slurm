@@ -2906,7 +2906,7 @@ extern int cgroup_p_task_addto(cgroup_ctl_type_t ctl, stepd_step_rec_t *step,
 
 static cgroup_acct_t *_get_acct_data(xcgroup_t *cg, char *label)
 {
-	uint64_t active_file, inactive_file;
+	uint64_t active_file = 0, inactive_file = 0;
 	char *cpu_stat = NULL, *memory_stat = NULL, *memory_current = NULL;
 	char *dmem_current = NULL, *memory_peak = NULL, *pids_peak = NULL;
 	char *ptr;
@@ -3071,7 +3071,14 @@ static cgroup_acct_t *_get_acct_data(xcgroup_t *cg, char *label)
 			error("Cannot parse memory.current file");
 
 		if (no_file_cache) {
-			stats->total_rss -= active_file + inactive_file;
+			/*
+			 * The counters are read separately and may be
+			 * inconsistent. Saturate each subtraction to avoid
+			 * unsigned underflow.
+			 */
+			stats->total_rss -= MIN(stats->total_rss, active_file);
+			stats->total_rss -=
+				MIN(stats->total_rss, inactive_file);
 		}
 
 		xfree(memory_current);
