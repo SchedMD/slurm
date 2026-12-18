@@ -602,9 +602,7 @@ def classify_failure(failure, report):
                 return False, reason
             else:
                 return True, reason
-    if (
-        "reconfigure" in failure and "Socket timed out" in failure
-    ) or "Slurmctld is still running" in failure:
+    if not is_coredump:
         stalls = atf.get_log_delays(
             "slurmctld",
             r"Terminate signal|Reconfigure signal|slurmctld terminating",
@@ -1249,7 +1247,9 @@ def classify_failure(failure, report):
             # TODO: Add version when i51558 is fixed
             return False, reason
 
-    reason = "Issue 51571: slow shutdowns of federated slurmctld in tls/s2n"
+    reason = (
+        "Issue 51571: slow shutdowns of federated slurmctld in tls/s2n. Fixed in 26.11."
+    )
     component = "sbin/slurmctld"
     for bin_path, bt, slurm_prefix in coredumps:
         # Not a crash: the early gcore of a slurmctld slow to stop
@@ -1261,8 +1261,10 @@ def classify_failure(failure, report):
             and "in tls_g_fini" in bt
             and "in conmgr_fini" in bt
         ):
-            # TODO: Add version when i51571 is fixed
-            return False, reason
+            if atf.get_version(component, slurm_prefix=slurm_prefix) >= (26, 11):
+                return False, reason
+            else:
+                return True, reason
 
     reason = "Issue 51577: srun - SIGABRT in step_launch_state_destroy(): pthread_mutex_destroy() EBUSY while the IO timeout thread still runs"
     component = "bin/srun"
