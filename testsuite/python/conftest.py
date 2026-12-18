@@ -138,9 +138,23 @@ def pytest_runtest_teardown(item):
 
 
 #
+# Record in the junit xml if the failures of a test are all expected, because
+# they are known issues not fixed yet (KNOWN verdict), so the SQA tools can tell
+# them apart from the unexpected ones.
+# Once a phase of the test fails unexpectedly, the test stays unexpected.
+#
+def _record_known_issue(item, report, known):
+    if ("known_issue", False) in item.user_properties:
+        known = False
+    for props in (item.user_properties, report.user_properties):
+        props[:] = [prop for prop in props if prop[0] != "known_issue"]
+        props.append(("known_issue", known))
+
+
+#
 # This hook is called after the setup, the call and the teardown of each
 # test function, and it allows us to convert failures into xfailures using
-# known_issues.classify_failures().
+# known_issues.classify_failures(), and to record if they are expected.
 #
 # It also runs the final_cleanup() once the module teardown report is done.
 #
@@ -159,6 +173,7 @@ def pytest_runtest_makereport(item, call):
     if plugin and report.when == "teardown":
         module_timeout = plugin.teardown_failure()
 
+    verdict = None
     try:
         failures = []
         # Only real failures, not a strict XPASS (no exception)
@@ -192,8 +207,8 @@ def pytest_runtest_makereport(item, call):
             # Go to finally
             return
 
-        xfail, reason = known
-        if xfail:
+        verdict, reason = known
+        if verdict == known_issues.XFAIL:
             logging.warning(f"Converting a fail into an xfail: {reason}")
             report.outcome = "skipped"
             report.wasxfail = reason
@@ -210,6 +225,7 @@ def pytest_runtest_makereport(item, call):
                 reason = f"Final cleanup failed: {'; '.join(cleanup_failures)}"
                 logging.error(f"{reason}. Stopping the session.")
                 item.session.shouldstop = reason
+                verdict = None
 
                 # Keep the original failure, if any
                 if not report.failed:
@@ -217,6 +233,9 @@ def pytest_runtest_makereport(item, call):
                     report.longrepr = reason
                     if hasattr(report, "wasxfail"):
                         del report.wasxfail
+
+        if report.failed:
+            _record_known_issue(item, report, verdict == known_issues.KNOWN)
 
 
 # Add test description (docstring) as a junit property

@@ -5,6 +5,7 @@
 
 Classifiers used by conftest.py to label a failure with its Issue/Ticket, and to
 xfail it on versions older than the fix.
+The verdict of a known issue is one of XFAIL, KNOWN, FIXED or UNKNOWN.
 """
 import logging
 import os
@@ -25,6 +26,19 @@ COREDUMP_DETECTED = "Coredump detected: "
 
 # The failure of a test module that ran for longer than its timeout
 MODULE_TIMEOUT = "Module timeout reached: "
+
+# The verdicts of the known issues, see classify_failure():
+# - XFAIL: The issue is fixed in a newer version than the one tested, so the
+#   failure is converted into an xfail.
+# - KNOWN: The issue is not fixed yet, so the failure is kept but it's expected.
+# - FIXED: The issue should be already fixed in the version tested, so the
+#   failure is kept and it's not expected (a regression or an incomplete fix).
+# - UNKNOWN: Not a known issue, the failure is only reported with a better
+#   reason (e.g. the backtrace of an unknown coredump).
+XFAIL = "xfail"
+KNOWN = "known"
+FIXED = "fixed"
+UNKNOWN = "unknown"
 
 
 def analyze_coredump(coredump):
@@ -194,10 +208,14 @@ def _related_coredumps(failure, report):
 
 def classify_failure(failure, report):
     """
-    Return (xfail, reason) of the known issue that explains a failure, or None
+    Return (verdict, reason) of the known issue that explains a failure, or None
     if it's not known.
-    xfail is True if the issue is fixed in a newer version than the one tested,
-    otherwise the failure is kept but reported with the known reason.
+    The verdict is XFAIL if the issue is fixed in a newer version than the one
+    tested, KNOWN if it's not fixed yet, or FIXED if it should be already fixed
+    in the version tested. Only XFAIL converts the failure into an xfail, the
+    others keep the failure but report it with the known reason.
+    An UNKNOWN verdict only gives a better reason to a failure that is not a
+    known issue (an unknown coredump).
 
     The failure is a single line with the minimal info to classify it: the
     failure of a test, or one of the failures of the module teardown, like a
@@ -248,9 +266,9 @@ def classify_failure(failure, report):
             and "has_in || has_out" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (25, 5):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Ticket Unknown: srun with s2n - slurmstepd blocks sending MESSAGE_TASK_EXIT to an srun that got SIGTERM, so its step outlives the signal. Fixed in 26.05+"
     component = "bin/srun"
@@ -265,9 +283,9 @@ def classify_failure(failure, report):
         != "tls/none"
     ):
         if atf.get_version(component) >= (26, 5):
-            return False, reason
+            return FIXED, reason
         else:
-            return True, reason
+            return XFAIL, reason
 
     reason = "Ticket Unknown: Fixed issue in slurmdbd in 25.05: SIGABRT in _connection_fini_callback(): pthread_mutex_lock(): Invalid argument"
     component = "sbin/slurmdbd"
@@ -283,9 +301,9 @@ def classify_failure(failure, report):
             and "pthread_mutex_lock" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (25, 5):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Ticket 22310: Known issue when shutting down slurmdbd: SIGSEGV in _service_connection()"
     component = "sbin/slurmdbd"
@@ -297,9 +315,9 @@ def classify_failure(failure, report):
             and "_service_connection" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (26, 5):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Ticket 22326: Known issue in slurmdbd: SIGABRT in  _list_find_first_lock(): Assertion (l != NULL)"
     component = "sbin/slurmdbd"
@@ -314,9 +332,9 @@ def classify_failure(failure, report):
             and "l != NULL" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (25, 5):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Ticket 22370: Known issue in slurmd with TLS: SIGSEGV in _pack_buf_msg() relaying a response to slurmstepd. Fixed in 25.11+"
     component = "sbin/slurmd"
@@ -330,9 +348,9 @@ def classify_failure(failure, report):
             and "in _on_data_local_socket" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (25, 11):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Ticket 24122: Known issue in slurmctld: SIGABRT in conn_g_recv(): Assertion (plugin_inited == PLUGIN_INITED) failed"
     component = "sbin/slurmctld"
@@ -361,9 +379,9 @@ def classify_failure(failure, report):
                     < (25, 11, 5)
                 )
             ):
-                return True, reason
+                return XFAIL, reason
             else:
-                return False, reason
+                return FIXED, reason
 
     reason = "Ticket 24562: Known issue when shutting down slurmdbd: SIGABORT in acct_storage_g_close_connection(): Assertion (plugin_inited != PLUGIN_NOT_INITED). Fixed in 25.11.7+."
     component = "sbin/slurmdbd"
@@ -376,9 +394,9 @@ def classify_failure(failure, report):
             and "plugin_inited != PLUGIN_NOT_INITED" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (25, 11, 7):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
     component = "sbin/slurmctld"
     for bin_path, bt, slurm_prefix in coredumps:
         if (
@@ -389,17 +407,17 @@ def classify_failure(failure, report):
             and "plugin_inited != PLUGIN_NOT_INITED" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (25, 11, 7):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Ticket 24708: slurmstepd notified srun before REQUEST_STEP_COMPLETE, so a job could complete without its last step's exit code. Fixed in 26.05+"
     component = "sbin/slurmstepd"
     if not is_coredump and "jobcomp DerivedExitCode" in failure:
         if atf.get_version(component) >= (26, 5):
-            return False, reason
+            return FIXED, reason
         else:
-            return True, reason
+            return XFAIL, reason
 
     reason = "Ticket 24853: Issue in slurmdbd in 25.05: SIGABRT in slurm_persist_conn_recv_thread_init: service_conn"
     component = "sbin/slurmdbd"
@@ -414,9 +432,9 @@ def classify_failure(failure, report):
             and "__xassert_failed" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix)[:2] != (25, 5):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Ticket 24905: Known issue with slurmstepd with stepmgr"
     component = "sbin/slurmstepd"
@@ -430,9 +448,9 @@ def classify_failure(failure, report):
         ):
             # "slurmstepd -V" won't work, but slurmd should have the same version
             if atf.get_version("sbin/slurmd", slurm_prefix=slurm_prefix) >= (25, 11, 6):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Ticket 24907: Known issue with slurmstepd and jobacct_gather"
     component = "sbin/slurmstepd"
@@ -447,9 +465,9 @@ def classify_failure(failure, report):
         ):
             # "slurmstepd -V" won't work, but slurmd should have the same version
             if atf.get_version("sbin/slurmd", slurm_prefix=slurm_prefix) > (25, 11, 6):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Ticket 24952: Known issue with slurmctld auth_g_destroy(): Assertion (g_context_num > 0)"
     component = "sbin/slurmctld"
@@ -463,9 +481,9 @@ def classify_failure(failure, report):
             and "g_context_num > 0" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (25, 5):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Ticket 24991: Known issue with slurmstepd and _wait_for_job_running"
     component = "sbin/slurmstepd"
@@ -478,7 +496,7 @@ def classify_failure(failure, report):
             and "___pthread_mutex_lock" in bt
         ):
             # TODO: Add version when t24991 is fixed
-            return False, reason
+            return KNOWN, reason
 
     reason = "Ticket 25013: Known issue with slurmctld: Assertion (con_flag(con, FLAG_READ_EOF) || con_flag(con, FLAG_IS_LISTEN)). Fixed in 25.05.8+"
     component = "sbin/slurmctld"
@@ -491,9 +509,9 @@ def classify_failure(failure, report):
             and "con_flag(con, FLAG_READ_EOF) || con_flag(con, FLAG_IS_LISTEN)" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (25, 5, 8):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Ticket 25070: Known issue with slurmd: fatal: _forward_thread: pthread_mutex_lock()/unlock(): Invalid argument. Fixed in 25.11.6+"
     component = "sbin/slurmd"
@@ -510,9 +528,9 @@ def classify_failure(failure, report):
             )
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (25, 11, 6):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Ticket 25095: Known issue with slurmctld: SIGABRT: slurmdb_destroy_assoc_usage fixed in 25.11.6"
     component = "sbin/slurmctld"
@@ -526,9 +544,9 @@ def classify_failure(failure, report):
             and "in slurmdb_free_assoc_rec_members" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (25, 11, 6):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Ticket 25135: Known issue with slurmctld with s2n: SIGSEGV: _on_s2n_error. Fixed in 26.05.2+"
     component = "sbin/slurmctld"
@@ -544,9 +562,9 @@ def classify_failure(failure, report):
             and "s2n_connection_get_delay" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (26, 5, 2):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Ticket 25141: Known issue with slurmctld on reconfigure: SIGABRT in jobacct_storage_g_*_complete(): Assertion (plugin_inited != PLUGIN_NOT_INITED). Fixed in 25.11+"
     component = "sbin/slurmctld"
@@ -560,17 +578,17 @@ def classify_failure(failure, report):
             and "Reconfigure signal (SIGHUP) received" in ctld_log
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (25, 11):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
     if not is_coredump and re.search(
         r"jobacct_storage_g_(step|job)_complete\(\): Assertion \(plugin_inited != PLUGIN_NOT_INITED\) failed\.",
         ctld_log,
     ):
         if atf.get_version(component) >= (25, 11):
-            return False, reason
+            return FIXED, reason
         else:
-            return True, reason
+            return XFAIL, reason
 
     reason = "Ticket 25406: slurmctld stalled on shutdown or reconfigure due to a lost poll interrupt (stuck in conmgr_quiesce()). Fixed in 26.05.3+"
     component = "sbin/slurmctld"
@@ -599,9 +617,9 @@ def classify_failure(failure, report):
             )
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (26, 5, 3):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
     if not is_coredump:
         stalls = atf.get_log_delays(
             "slurmctld",
@@ -615,9 +633,9 @@ def classify_failure(failure, report):
                 + "\n".join(f"{start}\n{end}" for start, end, _ in stalls)
             )
             if atf.get_version(component) >= (26, 5, 3):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Issue 50192: slurmrestd - SIGABRT in _foreach_add_path() on repeated -d data_parser. Fixed in 26.05.5+"
     component = "sbin/slurmrestd"
@@ -630,9 +648,9 @@ def classify_failure(failure, report):
             and "!data_key_get(spec->paths, path->path)" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (26, 5, 5):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Issue 50756: srun misses a SIGINT that arrives just before waiting for the allocation, and hangs. Fixed in 26.05+"
     component = "bin/srun"
@@ -642,9 +660,9 @@ def classify_failure(failure, report):
         and "cancelled by interactive user" in ctld_log
     ):
         if atf.get_version(component) >= (26, 5):
-            return False, reason
+            return FIXED, reason
         else:
-            return True, reason
+            return XFAIL, reason
 
     reason = "Issue 50963: salloc/srun killed by a SIGINT while pending, leaving its job pending. Fixed in 26.11+"
     component = "bin/salloc"
@@ -660,9 +678,9 @@ def classify_failure(failure, report):
         )
         if pending - released:
             if atf.get_version(component) >= (26, 11):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Issue 50963: salloc got the allocation but never ran its command"
     if re.search(r"salloc(?: not responding|: allocation not granted)", failure):
@@ -684,7 +702,7 @@ def classify_failure(failure, report):
         }
         if stuck:
             logging.warning(f"{reason}: JobId={','.join(sorted(stuck))}")
-            return False, reason
+            return KNOWN, reason
 
     reason = "Issue 50963 (!4929): slurmd killed by the SIGHUP of a reconfigure received before it installed its signal handlers. Fixed in 26.11+"
     component = "sbin/slurmd"
@@ -694,9 +712,9 @@ def classify_failure(failure, report):
         re.M,
     ):
         if atf.get_version(component) >= (26, 11):
-            return False, reason
+            return FIXED, reason
         else:
-            return True, reason
+            return XFAIL, reason
 
     reason = "Issue 50973: s2n - closing a federation sibling connection waits MessageTimeout for the peer's close_notify. Fixed in 26.05.3+"
     component = "sbin/slurmctld"
@@ -721,9 +739,9 @@ def classify_failure(failure, report):
                 stalled = True
         if stalled:
             if atf.get_version(component) >= (26, 5, 3):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Issue 50974: Known issue about slurmd stuck waiting for a completing job during shutdown. Seems fixed in 26.05+"
     component = "sbin/slurmd"
@@ -734,9 +752,9 @@ def classify_failure(failure, report):
             and "_rpc_terminate_job" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (26, 5):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Issue 50979: OpenSSL atexit teardown race at shutdown (concurrent with OPENSSL_cleanup). Fixed in 26.11+."
     signals = ["SIGABRT", "SIGSEGV"]
@@ -794,9 +812,9 @@ def classify_failure(failure, report):
             )
         ):
             if atf.get_version(component_match, slurm_prefix=slurm_prefix) >= (26, 11):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = 'Issue 50980 (#51138 form): sattach exits 0 with "no tasks running" against a step that just started'
     if (
@@ -812,7 +830,7 @@ def classify_failure(failure, report):
             ):
                 logging.warning(f"{reason}: StepId={step}")
                 # TODO: Add version when i50980 is fixed
-                return False, reason
+                return KNOWN, reason
 
     reason = "Issue 51031 (!4273): Node events in the same second may be lost. Fixed in 26.11."
     component = "sbin/slurmdbd"
@@ -831,9 +849,9 @@ def classify_failure(failure, report):
         if lost:
             logging.warning(f"{reason}: {','.join(lost)}")
             if atf.get_version(component) >= (26, 11):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Issue 51060: slurmctld - SIGABRT: _kill_job_step(): Assertion (job_ptr->job_id == job_step_kill_msg->step_id.job_id) failed"
     component = "sbin/slurmctld"
@@ -846,7 +864,7 @@ def classify_failure(failure, report):
             and "job_ptr->job_id == job_step_kill_msg->step_id.job_id" in bt
         ):
             # TODO: Add version when i51060 is fixed
-            return False, reason
+            return KNOWN, reason
 
     reason = "Issue 51081: a requeued job relaunched on a node still killing its previous run gets stuck completing"
     if JOBS_NOT_CANCELLED in failure:
@@ -869,7 +887,7 @@ def classify_failure(failure, report):
         if stuck:
             logging.warning(f"{reason}: JobId={','.join(sorted(stuck))}")
             # TODO: Add version when i51081 is fixed
-            return False, reason
+            return KNOWN, reason
 
     reason = "Issue 51111: srun/salloc - SIGABRT on shutdown: tls_create(): Assertion (con->input_fd >= 0) failed"
     for bin_path, bt, slurm_prefix in coredumps:
@@ -882,7 +900,7 @@ def classify_failure(failure, report):
             and "con->input_fd >= 0" in bt
         ):
             # TODO: Add version when i51111 is fixed
-            return False, reason
+            return KNOWN, reason
 
     reason = "Issue 51119: srun - SIGSEGV in slurm_free_node_alias_addrs on powered down cloud node with stepmgr. Fixed in 26.05."
     component = "bin/srun"
@@ -899,9 +917,9 @@ def classify_failure(failure, report):
             and "in slurm_job_step_create" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (26, 5):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = (
         "Issue 51306: slurmctld stalled sending an SRUN_* message to srun with TLS."
@@ -964,10 +982,10 @@ def classify_failure(failure, report):
         if stalls:
             logging.warning(f"{reason}:\n" + "\n".join(stalls))
             if atf.get_version(component) >= (26, 11):
-                return False, reason
+                return FIXED, reason
             else:
                 # convert to xfail
-                return True, reason
+                return XFAIL, reason
 
     reason = "Issue 51358: slurmscriptd stuck in conmgr_fini() waiting for a watch() thread that already returned. Fixed in 26.11+"
     component = "sbin/slurmctld"
@@ -981,9 +999,9 @@ def classify_failure(failure, report):
             and "in slurmscriptd_run_slurmscriptd" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (26, 11):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Issue 51359: slurmd - SIGABRT on shutdown: slurm_unpack_msg_and_forward(): Assertion (fd >= 0) failed"
     component = "sbin/slurmd"
@@ -996,7 +1014,7 @@ def classify_failure(failure, report):
             and "fd >= 0" in bt
         ):
             # TODO: Add version when i51359 is fixed
-            return False, reason
+            return KNOWN, reason
 
     reason = "Issue 51360: sattach never exits after the attached step ends"
     if "sattach" in failure and (
@@ -1009,7 +1027,7 @@ def classify_failure(failure, report):
                 slurmd_logs,
             ):
                 logging.warning(f"{reason}: StepId={step}")
-                return False, reason
+                return KNOWN, reason
 
     reason = "Issue 51369: slurmd - double s2n_config_free() in _cleanup_tls_conn() racing certificate renewal"
     component = "sbin/slurmd"
@@ -1021,7 +1039,7 @@ def classify_failure(failure, report):
             and "in _cleanup_tls_conn" in bt
         ):
             # TODO: Add version when i51369 is fixed
-            return False, reason
+            return KNOWN, reason
 
     reason = "Issue 51370: a one-way message to a client (e.g. SRUN_JOB_COMPLETE, SRUN_STEP_SIGNAL, SRUN_STEPS_DRAINED) was lost with s2n. Fixed in 27.05"
     # Only the client's own receive error: S2N_ERR_CLOSED alone is not enough,
@@ -1085,8 +1103,8 @@ def classify_failure(failure, report):
                 logging.warning(f"{reason}: no step create after the last wake-up")
         if found:
             if atf.get_version("bin/srun") >= (27, 5):
-                return False, reason
-            return True, reason
+                return FIXED, reason
+            return XFAIL, reason
 
     reason = "Issue 51380: slurmd - SIGABRT on shutdown: on_extract(): Assertion (!get_buf_offset(con->in)) failed"
     component = "sbin/slurmd"
@@ -1099,7 +1117,7 @@ def classify_failure(failure, report):
             and "in on_extract" in bt
         ):
             # TODO: Add version when i51380 is fixed
-            return False, reason
+            return KNOWN, reason
 
     reason = "Issue 51381: OpenMPI (Not Slurm) - SIGSEGV in MPI_Init() matching an early message from a peer"
     for bin_path, bt, slurm_prefix in coredumps:
@@ -1109,7 +1127,7 @@ def classify_failure(failure, report):
             and "in ompi_mpi_init" in bt
         ):
             # Return xfail because this is NOT a Slurm issue
-            return True, reason
+            return XFAIL, reason
 
     reason = "Issue 51473: a federated job cancelled by its origin while a sibling starts it is left running or leaks its node"
     if not is_coredump and len(atf.properties["all-clusters"]) > 1:
@@ -1131,7 +1149,7 @@ def classify_failure(failure, report):
         if raced:
             logging.warning(f"{reason}: JobId={','.join(sorted(raced))}")
             # TODO: Add version when i51473 is fixed
-            return False, reason
+            return KNOWN, reason
 
     reason = "Issue 51485: srun of a step never gets RESPONSE_LAUNCH_TASKS (Connection refused), so its job hangs"
     job = re.search(r"Job \((\d+)\) did not reach the \w+ state", failure)
@@ -1146,7 +1164,7 @@ def classify_failure(failure, report):
         if steps:
             logging.warning(f"{reason}: StepId={','.join(steps)}")
             # TODO: Add version when i51485 is fixed
-            return False, reason
+            return KNOWN, reason
 
     reason = "Issue 51499: two federation siblings connecting to each other at once close each other's connection"
     connected = re.search(r"(\S+) is not connected to its \d+ siblings", failure)
@@ -1172,7 +1190,7 @@ def classify_failure(failure, report):
         if closed:
             logging.warning(f"{reason}: {cluster} and {','.join(closed)}")
             # TODO: Add version when i51499 is fixed
-            return False, reason
+            return KNOWN, reason
 
     reason = "Issue 51530: backfill doesn't run while nothing changes, so a pending hetjob may not be evaluated (again)"
     pending = re.search(
@@ -1212,7 +1230,7 @@ def classify_failure(failure, report):
         if stalls:
             logging.warning(f"{reason}:\n" + "\n".join(stalls))
             # TODO: Add version when i51530 is fixed
-            return False, reason
+            return KNOWN, reason
 
     reason = (
         "Issue 51549: slurmstepd - SIGSEGV in getenv() from the ctld_relay agent thread"
@@ -1226,7 +1244,7 @@ def classify_failure(failure, report):
             and "accounting_storage_ctld_relay.c" in bt
         ):
             # TODO: Add version when i51549 is fixed
-            return False, reason
+            return KNOWN, reason
 
     reason = "Issue 51558: slurmctld - reads the federation siblings without the FED lock while joining the federation frees them"
     component = "sbin/slurmctld"
@@ -1245,7 +1263,7 @@ def classify_failure(failure, report):
             )
         ):
             # TODO: Add version when i51558 is fixed
-            return False, reason
+            return KNOWN, reason
 
     reason = (
         "Issue 51571: slow shutdowns of federated slurmctld in tls/s2n. Fixed in 26.11."
@@ -1262,9 +1280,9 @@ def classify_failure(failure, report):
             and "in conmgr_fini" in bt
         ):
             if atf.get_version(component, slurm_prefix=slurm_prefix) >= (26, 11):
-                return False, reason
+                return FIXED, reason
             else:
-                return True, reason
+                return XFAIL, reason
 
     reason = "Issue 51577: srun - SIGABRT in step_launch_state_destroy(): pthread_mutex_destroy() EBUSY while the IO timeout thread still runs"
     component = "bin/srun"
@@ -1279,7 +1297,7 @@ def classify_failure(failure, report):
             and "in _check_io_timeout" in bt
         ):
             # TODO: Add version when i51577 is fixed
-            return False, reason
+            return KNOWN, reason
 
     reason = "Issue 51578: slurmd - srun reports 'Unspecified error' for a step rejected by slurmstepd at setup, as slurmd can't ack the already exited slurmstepd"
     if not is_coredump and "Unspecified error" in failure:
@@ -1288,22 +1306,22 @@ def classify_failure(failure, report):
             atf.get_log("slurmd"),
         ):
             # TODO: Add version when i51578 is fixed
-            return False, reason
+            return KNOWN, reason
 
     # A coredump that is not a known issue is always a failure
     if is_coredump:
         coredump = analyze_coredump(failure[len(COREDUMP_DETECTED) :])
         if not coredump["bin_path"]:
-            return False, f"Unknown coredump, {coredump['error']}"
-        return False, f"Unknown coredump, see {coredump['bt_file']}"
+            return UNKNOWN, f"Unknown coredump, {coredump['error']}"
+        return UNKNOWN, f"Unknown coredump, see {coredump['bt_file']}"
 
     return None
 
 
 def classify_failures(failures, report):
     """
-    Return (xfail, reason) for the failures of a test report, or None if none
-    of them is a known issue.
+    Return (verdict, reason) for the failures of a test report, or None if
+    none of them has a verdict.
 
     Each failure is a string with the minimal info to classify it: the failure
     of a test, or one of the failures of the module teardown, like a teardown
@@ -1311,9 +1329,11 @@ def classify_failures(failures, report):
     The report is the pytest report of the phase that failed (see
     classify_failure()).
 
-    The report is an xfail if all its failures are known issues to xfail.
-    Otherwise it's a failure, and the reason has one line for each failure that
-    is not an xfail, with its known reason if any.
+    The verdict is XFAIL if all the failures are XFAIL, then the report is an
+    xfail. Otherwise it's a failure, and the reason has one line for each
+    failure that is not an XFAIL, with its known reason if any. Its verdict is
+    KNOWN if all the failures are XFAIL or KNOWN, so the failure is expected.
+    Otherwise, it's UNKNOWN if any failure is not a known issue, else FIXED.
     """
 
     verdicts = [(failure, classify_failure(failure, report)) for failure in failures]
@@ -1331,13 +1351,21 @@ def classify_failures(failures, report):
     if not any(verdict for _, verdict in verdicts):
         return None
 
-    if all(verdict and verdict[0] for _, verdict in verdicts):
-        return True, "; ".join(dict.fromkeys(verdict[1] for _, verdict in verdicts))
+    states = {verdict[0] if verdict else UNKNOWN for _, verdict in verdicts}
+    if states == {XFAIL}:
+        return XFAIL, "; ".join(dict.fromkeys(verdict[1] for _, verdict in verdicts))
+
+    if states <= {XFAIL, KNOWN}:
+        state = KNOWN
+    elif UNKNOWN in states:
+        state = UNKNOWN
+    else:
+        state = FIXED
 
     lines = []
     for failure, verdict in verdicts:
         if not verdict:
             lines.append(failure)
-        elif not verdict[0]:
+        elif verdict[0] != XFAIL:
             lines.append(f"{verdict[1]}: {failure}")
-    return False, "\n".join(lines)
+    return state, "\n".join(lines)
