@@ -1303,6 +1303,7 @@ static int _foreach_job_alloc(void *x, void *arg)
 		error("%s: job %u allocated gres/%s on node %s lacking that gres",
 		      __func__, args->job_id, gres_state_job->gres_name,
 		      args->node_name);
+		args->rc = SLURM_ERROR;
 		return 0;
 	}
 
