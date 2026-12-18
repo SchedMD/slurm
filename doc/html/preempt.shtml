@@ -260,10 +260,7 @@ be set by default on jobs, causing this restriction to be universal.
 
 <P>
 To enable preemption after making the configuration changes described above,
-restart Slurm if it is already running. Any change to the plugin settings in
-Slurm requires a full restart of the daemons. If you just change the partition
-<I>PriorityTier</I> or <I>OverSubscribe</I> setting, this can be updated with
-<I>scontrol reconfig</I>.
+restart or reconfigure Slurm.
 </P>
 
 <P>
