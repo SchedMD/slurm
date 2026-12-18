@@ -373,6 +373,7 @@ More logging may impact performance.
 Valid subsystems available today (with more to come) include:
 .IP
 .RS
+.\" DBD_Agent and JobComp omitted: their plugins are never loaded by slurmdbd.
 .TP
 \fBAuditRPCs\fR
 For all inbound RPCs to slurmdbd, print the originating address, authenticated
@@ -454,6 +455,11 @@ Network details.
 .TP
 \fBNetworkRaw\fR
 Dump raw hex values of key Network communications.
+.IP
+
+.TP
+\fBProtocol\fR
+Communication protocol details.
 .IP
 
 .TP
