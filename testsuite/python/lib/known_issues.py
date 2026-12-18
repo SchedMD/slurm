@@ -602,9 +602,7 @@ def classify_failure(failure, report):
                 return False, reason
             else:
                 return True, reason
-    if (
-        "reconfigure" in failure and "Socket timed out" in failure
-    ) or "Slurmctld is still running" in failure:
+    if not is_coredump:
         stalls = atf.get_log_delays(
             "slurmctld",
             r"Terminate signal|Reconfigure signal|slurmctld terminating",
