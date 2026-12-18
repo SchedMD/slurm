@@ -5137,10 +5137,9 @@ extern bool acct_policy_is_job_preempt_exempt(job_record_t *job_ptr)
 {
 	time_t now = time(0);
 
-	assoc_mgr_lock_t locks = { .qos = READ_LOCK };
-	assoc_mgr_lock(&locks);
+	xassert(verify_assoc_lock(QOS_LOCK, READ_LOCK));
+
 	job_ptr->preemptable_time = acct_policy_get_preemptable_time(job_ptr);
-	assoc_mgr_unlock(&locks);
 
 	return now < job_ptr->preemptable_time;
 }

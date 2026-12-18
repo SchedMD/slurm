@@ -181,6 +181,7 @@ extern time_t acct_policy_get_preemptable_time(job_record_t *job_ptr);
  * acct_policy_is_job_preemptable - Check if job is preemptable checking
  * 	global conf and qos options PreemptExemptTime
  * 	returns true if job is *exempt* from preemption
+ * NOTE: Caller must hold the assoc_mgr QOS read lock.
  */
 extern bool acct_policy_is_job_preempt_exempt(job_record_t *job_ptr);
 
