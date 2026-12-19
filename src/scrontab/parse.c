@@ -48,13 +48,27 @@
 
 #include "scrontab.h"
 
-static int _parse_range(bitstr_t *b, char **pos)
-{
-	char *end = *pos;
-	char save;
+static int _handle_step(bitstr_t *b, int start, char **pos);
 
-	while (isdigit((int) *end) || *end == '-' || *end == ',')
+/*
+ * Parse a list of values and ranges. As in cron, a step which follows a range
+ * applies to that range only and counts from the start of the range. A step
+ * which follows a single value is left to the caller.
+ *
+ * IN min - lowest value of this field
+ */
+static int _parse_range(bitstr_t *b, int min, char **pos)
+{
+	char *end = *pos, *last = *pos;
+	char save;
+	bitstr_t *range;
+	int rc;
+
+	while (isdigit((int) *end) || *end == '-' || *end == ',') {
+		if (*end == ',')
+			last = end + 1;
 		end++;
+	}
 
 	save = *end;
 	*end = '\0';
@@ -64,10 +78,34 @@ static int _parse_range(bitstr_t *b, char **pos)
 		return SLURM_ERROR;
 	}
 
+	if ((save != '/') || !strchr(last, '-')) {
+		*end = save;
+		*pos = end;
+		return SLURM_SUCCESS;
+	}
+
+	/* Only the last range is stepped, so keep it apart from the rest */
+	range = bit_alloc(bit_size(b));
+	(void) bit_unfmt(range, last);
+	bit_clear_all(b);
+	if (last != *pos) {
+		last[-1] = '\0';
+		(void) bit_unfmt(b, *pos);
+		last[-1] = ',';
+	}
+
 	*end = save;
 	*pos = end;
 
-	return SLURM_SUCCESS;
+	rc = _handle_step(range, MAX(bit_ffs(range), min), pos);
+	bit_or(b, range);
+	FREE_NULL_BITMAP(range);
+
+	/* only one step per field */
+	if (**pos == '/')
+		return SLURM_ERROR;
+
+	return rc;
 }
 
 /*
@@ -107,6 +145,7 @@ extern cron_entry_t *cronspec_to_bitstring(char *pos)
 {
 	/* save initial string position for later */
 	char *pos_init = pos;
+	int dow_step_start;
 
 	cron_entry_t *entry = new_cron_entry();
 
@@ -221,7 +260,7 @@ extern cron_entry_t *cronspec_to_bitstring(char *pos)
 		if (*pos != '/')
 			entry->flags |= CRON_WILD_MINUTE;
 	} else {
-		if (_parse_range(entry->minute, &pos))
+		if (_parse_range(entry->minute, 0, &pos))
 			goto fail;
 	}
 	if (_handle_step(entry->minute, 0, &pos))
@@ -246,7 +285,7 @@ extern cron_entry_t *cronspec_to_bitstring(char *pos)
 		if (*pos != '/')
 			entry->flags |= CRON_WILD_HOUR;
 	} else {
-		if (_parse_range(entry->hour, &pos))
+		if (_parse_range(entry->hour, 0, &pos))
 			goto fail;
 	}
 	if (_handle_step(entry->hour, 0, &pos))
@@ -271,7 +310,7 @@ extern cron_entry_t *cronspec_to_bitstring(char *pos)
 		if (*pos != '/')
 			entry->flags |= CRON_WILD_DOM;
 	} else {
-		if (_parse_range(entry->day_of_month, &pos))
+		if (_parse_range(entry->day_of_month, 1, &pos))
 			goto fail;
 	}
 	if (_handle_step(entry->day_of_month, 1, &pos))
@@ -322,7 +361,7 @@ extern cron_entry_t *cronspec_to_bitstring(char *pos)
 		}
 		pos += 3;
 	} else {
-		if (_parse_range(entry->month, &pos))
+		if (_parse_range(entry->month, 1, &pos))
 			goto fail;
 	}
 	if (_handle_step(entry->month, 1, &pos))
@@ -334,6 +373,8 @@ extern cron_entry_t *cronspec_to_bitstring(char *pos)
 		pos++;
 
 	/* day of week */
+	/* "*" starts on Sunday (0), so its steps have to count from there */
+	dow_step_start = (*pos == '*') ? 0 : 1;
 	if (*pos == '\0' || *pos == '\n') {
 		error("%s: unexpected end of line", __func__);
 		goto fail;
@@ -363,10 +404,10 @@ extern cron_entry_t *cronspec_to_bitstring(char *pos)
 		}
 		pos += 3;
 	} else {
-		if (_parse_range(entry->day_of_week, &pos))
+		if (_parse_range(entry->day_of_week, 0, &pos))
 			goto fail;
 	}
-	if (_handle_step(entry->day_of_week, 1, &pos))
+	if (_handle_step(entry->day_of_week, dow_step_start, &pos))
 		goto fail;
 
 	if (bit_test(entry->day_of_week, 7))
