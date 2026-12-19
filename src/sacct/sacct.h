@@ -255,7 +255,7 @@ void print_fields(type_t type, void *object);
 /* options.c */
 int  get_data(void);
 void parse_command_line(int argc, char **argv);
-void do_list(data_parser_t *parser);
+int do_list(data_parser_t *parser);
 void do_list_completion(void);
 void sacct_init(void);
 void sacct_fini(void);

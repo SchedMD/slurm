@@ -1679,6 +1679,11 @@ calls to \fBslurmdbd\fR from loops in shell scripts or other programs. Ensure
 that programs limit calls to \fBsacct\fR to the minimum necessary for the
 information you are trying to gather.
 
+.SH "EXIT STATUS"
+.PP
+If \fBsacct\fR detects an error generating or writing JSON or YAML output,
+it reports the error and exits with status 1.
+
 .SH "ENVIRONMENT VARIABLES"
 .PP
 Some \fBsacct\fR options may
