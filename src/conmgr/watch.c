@@ -48,7 +48,6 @@
 #include "src/common/fd.h"
 #include "src/common/list.h"
 #include "src/common/macros.h"
-#include "src/common/net.h"
 #include "src/common/read_config.h"
 #include "src/common/run_in_daemon.h"
 #include "src/common/slurm_time.h"
@@ -178,106 +177,6 @@ static void _on_listener_finish_wrapper(conmgr_callback_args_t conmgr_args,
 	con_unset_flag(con, FLAG_WAIT_ON_FINISH);
 	/* on_listen_finish must free arg */
 	con->arg = NULL;
-	slurm_mutex_unlock(&mgr.mutex);
-}
-
-static void _on_write_complete_work(conmgr_callback_args_t conmgr_args,
-				    void *arg)
-{
-	conmgr_fd_t *con = conmgr_args.con;
-
-	slurm_mutex_lock(&mgr.mutex);
-
-	if (list_is_empty(con->write_complete_work)) {
-		slurm_mutex_unlock(&mgr.mutex);
-
-		log_flag(CONMGR, "%s: [%s] skipping with 0 write complete work pending",
-			 __func__, con->name);
-		return;
-	}
-
-	if ((con->polling_output_fd != PCTL_TYPE_UNSUPPORTED) &&
-	    !con_flag(con, FLAG_WRITE_EOF) && !con_flag(con, FLAG_CAN_WRITE)) {
-		slurm_mutex_unlock(&mgr.mutex);
-
-		/*
-		 * if FLAG_CAN_WRITE is not set, then kernel is telling us that
-		 * the outgoing buffer hasn't been flushed yet
-		 */
-		log_flag(CONMGR, "%s: [%s] waiting for FLAG_CAN_WRITE",
-			 __func__, con->name);
-		return;
-	}
-
-	if (!con_flag(con, FLAG_WRITE_EOF) &&
-	    con_flag(con, FLAG_CAN_QUERY_OUTPUT_BUFFER)) {
-		int rc = EINVAL;
-		int bytes = -1;
-		int output_fd = con->output_fd;
-
-		xassert(output_fd >= 0);
-
-		slurm_mutex_unlock(&mgr.mutex);
-
-		rc = fd_get_buffered_output_bytes(output_fd, &bytes, con->name);
-
-		slurm_mutex_lock(&mgr.mutex);
-
-		if (rc) {
-			log_flag(CONMGR, "%s: [%s] unable to query output_fd[%d] outgoing buffer remaining: %s. Queuing pending %u write complete work",
-				 __func__, con->name, output_fd,
-				 slurm_strerror(rc),
-				 list_count(con->write_complete_work));
-
-			con_unset_flag(con, FLAG_CAN_QUERY_OUTPUT_BUFFER);
-		} else if (bytes > 0) {
-			log_flag(CONMGR, "%s: [%s] output_fd[%d] has %d bytes in outgoing buffer remaining. Retrying in %s",
-				 __func__, con->name, output_fd, bytes,
-				 TIMESPEC_STR(con->timeouts->write_complete,
-					      false));
-
-			/* Turn off Nagle while we wait for buffer to flush */
-			if (con_flag(con, FLAG_IS_SOCKET) &&
-			    !con_flag(con, FLAG_TCP_NODELAY)) {
-				slurm_mutex_unlock(&mgr.mutex);
-				(void) net_set_nodelay(output_fd, true,
-						       con->name);
-				slurm_mutex_lock(&mgr.mutex);
-			}
-
-			add_work_con_delayed_fifo(true, con,
-						  _on_write_complete_work, NULL,
-						  con->timeouts->write_complete
-							  .tv_sec,
-						  con->timeouts->write_complete
-							  .tv_nsec);
-			slurm_mutex_unlock(&mgr.mutex);
-			return;
-		} else {
-			xassert(!bytes);
-
-			/* Turn back on Nagle every time in case it got set */
-			if (con_flag(con, FLAG_IS_SOCKET) &&
-			    !con_flag(con, FLAG_TCP_NODELAY)) {
-				slurm_mutex_unlock(&mgr.mutex);
-				(void) net_set_nodelay(output_fd, false,
-						       con->name);
-				slurm_mutex_lock(&mgr.mutex);
-			}
-
-			log_flag(CONMGR, "%s: [%s] output_fd[%d] has 0 bytes in outgoing buffer remaining. Queuing pending %u write complete work",
-				 __func__, con->name, output_fd,
-				 list_count(con->write_complete_work));
-		}
-	} else {
-		log_flag(CONMGR, "%s: [%s] queuing pending %u write complete work",
-			 __func__, con->name,
-			 list_count(con->write_complete_work));
-	}
-
-	list_transfer(con->work, con->write_complete_work);
-
-	EVENT_SIGNAL(&mgr.watch_sleep);
 	slurm_mutex_unlock(&mgr.mutex);
 }
 
@@ -638,6 +537,35 @@ static int _handle_connection_write(conmgr_fd_t *con,
 		 __func__, con->name, list_count(con->out));
 	add_work_con_fifo(true, con, handle_write, con);
 	return 0;
+}
+
+/*
+ * Queue write complete work once all pending writes are complete
+ * RET true if work was queued or false if waiting for pending writes
+ */
+static bool _handle_connection_write_complete_work(conmgr_fd_t *con,
+						   const bool is_tls)
+{
+	const int count = list_count(con->write_complete_work);
+
+	xassert(!con_flag(con, FLAG_TLS_FINGERPRINT));
+	xassert(!is_tls || con_flag(con, FLAG_IS_TLS_CONNECTED));
+
+	if (!con_flag(con, FLAG_WRITE_EOF) &&
+	    (!list_is_empty(con->out) ||
+	     (con->tls_out && !list_is_empty(con->tls_out)))) {
+		log_flag(CONMGR, "%s: [%s] deferring %d write_complete work until pending writes are complete",
+			 __func__, con->name, count);
+		return false;
+	}
+
+	log_flag(CONMGR, "%s: [%s] queuing %d write_complete work",
+		 __func__, con->name, count);
+
+	list_transfer(con->work, con->write_complete_work);
+
+	EVENT_SIGNAL(&mgr.watch_sleep);
+	return true;
 }
 
 /* True when ready to queue up on_extract() */
@@ -1112,55 +1040,9 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		}
 	}
 
-	if ((count = list_count(con->write_complete_work))) {
-		bool queue_work = false;
-
-		xassert(!con_flag(con, FLAG_TLS_FINGERPRINT));
-		xassert(!is_tls || con_flag(con, FLAG_IS_TLS_CONNECTED));
-
-		if (con_flag(con, FLAG_WRITE_EOF)) {
-			/* output_fd is already closed so no more write()s */
-			queue_work = true;
-		} else if (con->polling_output_fd == PCTL_TYPE_UNSUPPORTED) {
-			/* output_fd can't be polled for CAN_WRITE */
-			queue_work = true;
-		} else if ((con->polling_output_fd == PCTL_TYPE_NONE) &&
-			   con_flag(con, FLAG_CAN_WRITE)) {
-			/* poll() already marked connection as CAN_WRITE */
-			queue_work = true;
-		}
-
-		if (queue_work) {
-			log_flag(CONMGR, "%s: [%s] waiting for %u write_complete work",
-				 __func__, con->name, count);
-			add_work_con_fifo(true, con, _on_write_complete_work,
-					  NULL);
-		} else {
-			log_flag(CONMGR, "%s: [%s] waiting for FLAG_CAN_WRITE to queue %u write_complete work",
-				 __func__, con->name, count);
-
-			/*
-			 * Always unset FLAG_CAN_WRITE if we are not queuing up
-			 * _on_write_complete_work() as we want to trigger on
-			 * the next edge activation of FLAG_CAN_WRITE to avoid
-			 * wasting time calling ioctl(TIOCOUTQ) when nothing has
-			 * changed
-			 */
-			con_unset_flag(con, FLAG_CAN_WRITE);
-
-			/*
-			 * Existing polling either did not set FLAG_CAN_WRITE or
-			 * the polling type was not monitoring for
-			 * FLAG_CAN_WRITE. output_fd is still valid and we need
-			 * to change the polling to monitor outbound buffer
-			 * (indirectly) to queue up _on_write_complete_work() on
-			 * when FLAG_CAN_WRITE is set.
-			 */
-			con_set_polling(con, PCTL_TYPE_READ_WRITE, __func__);
-		}
-
+	if (!list_is_empty(con->write_complete_work) &&
+	    _handle_connection_write_complete_work(con, is_tls))
 		return 0;
-	}
 
 	/* read as much data as possible before processing */
 	if (!con_flag(con, FLAG_READ_EOF) &&
