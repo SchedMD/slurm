@@ -77,6 +77,18 @@ def _read_when_contains(path, needle):
     assert False, f"expected {needle!r} in {path}, got: {text}"
 
 
+def _wait_for_job_done(job_id, outputs, timeout=60):
+    """Return whether job_id reaches DONE, logging its outputs if it doesn't.
+
+    The errors of the sruns of the job (e.g. a TLS receive error, Issue 51370)
+    are only in its outputs, so log them to explain the failure."""
+    if atf.wait_for_job_state(job_id, "DONE", timeout=timeout):
+        return True
+    for path in outputs:
+        atf.run_command(f"cat {path}")
+    return False
+
+
 def _steps_by_state(job_id):
     """Return {state: [step_id, ...]} for job_id's numeric steps via
     atf.get_steps(), which renders pending steps with a real StepId (unlike
@@ -267,8 +279,8 @@ def test_pending_sync_step_logs_id_to_stderr():
 
     # Free the hog; the pending step launches and the job finishes.
     atf.run_command_exit(f"scancel {hog_id}", quiet=True, fatal=True)
-    assert atf.wait_for_job_state(
-        job_id, "DONE", timeout=60
+    assert _wait_for_job_done(
+        job_id, [out, err]
     ), f"job {job_id} should reach DONE once the hog is cancelled"
     queued_notice = f"StepId={pending_id} queued"
     started_notice = f"StepId={pending_id} started"
@@ -322,9 +334,7 @@ def test_step_that_starts_immediately_logs_no_queued_or_started_notice():
         fatal=True,
     )
     assert job_id != 0, "sbatch should submit the job"
-    assert atf.wait_for_job_state(
-        job_id, "DONE", timeout=60
-    ), f"job {job_id} should reach DONE"
+    assert _wait_for_job_done(job_id, [out, err]), f"job {job_id} should reach DONE"
 
     # Anchor on the stream first: an absent or unwritten file would satisfy
     # the negative below just as well as a correctly-quiet srun.
@@ -416,8 +426,8 @@ def test_cancelled_pending_step_makes_srun_exit_nonzero(signal_args):
     cmd = f"scancel {signal_args} {pending_id}".replace("  ", " ")
     atf.run_command_exit(cmd, quiet=True, fatal=True)
 
-    assert atf.wait_for_job_state(
-        job_id, "DONE", timeout=60
+    assert _wait_for_job_done(
+        job_id, [out]
     ), f"job {job_id} should finish once the pending srun aborts"
     text = _read_when_contains(out, "PENDING_SRUN_RC=")
     assert (
@@ -622,8 +632,8 @@ def test_pending_sync_step_survives_timeout_retry_and_reuses_id():
 
     # The queued-notice was printed exactly once, even though this srun
     # actually re-sent the create on a timeout (not just a hog-cancel poke).
-    assert atf.wait_for_job_state(
-        job_id, "DONE", timeout=60
+    assert _wait_for_job_done(
+        job_id, [out]
     ), f"job {job_id} should reach DONE once the hog is cancelled"
     text = _read_when_contains(out, f"StepId={pending_id} queued")
     assert text.count(f"StepId={pending_id} queued") == 1, (
@@ -764,8 +774,8 @@ echo DONE
     atf.run_command_exit(f"scancel --signal=TERM {hog0_id}", quiet=True, fatal=True)
     atf.run_command_exit(f"scancel --signal=TERM {hog1_id}", quiet=True, fatal=True)
 
-    assert atf.wait_for_job_state(
-        job_id, "DONE", timeout=150
+    assert _wait_for_job_done(
+        job_id, [out, pend0_err, pend1_err], timeout=150
     ), f"het job {job_id} should reach DONE"
     atf.assert_file_contents(out, "DONE", contains=True)
 
@@ -918,8 +928,8 @@ echo "PENDING_SRUN_RC=$?"
 
     # The script drives the whole scenario and exits on its own, so don't
     # sample the short PENDING window or race its kill -INT with a scancel.
-    assert atf.wait_for_job_state(
-        job_id, "DONE", timeout=120
+    assert _wait_for_job_done(
+        job_id, [out, perr], timeout=120
     ), f"job {job_id} should finish once the interrupted srun exits"
 
     # Assert the precondition ahead of the message checks, which would
