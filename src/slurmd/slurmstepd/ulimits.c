@@ -125,7 +125,7 @@ extern void set_user_limits(pid_t pid)
 #endif
 	slurm_rlimits_info_t *rli;
 	struct rlimit r;
-	rlim_t task_mem_bytes;
+	rlim_t task_mem_bytes, vsize_bytes;
 	int rlimit_rc;
 
 	if (_prlimit(pid, RLIMIT_CPU, NULL, &r) == 0) {
@@ -173,27 +173,26 @@ extern void set_user_limits(pid_t pid)
 #endif
 
 #ifdef SLURM_RLIMIT_VSIZE
+	vsize_bytes = task_mem_bytes * (slurm_conf.vsize_factor / 100.0);
 	rlimit_rc = _prlimit(pid, SLURM_RLIMIT_VSIZE, NULL, &r);
-	if ((task_mem_bytes) && slurm_conf.vsize_factor && !rlimit_rc &&
-	    (r.rlim_max > task_mem_bytes)) {
-		r.rlim_max = task_mem_bytes * (slurm_conf.vsize_factor / 100.0);
-		r.rlim_cur = r.rlim_max;
+	if (vsize_bytes && !rlimit_rc && (r.rlim_max > vsize_bytes)) {
+		r.rlim_max = r.rlim_cur = vsize_bytes;
 		if (_prlimit(pid, SLURM_RLIMIT_VSIZE, &r, NULL)) {
-			/* Indicates that limit has already been exceeded */
-			fatal("_prlimit(%s, %"PRIu64" MB): %m",
-			      SLURM_RLIMIT_VNAME, step->step_mem);
+			fatal("_prlimit(%s, %lu MB): %m",
+			      SLURM_RLIMIT_VNAME, vsize_bytes / (1024 * 1024));
 		} else
-			debug2("Set task vsize(%"PRIu64" MB)", step->step_mem);
+			debug2("Set task vsize(%lu MB)",
+			       vsize_bytes / (1024 * 1024));
 		if (get_log_level() >= LOG_LEVEL_DEBUG2) {
 			_prlimit(pid, SLURM_RLIMIT_VSIZE, NULL, &r);
 			debug2("task VSIZE limits: rlim_cur:%lu rlim_max:%lu",
 			       r.rlim_cur, r.rlim_max);
 		}
 	} else if (rlimit_rc) {
-		error("_prlimit(SLURM_RLIMIT_VSIZE,,..) failed with %m");
+		error("_prlimit(%s,..) failed with %m", SLURM_RLIMIT_VNAME);
 	} else {
-		debug2("Not setting task vsize rlimit, task bytes: %lu, rlimit_max: %lu",
-		       task_mem_bytes, r.rlim_max);
+		debug2("Not setting task vsize rlimit, vsize bytes: %lu, rlimit_max: %lu",
+		       vsize_bytes, r.rlim_max);
 	}
 #endif
 }
