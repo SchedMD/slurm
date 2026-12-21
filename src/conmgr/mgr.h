@@ -117,8 +117,6 @@ typedef enum {
 	FLAG_RPC_KEEP_BUFFER = CON_FLAG_RPC_KEEP_BUFFER,
 	/* @see CON_FLAG_QUIESCE */
 	FLAG_QUIESCE = CON_FLAG_QUIESCE,
-	/* True if fd_get_buffered_output_bytes() work on output_fd */
-	FLAG_CAN_QUERY_OUTPUT_BUFFER = SLURM_BIT(11),
 	/* connection is a pipe() */
 	FLAG_IS_FIFO = SLURM_BIT(12),
 	/* connection is a character special device */
@@ -162,10 +160,10 @@ typedef enum {
 	(FLAG_ON_DATA_TRIED | FLAG_IS_SOCKET | FLAG_IS_LISTEN | \
 	 FLAG_WAIT_ON_FINISH | FLAG_CAN_WRITE | FLAG_CAN_READ | \
 	 FLAG_READ_EOF | FLAG_WRITE_EOF | FLAG_IS_CONNECTED | \
-	 FLAG_WORK_ACTIVE | FLAG_CAN_QUERY_OUTPUT_BUFFER | FLAG_IS_FIFO | \
-	 FLAG_IS_CHR | FLAG_IS_TLS_SHUTTING_DOWN | \
-	 FLAG_INITIATE_TLS_SHUTDOWN | FLAG_CLOSE_REQUESTED | \
-	 FLAG_WAIT_ON_QUIESCE | FLAG_ON_QUIESCE_COMPLETE)
+	 FLAG_WORK_ACTIVE | FLAG_IS_FIFO | FLAG_IS_CHR | \
+	 FLAG_IS_TLS_SHUTTING_DOWN | FLAG_INITIATE_TLS_SHUTDOWN | \
+	 FLAG_CLOSE_REQUESTED | FLAG_WAIT_ON_QUIESCE | \
+	 FLAG_ON_QUIESCE_COMPLETE)
 
 /* con_flags_t macro helpers to test, set, and unset flags */
 #define con_flag(con, flag) ((con)->flags & (flag))

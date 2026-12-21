@@ -105,7 +105,6 @@ static const struct {
 	T(FLAG_WORK_ACTIVE),
 	T(FLAG_RPC_KEEP_BUFFER),
 	T(FLAG_QUIESCE),
-	T(FLAG_CAN_QUERY_OUTPUT_BUFFER),
 	T(FLAG_IS_FIFO),
 	T(FLAG_IS_CHR),
 	T(FLAG_TCP_NODELAY),
@@ -931,16 +930,6 @@ extern int add_connection(conmgr_con_type_t type,
 	    (con->address.ss_family != AF_LOCAL) &&
 	    !con_flag(con, FLAG_TLS_SERVER) && !con_flag(con, FLAG_TLS_CLIENT))
 		con_set_flag(con, FLAG_TLS_FINGERPRINT);
-
-	if (has_out) {
-		int bytes = -1;
-
-		if (!fd_get_buffered_output_bytes(con->output_fd, &bytes,
-						  con->name)) {
-			xassert(bytes >= 0);
-			con_set_flag(con, FLAG_CAN_QUERY_OUTPUT_BUFFER);
-		}
-	}
 
 	_set_connection_name(con, &in_stat, &out_stat);
 
@@ -2020,7 +2009,6 @@ static void _on_change_polling_fail(conmgr_fd_t *con, int rc,
 			con->output_fd = -1;
 			con->polling_output_fd = PCTL_TYPE_UNSUPPORTED;
 			con_unset_flag(con, FLAG_CAN_WRITE);
-			con_unset_flag(con, FLAG_CAN_QUERY_OUTPUT_BUFFER);
 			con_set_flag(con, FLAG_WRITE_EOF);
 		}
 	} else {
