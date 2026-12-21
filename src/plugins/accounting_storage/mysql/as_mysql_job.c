@@ -1305,8 +1305,10 @@ extern int as_mysql_job_complete(mysql_conn_t *mysql_conn,
 		      IS_JOB_RESIZING(job_ptr) ? "resized" : "ended");
 
 	if (!_job_db_index_exists(mysql_conn, job_ptr->db_index)) {
-		if (!(_get_db_index(mysql_conn, submit_time,
-				    job_ptr->job_id))) {
+		uint64_t db_index =
+			_get_db_index(mysql_conn, submit_time, job_ptr->job_id);
+
+		if (!db_index) {
 			/* Comment is overloaded in job_start to be
 			   the block_id, so we will need to store this
 			   for later.
@@ -1322,6 +1324,13 @@ extern int as_mysql_job_complete(mysql_conn_t *mysql_conn,
 				return rc;
 			}
 			job_ptr->comment = comment;
+		} else if (!job_ptr->db_index) {
+			/*
+			 * A job created by 24.05 has no SLUID, and it keeps
+			 * its db_index of 0 through every upgrade. Keep this
+			 * while slurmctld can load such a job.
+			 */
+			job_ptr->db_index = db_index;
 		}
 	}
 
