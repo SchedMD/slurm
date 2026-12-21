@@ -90,7 +90,11 @@ START_TEST(test_params)
 	ck_assert(!conmgr_set_params(
 		"CONMGR_WAIT_WRITE_DELAY=845,,,,CONMGR_QUIESCE_TIMEOUT=3838"));
 
-#if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(26,5,0)
+#if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(27, 5, 0)
+	/* CONMGR_WAIT_WRITE_DELAY was removed in 27.05 and is now ignored */
+	ck_assert(mgr.timeouts.quiesce.tv_sec == 3838);
+	ck_assert(!mgr.timeouts.quiesce.tv_nsec);
+#elif SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(26, 5, 0)
 	ck_assert(mgr.timeouts.write_complete.tv_sec == 845);
 	ck_assert(!mgr.timeouts.write_complete.tv_nsec);
 	ck_assert(mgr.timeouts.quiesce.tv_sec == 3838);
