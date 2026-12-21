@@ -3456,7 +3456,7 @@ static int _memory_spec_init(void)
 		if (slurm_conf.select_type_param & SELECT_MEMORY) {
 			error("Resource spec: Limited MemSpecLimit support. "
 			     "Slurmd daemon not memory constrained. "
-			     "Reserved %"PRIu64" MB", conf->mem_spec_limit);
+			     "Reserved %"PRIu64" MiB", conf->mem_spec_limit);
 			return SLURM_SUCCESS;
 		}
 		error("Resource spec: cgroup job confinement not configured. "
@@ -3481,7 +3481,7 @@ static int _memory_spec_init(void)
 		      "system memory cgroup");
 		return SLURM_ERROR;
 	}
-	info("Resource spec: system cgroup memory limit set to %"PRIu64" MB",
+	info("Resource spec: system cgroup memory limit set to %"PRIu64" MiB",
 	     conf->mem_spec_limit);
 	return SLURM_SUCCESS;
 }

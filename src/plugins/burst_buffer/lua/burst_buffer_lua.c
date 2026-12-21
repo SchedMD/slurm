@@ -2012,7 +2012,7 @@ extern char *bb_p_build_het_job_script(char *script, uint32_t het_job_offset)
 }
 
 /*
- * Return the total burst buffer size in MB
+ * Return the total burst buffer size in MiB
  */
 extern uint64_t bb_p_get_system_size(void)
 {
@@ -2023,7 +2023,7 @@ extern uint64_t bb_p_get_system_size(void)
 	 * Don't add bb_state.total_space - it is always zero since we don't
 	 * use DefaultPool in this plugin.
 	 * Even though the pools in this plugin are really unitless and can
-	 * be used for a lot more than just "bytes", we have to convert to MB
+	 * be used for a lot more than just "bytes", we have to convert to MiB
 	 * to satisfy the burst buffer plugin API.
 	 */
 	slurm_mutex_lock(&bb_state.bb_mutex);
@@ -2031,7 +2031,7 @@ extern uint64_t bb_p_get_system_size(void)
 		size += bb_state.bb_config.pool_ptr[i].total_space;
 	}
 	slurm_mutex_unlock(&bb_state.bb_mutex);
-	size /= (1024 * 1024); /* to MB */
+	size /= (1024 * 1024); /* to MiB */
 
 	return size;
 }
@@ -2389,7 +2389,7 @@ fini:
 }
 
 /*
- * Fill in the tres_cnt (in MB) based off the job record
+ * Fill in the tres_cnt (in MiB) based off the job record
  * NOTE: Based upon job-specific burst buffers, excludes persistent buffers
  * IN job_ptr - job record
  * IN/OUT tres_cnt - fill in this already allocated array with tres_cnts

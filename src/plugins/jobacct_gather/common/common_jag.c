@@ -189,7 +189,7 @@ static int _get_pss(char *proc_smaps_file, jag_prec_t *prec)
         /* Sanity checks */
 
         if (pss > 0) {
-		pss *= 1024; /* Scale KB to B */
+		pss *= 1024; /* Scale KiB to B */
 		if (prec->tres_data[TRES_ARRAY_MEM].size_read > pss)
 			prec->tres_data[TRES_ARRAY_MEM].size_read = pss;
         }
@@ -390,9 +390,9 @@ static int _get_process_data_line(int in, jag_prec_t *prec) {
  * RETVAL:	==0 - no valid data
  * 		!=0 - data are valid
  *
- * The *prec will mostly be filled in. We need to simply subtract the
- * amount of shared memory used by the process (in KB) from *prec->rss
- * and return the updated struct.
+ * The *prec will mostly be filled in. Set the memory usage to the resident
+ * size minus the shared memory, both read from statm in pages, converted to
+ * bytes.
  *
  */
 static int _get_process_memory_line(int in, jag_prec_t *prec)
@@ -769,7 +769,7 @@ static void _record_profile(struct jobacctinfo *jobacct)
 		return;
 
 	data[FIELD_CPUFREQ].u64 = jobacct->act_cpufreq;
-	/* Profile Mem and VMem as KB */
+	/* Profile Mem and VMem as KiB */
 	data[FIELD_RSS].u64 =
 		_profile_tot(jobacct->tres_usage_in_tot[TRES_ARRAY_MEM]) / 1024;
 	data[FIELD_VMSIZE].u64 =
@@ -778,7 +778,7 @@ static void _record_profile(struct jobacctinfo *jobacct)
 	data[FIELD_PAGES].u64 =
 		_profile_tot(jobacct->tres_usage_in_tot[TRES_ARRAY_PAGES]);
 
-	/* Profile gpumem as MB */
+	/* Profile gpumem as MiB */
 	if (gpumem_pos != -1)
 		data[FIELD_GPUMEM].u64 =
 			_profile_tot(jobacct->tres_usage_in_tot[gpumem_pos]) /
@@ -828,7 +828,7 @@ static void _record_profile(struct jobacctinfo *jobacct)
 			data[FIELD_WRITE].d =
 				jobacct->tres_usage_out_tot[TRES_ARRAY_FS_DISK];
 
-		/* Profile disk as MB */
+		/* Profile disk as MiB */
 		data[FIELD_READ].d /= 1048576.0;
 		data[FIELD_WRITE].d /= 1048576.0;
 	}

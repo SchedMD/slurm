@@ -342,7 +342,7 @@ extern int bb_g_reconfig(void)
 }
 
 /*
- * Give the total burst buffer size in MB of a given plugin name (e.g. "cray");.
+ * Give the total burst buffer size in MiB of a given plugin name (e.g. "cray").
  * If "name" is NULL, return the total space of all burst buffer plugins.
  */
 extern uint64_t bb_g_get_system_size(char *name)
@@ -457,7 +457,7 @@ extern char *bb_g_build_het_job_script(char *script, uint32_t het_job_offset)
 }
 
 /*
- * Fill in the tres_cnt (in MB) based off the job record
+ * Fill in the tres_cnt (in MiB) based off the job record
  * NOTE: Based upon job-specific burst buffers, excludes persistent buffers
  * IN job_ptr - job record
  * IN/OUT tres_cnt - fill in this already allocated array with tres_cnts

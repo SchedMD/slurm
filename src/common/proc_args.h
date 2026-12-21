@@ -70,7 +70,7 @@ char *base_name(const char *command);
 
 /*
  * str_to_mbytes(): verify that arg is numeric with optional "K", "M", "G"
- * or "T" at end and return the number in mega-bytes. Default units are MB.
+ * or "T" at end and return the number in mebibytes. Default units are MiB.
  */
 uint64_t str_to_mbytes(const char *arg);
 

@@ -300,13 +300,13 @@ to -m block:cyclic with --cpu-bind=thread.</p>
 <a class="slurm_link" href="#srun_consres"></a>
 </h3>
 
-<p>The --mem flag specifies the maximum amount of memory in MiB
-needed by the job per node.  This flag is used to support the memory
+<p>The --mem flag specifies the real memory required by the job on each node,
+in MiB unless a unit suffix is given. This flag is used to support the memory
 as a consumable resource allocation strategy.</p>
 
 <PRE>
---mem=<i>MB</i>      maximum amount of real memory per node
-              required by the job.
+--mem=<i>size</i>[<i>units</i>]
+              real memory required per node
 </PRE>
 
 <p>This flag allows the scheduler to co-allocate jobs on specific nodes

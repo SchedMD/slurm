@@ -4488,7 +4488,7 @@ afterwards; a step already running keeps the settings it started with.
 .RS
 .TP
 \fBmax_log_kbytes\fR=<\fIkbytes\fR>
-Maximum amount of task output, in kilobytes, that one record may carry.
+Maximum amount of task output, in kibibytes, that one record may carry.
 A line longer than this is split across several records rather than truncated,
 and each piece but the last is marked partial so that a consumer can join them
 again.
@@ -4501,14 +4501,14 @@ record on the socket can be larger than this.
 Size it with the largest datagram the scraper and the kernel will accept in
 mind.
 
-Default is 4 kilobytes.
+Default is 4 kibibytes.
 Minimum is 1; a value of 0, or one that cannot be parsed, is rejected with an
 error in the \fBslurmd\fR log and the default is used instead.
 .IP
 
 .TP
 \fBslurmd_ring_mbytes\fR=<\fImbytes\fR>
-Size in megabytes of the \fBslurmd\fR ring buffer holding records that have not
+Size in mebibytes of the \fBslurmd\fR ring buffer holding records that have not
 yet been written to the socket.
 \fBslurmd\fR only relays job events, so raise \fBstepd_ring_mbytes\fR rather
 than this for output volume.
@@ -4517,7 +4517,7 @@ never blocks \fBslurmd\fR.
 This is a burst buffer, not a durability guarantee.
 Dropped records are counted and reported in the \fBslurmd\fR log.
 
-Default is 2 megabytes.
+Default is 2 mebibytes.
 Minimum is 1; a value of 0, or one that cannot be parsed, is rejected with an
 error in the \fBslurmd\fR log and the default is used instead.
 .IP
@@ -4551,14 +4551,14 @@ Default is "relay\-io.sock" in \fBSlurmdSpoolDir\fR.
 
 .TP
 \fBstepd_ring_mbytes\fR=<\fImbytes\fR>
-Size in megabytes of the ring buffer in \fBslurmstepd\fR.
+Size in mebibytes of the ring buffer in \fBslurmstepd\fR.
 One such buffer exists for every running step that has relay enabled.
 
 The ring is the only buffer between a finished record and the socket, since
 the kernel queues only \fBnet.unix.max_dgram_qlen\fR datagrams, so raise it
 for steps that produce output in bursts.
 
-Default is 2 megabytes.
+Default is 2 mebibytes.
 Minimum is 1; a value of 0, or one that cannot be parsed, is rejected with an
 error in the \fBslurmd\fR log and the default is used instead.
 .RE
@@ -5421,15 +5421,15 @@ until they can be evaluated in a future scheduling cycle.
 .TP
 \fBmax_script_size\fR=\#
 Specify the maximum size of a batch script, in bytes.
-The default value is 4 megabytes.
+The default value is 4 mebibytes.
 Larger values may adversely impact system performance.
 .IP
 
 .TP
 \fBmax_submit_line_size\fR=\#
 Specify the maximum size of a submit line, in bytes.
-The default value is 1 megabtye.
-This option cannot exceed 2 megabytes.
+The default value is 1 mebibyte.
+This option cannot exceed 2 mebibytes.
 .IP
 
 .TP

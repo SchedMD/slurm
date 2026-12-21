@@ -649,7 +649,7 @@ extern list_t *cgroup_get_conf_list(void)
 		     cg_conf->allowed_ram_space);
 	add_key_pair(cgroup_conf_l, "MaxRAMPercent", "%.1f%%",
 		     cg_conf->max_ram_percent);
-	add_key_pair(cgroup_conf_l, "MinRAMSpace", "%"PRIu64"MB",
+	add_key_pair(cgroup_conf_l, "MinRAMSpace", "%" PRIu64 "MiB",
 		     cg_conf->min_ram_space);
 	add_key_pair_bool(cgroup_conf_l, "ConstrainSwapSpace",
 			  cg_conf->constrain_swap_space);

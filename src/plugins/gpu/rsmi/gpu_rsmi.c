@@ -1159,7 +1159,7 @@ extern int gpu_p_usage_read(pid_t pid, acct_gather_data_t *data)
 			 proc.vram_usage / 1048576);
 	}
 
-	log_flag(JAG, "pid %d has GPUUtil=%s and MemMB=%s",
+	log_flag(JAG, "pid %d has GPUUtil=%s and MemMiB=%s",
 		 pid, gpuutil_str, gpumem_str);
 
 	return SLURM_SUCCESS;

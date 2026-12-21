@@ -50,10 +50,10 @@ typedef struct {
 
 typedef struct {
 	uint32_t job_id;
-	uint64_t mem_limit; /* MB */
-	uint64_t mem_used; /* MB */
-	uint64_t vsize_limit; /* MB */
-	uint64_t vsize_used; /* MB */
+	uint64_t mem_limit; /* MiB */
+	uint64_t mem_used; /* MiB */
+	uint64_t vsize_limit; /* MiB */
+	uint64_t vsize_used; /* MiB */
 } job_mem_info_t;
 
 static int _extract_limit_from_step(void *x, void *arg);
@@ -205,13 +205,13 @@ static int _add_step_usage(void *x, void *arg)
 		       __func__, &stepd->step_id, step_rss, step_vsize);
 
 		if (step_rss != INFINITE64) {
-			step_rss /= 1048576; /* B to MB */
+			step_rss /= 1048576; /* B to MiB */
 			step_rss = MAX(step_rss, 1);
 			job_mem_info_ptr->mem_used += step_rss;
 		}
 
 		if (step_vsize != INFINITE64) {
-			step_vsize /= 1048576; /* B to MB */
+			step_vsize /= 1048576; /* B to MiB */
 			step_vsize = MAX(step_vsize, 1);
 			job_mem_info_ptr->vsize_used += step_vsize;
 		}

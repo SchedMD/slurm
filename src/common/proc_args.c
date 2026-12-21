@@ -405,7 +405,7 @@ static bool _end_on_byte(const char * endptr) {
 
 /*
  * str_to_mbytes(): verify that arg is numeric with optional "K", "M", "G"
- * or "T" at end and return the number in mega-bytes. Default units are MB.
+ * or "T" at end and return the number in mebibytes. Default units are MiB.
  */
 uint64_t str_to_mbytes(const char *arg)
 {
@@ -421,7 +421,7 @@ uint64_t str_to_mbytes(const char *arg)
 
 	if (result < 0)
 		return NO_VAL64;
-	else if (endptr[0] == '\0')	/* MB default */
+	else if (endptr[0] == '\0') /* MiB default */
 		;
 	else if (((endptr[0] == 'k') || (endptr[0] == 'K')) &&
 		 _end_on_byte(endptr))
