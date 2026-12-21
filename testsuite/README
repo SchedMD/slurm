@@ -1041,6 +1041,7 @@ test_123_22  Test bf_allow_magnetic_slot makes backfill respect magnetic priorit
 test_123_23  Test reservation access based on Groups
 test_123_24  Test reservations of GRES or cores are rejected with select/linear
 test_123_25  Test how TRES types are found in the TRES of a reservation
+test_123_26  Test jobs that can never run or need nodes other reservations took
 
 test_124_#   Testing of AccountingStorageEnforce.
 =================================================
