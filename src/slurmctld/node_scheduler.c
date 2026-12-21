@@ -1872,11 +1872,6 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 				continue;
 			}
 			tmp_node_set_size = 0;
-			/*
-			 * _pick_best_nodes() is destructive of the node_set
-			 * data structure, so we need to make a copy and then
-			 * purge it
-			 */
 			for (i = 0; i < node_set_size; i++) {
 				if (!bit_overlap_any(node_set_ptr[i].my_bitmap,
 						     work_bitmap))
@@ -2446,6 +2441,8 @@ static int _pick_best_nodes(struct node_set *node_set_ptr, int node_set_size,
 		}
 		for (i = 0; i < node_set_size; i++) {
 			int count1 = 0, count2 = 0;
+			bitstr_t *set_bitmap;
+
 			if (!has_xand &&
 			    !bit_test(node_set_ptr[i].feature_bits, j)) {
 				if ((i+1) < node_set_size || !avail_bitmap)
@@ -2462,36 +2459,30 @@ static int _pick_best_nodes(struct node_set *node_set_ptr, int node_set_size,
 						node_set_ptr[i].my_bitmap);
 			}
 
+			set_bitmap = bit_copy(node_set_ptr[i].my_bitmap);
 			if ((node_set_ptr[i].flags & NODE_SET_REBOOT)) {
 				/* Node reboot required */
-				count1 = bit_set_count(node_set_ptr[i].
-						       my_bitmap);
-				bit_and(node_set_ptr[i].my_bitmap,
-					idle_node_bitmap);
+				count1 = bit_set_count(set_bitmap);
+				bit_and(set_bitmap, idle_node_bitmap);
 				/*
 				 * Powered up cloud nodes can't be rebooted to
 				 * get new features. Must be powered down first.
 				 */
-				bit_and_not(node_set_ptr[i].my_bitmap,
-					    cloud_node_bitmap);
-				count2 = bit_set_count(node_set_ptr[i].
-						       my_bitmap);
+				bit_and_not(set_bitmap, cloud_node_bitmap);
+				count2 = bit_set_count(set_bitmap);
 				if (count1 != count2)
 					nodes_busy = true;
 			}
 
-			bit_and(node_set_ptr[i].my_bitmap, avail_node_bitmap);
+			bit_and(set_bitmap, avail_node_bitmap);
 			if (!nodes_busy) {
-				count1 = bit_set_count(node_set_ptr[i].
-						       my_bitmap);
+				count1 = bit_set_count(set_bitmap);
 			}
 			if (!preempt_flag) {
 				if (shared) {
-					bit_and(node_set_ptr[i].my_bitmap,
-						share_node_bitmap);
+					bit_and(set_bitmap, share_node_bitmap);
 				} else {
-					bit_and(node_set_ptr[i].my_bitmap,
-						idle_node_bitmap);
+					bit_and(set_bitmap, idle_node_bitmap);
 				}
 			}
 
@@ -2501,27 +2492,24 @@ static int _pick_best_nodes(struct node_set *node_set_ptr, int node_set_size,
 			 * requeue enabled is waiting for additional epilog
 			 * completions before deciding to requeue or not.
 			 */
-			bit_and_not(node_set_ptr[i].my_bitmap, cg_node_bitmap);
+			bit_and_not(set_bitmap, cg_node_bitmap);
 
 			/*
 			 * We must skip the node *only* in the case it is
 			 * rebooted with ASAP flag.
 			 */
-			bit_and_not(node_set_ptr[i].my_bitmap,
-				    asap_node_bitmap);
+			bit_and_not(set_bitmap, asap_node_bitmap);
 
 			if (!nodes_busy) {
-				count2 = bit_set_count(node_set_ptr[i].
-						       my_bitmap);
+				count2 = bit_set_count(set_bitmap);
 				if (count1 != count2)
 					nodes_busy = true;
 			}
 			if (avail_bitmap) {
-				bit_or(avail_bitmap,
-				       node_set_ptr[i].my_bitmap);
+				bit_or(avail_bitmap, set_bitmap);
+				FREE_NULL_BITMAP(set_bitmap);
 			} else {
-				avail_bitmap = bit_copy(node_set_ptr[i].
-							my_bitmap);
+				avail_bitmap = set_bitmap;
 			}
 
 			tried_sched = false;	/* need to test these nodes */
