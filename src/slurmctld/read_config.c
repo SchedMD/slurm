@@ -1792,6 +1792,9 @@ extern int read_slurm_conf(int recover)
 	cloud_dns = xstrcasestr(slurm_conf.slurmctld_params, "cloud_dns");
 	dynamic_node_dns =
 		xstrcasestr(slurm_conf.slurmctld_params, "dynamic_node_dns");
+	expedited_requeue_node_fail_only =
+		xstrcasestr(slurm_conf.slurmctld_params,
+			    "expedited_requeue_node_fail_only");
 
 	/*
 	 * The burst buffer plugin must be initialized and state loaded before
