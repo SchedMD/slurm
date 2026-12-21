@@ -6867,7 +6867,7 @@ static void _slurm_rpc_request_crontab(slurm_msg_t *msg)
 			 * Remove extra trailing command which would be
 			 * parsed as an extraneous 0.
 			 */
-			if (disabled_lines) {
+			if (disabled_lines && disabled_lines[0]) {
 				len = strlen(disabled_lines) - 1;
 				disabled_lines[len] = '\0';
 			}
