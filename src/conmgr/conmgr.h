@@ -151,8 +151,6 @@ typedef struct {
 	timespec_t connect;
 	/* Time delay required to trigger a quiesce timeout */
 	timespec_t quiesce;
-	/* Time delay for recheck of output_fd for write_complete work */
-	timespec_t write_complete;
 } conmgr_timeouts_t;
 
 extern const conmgr_timeouts_t conmgr_timeouts_disabled;
@@ -1137,7 +1135,6 @@ extern int conmgr_queue_extract_con_fd(conmgr_fd_t *con,
 #define CONMGR_PARAM_POLL_ONLY "CONMGR_USE_POLL"
 #define CONMGR_PARAM_THREADS "CONMGR_THREADS="
 #define CONMGR_PARAM_MAX_CONN "CONMGR_MAX_CONNECTIONS="
-#define CONMGR_PARAM_WAIT_WRITE_DELAY "CONMGR_WAIT_WRITE_DELAY="
 #define CONMGR_PARAM_READ_TIMEOUT "CONMGR_READ_TIMEOUT="
 #define CONMGR_PARAM_WRITE_TIMEOUT "CONMGR_WRITE_TIMEOUT="
 #define CONMGR_PARAM_CONNECT_TIMEOUT "CONMGR_CONNECT_TIMEOUT="

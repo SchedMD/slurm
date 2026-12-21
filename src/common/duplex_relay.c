@@ -172,7 +172,6 @@ static int _assign(duplex_relay_t *drelay, conmgr_fd_ref_t *con1,
 		.write = TIMESPEC_INFINITE,
 		.connect = TIMESPEC_INFINITE,
 		.quiesce = TIMESPEC_INFINITE,
-		.write_complete = TIMESPEC_INFINITE,
 	};
 	int rc = EINVAL;
 
@@ -186,9 +185,6 @@ static int _assign(duplex_relay_t *drelay, conmgr_fd_ref_t *con1,
 		};
 		timeouts.quiesce = (timespec_t) {
 			.tv_sec = (2 * slurm_conf.msg_timeout),
-		};
-		timeouts.write_complete = (timespec_t) {
-			.tv_sec = slurm_conf.msg_timeout,
 		};
 	}
 

@@ -616,7 +616,6 @@ static void _check_timeouts(const conmgr_timeouts_t *timeouts)
 	xassert(!timespec_is_zero(timeouts->write));
 	xassert(!timespec_is_zero(timeouts->connect));
 	xassert(!timespec_is_zero(timeouts->quiesce));
-	xassert(!timespec_is_zero(timeouts->write_complete));
 }
 
 static int _validate_socket_fd(int input_fd, int output_fd, const bool has_in,
@@ -2934,13 +2933,12 @@ extern int conmgr_con_set_timeouts(conmgr_fd_ref_t *ref,
 	if (timeouts) {
 		_check_timeouts(timeouts);
 
-		log_flag(CONMGR, "%s->%s: [%s] changing connection timeouts read=%s write=%s connect=%s quiesce=%s write_complete=%s",
+		log_flag(CONMGR, "%s->%s: [%s] changing connection timeouts read=%s write=%s connect=%s quiesce=%s",
 			 caller, __func__, con->name,
 			 TIMESPEC_STR(timeouts->read, false),
 			 TIMESPEC_STR(timeouts->write, false),
 			 TIMESPEC_STR(timeouts->connect, false),
-			 TIMESPEC_STR(timeouts->quiesce, false),
-			 TIMESPEC_STR(timeouts->write_complete, false));
+			 TIMESPEC_STR(timeouts->quiesce, false));
 
 		con->timeouts = timeouts;
 	} else {

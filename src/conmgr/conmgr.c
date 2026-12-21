@@ -75,7 +75,6 @@ const conmgr_timeouts_t conmgr_timeouts_disabled = {
 	.write = TIMESPEC_INFINITE,
 	.connect = TIMESPEC_INFINITE,
 	.quiesce = TIMESPEC_INFINITE,
-	.write_complete = TIMESPEC_INFINITE,
 };
 
 extern const conmgr_timeouts_t *const conmgr_timeouts(void)
@@ -93,8 +92,6 @@ extern void conmgr_timeouts_init_default(conmgr_timeouts_t *timeouts)
 		timeouts->write.tv_sec = slurm_conf.msg_timeout;
 	if (timespec_is_zero(timeouts->connect))
 		timeouts->connect.tv_sec = slurm_conf.msg_timeout;
-	if (timespec_is_zero(timeouts->write_complete))
-		timeouts->write_complete.tv_sec = slurm_conf.msg_timeout;
 	if (timespec_is_zero(timeouts->quiesce))
 		timeouts->quiesce.tv_sec = (2 * slurm_conf.msg_timeout);
 }
@@ -124,9 +121,8 @@ static void _at_exit(void)
 /* Caller must hold mgr.mutex lock */
 static void _probe_verbose(probe_log_t *log)
 {
-	probe_log(log, "config: max_connections:%d delay_write_complete:%s read_timeout:%s write_timeout:%s connect_timeout:%s quiesce_timeout:%s",
+	probe_log(log, "config: max_connections:%d read_timeout:%s write_timeout:%s connect_timeout:%s quiesce_timeout:%s",
 	     mgr.conf_max_connections,
-	     TIMESPEC_STR(mgr.timeouts.write_complete, false),
 	     TIMESPEC_STR(mgr.timeouts.read, false),
 	     TIMESPEC_STR(mgr.timeouts.write, false),
 	     TIMESPEC_STR(mgr.timeouts.connect, false),
@@ -430,21 +426,6 @@ extern int conmgr_set_params(const char *params)
 		} else if (!xstrcasecmp(tok, CONMGR_PARAM_POLL_ONLY)) {
 			log_flag(CONMGR, "%s: %s activated", __func__, tok);
 			pollctl_set_mode(POLL_MODE_POLL);
-		} else if (
-			!xstrncasecmp(tok, CONMGR_PARAM_WAIT_WRITE_DELAY,
-				      strlen(CONMGR_PARAM_WAIT_WRITE_DELAY))) {
-			const char *value =
-				(tok + strlen(CONMGR_PARAM_WAIT_WRITE_DELAY));
-
-			if ((rc = parse_timespec(value, false,
-						 &mgr.timeouts.write_complete)))
-				error("%s: Ignoring invalid timeout %s: %s; using default",
-				      __func__, tok, slurm_strerror(rc));
-			else
-				log_flag(CONMGR, "%s: %s activated with %s",
-					 __func__, tok,
-					 TIMESPEC_STR(mgr.timeouts.write_complete,
-						      false));
 		} else if (!xstrncasecmp(tok, CONMGR_PARAM_READ_TIMEOUT,
 					 strlen(CONMGR_PARAM_READ_TIMEOUT))) {
 			const char *value =
