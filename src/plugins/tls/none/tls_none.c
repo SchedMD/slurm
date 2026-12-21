@@ -168,7 +168,7 @@ extern uint32_t tls_p_peek(tls_conn_t *conn)
 	return readable;
 }
 
-extern ssize_t tls_p_recv(tls_conn_t *conn, void *buf, size_t n, int flags)
+extern ssize_t tls_p_recv(tls_conn_t *conn, void *buf, size_t n)
 {
 	ssize_t rc = recv(conn->input_fd, buf, n, 0);
 
