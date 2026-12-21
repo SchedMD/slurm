@@ -676,12 +676,8 @@ static struct slurm_step_ctx_struct *_step_ctx_from_resp(
 	ctx->step_resp = step_resp;
 
 	/*
-	 * step_req->use_protocol_ver is from the submitting client.
-	 * step_resp->step_layout->start_protocol_ver is the controller reported
-	 *   lowest version in the gaggle
-	 * In order to mitigate a mix of versions during a rolling update, we
-	 * need to use the minimal protocol of nodes in the allocation and the
-	 * submitter.
+	 * During a rolling upgrade, the step's nodes can run an older Slurm.
+	 * Use the lowest protocol version among them.
 	 */
 	if (step_resp->step_layout &&
 	    step_resp->step_layout->start_protocol_ver) {
