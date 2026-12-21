@@ -250,9 +250,15 @@ extern slurm_step_ctx_t *step_ctx_create_timeout(
 			uint16_t cur = step_req->use_protocol_ver ?
 					       step_req->use_protocol_ver :
 					       SLURM_PROTOCOL_VERSION;
-			step_req->use_protocol_ver =
+			uint16_t step_ver =
 				MIN(cur,
 				    step_resp->step_layout->start_protocol_ver);
+
+			if (step_ver != step_req->use_protocol_ver)
+				debug("%s: using protocol version %hu (was %hu) for %ps",
+				      __func__, step_ver, step_req->use_protocol_ver,
+				      &step_req->step_id);
+			step_req->use_protocol_ver = step_ver;
 		}
 
 		ctx->launch_state = step_launch_state_create(ctx);
