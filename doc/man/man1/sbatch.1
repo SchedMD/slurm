@@ -2599,6 +2599,9 @@ The optional \fBexpedite\fR parameter will request that the job be immediately
 eligible to start again, and be scheduled with the highest possible priority.
 This will only happen if expedited requeues are allowed globally with the
 \fBSlurmctldParameters=enable_expedited_requeue\fR in \fIslurm.conf\fR.
+See \fBenable_expedited_requeue\fR and \fBexpedited_requeue_node_fail_only\fR
+under \fBSlurmctldParameters\fR in \fBslurm.conf\fR(5) for which failures
+result in an expedited requeue.
 .IP
 
 .TP
