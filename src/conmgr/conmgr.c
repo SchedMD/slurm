@@ -62,6 +62,7 @@
 #include "src/interfaces/url_parser.h"
 
 #define MAX_CONNECTIONS_DEFAULT 150
+#define MAX_CONNECTIONS_MIN 10
 #define CTIME_STR_LEN 72
 
 conmgr_t mgr = CONMGR_DEFAULT;
@@ -218,6 +219,12 @@ extern void conmgr_init(int max_connections)
 		warning("%s%s could result in this process hanging during a quiesce due to slow network I/O",
 			CONMGR_PARAM_QUIESCE_TIMEOUT,
 			TIMESPEC_STR(mgr.timeouts.quiesce, false));
+
+	if (max_connections < MAX_CONNECTIONS_MIN) {
+		warning("%s: raising max connections from %d to minimum of %d",
+			__func__, max_connections, MAX_CONNECTIONS_MIN);
+		max_connections = MAX_CONNECTIONS_MIN;
+	}
 
 	mgr.max_connections = max_connections;
 	mgr.connections = list_create(NULL);
