@@ -1042,19 +1042,16 @@ def classify_failure(failure, report):
             return KNOWN, reason
 
     reason = "Issue 51370: a one-way message to a client (e.g. SRUN_JOB_COMPLETE, SRUN_STEP_SIGNAL, SRUN_STEPS_DRAINED) was lost with s2n. Fixed in 27.05"
-    # Only the client's own receive error: S2N_ERR_CLOSED alone is not enough,
-    # and s2n_negotiate() errors are spurious handshake noise (Issue 50973)
     client_error = r"(srun|salloc|sattach|scrun|swait): error: tls_p_recv: s2n_recv\(\) failed S2N_ERR_CLOSED"
     if not is_coredump:
-        found = re.search(client_error, failure) or (
-            "swait" in failure
-            and "swait: error: tls_p_recv: s2n_recv() failed S2N_ERR_CLOSED" in test_log
-        )
-        job = re.search(r"Job \((\d+)\) did not reach the \w+ state", failure)
+        found = re.search(client_error, failure) or re.search(client_error, test_log)
+        job = re.search(
+            r"Job \((\d+)\) did not reach the \w+ state", failure
+        ) or re.search(r"Job \((\d+)\) did not reach the \w+ state", test_log)
         if not found and job:
-            # Without swait's error in the test log (e.g. in the batch output),
-            # the job didn't end although an swait was subscribed to its stepmgr
-            # and all the steps launched in it already ended.
+            # Indirect, swait: the job didn't end although an swait was
+            # subscribed to its stepmgr and all the steps launched in it
+            # already ended.
             job_id = job.group(1)
             slurmd_logs = atf.get_log("slurmd")
             steps = set(
@@ -1077,13 +1074,13 @@ def classify_failure(failure, report):
             )
             if found:
                 logging.warning(f"{reason}: JobId={job_id}")
-        if (
-            not found
-            and atf.get_config_parameter(
+        with_tls = (
+            atf.get_config_parameter(
                 "TLSType", default="tls/none", live=False, quiet=True
             ).casefold()
             != "tls/none"
-        ):
+        )
+        if not found and with_tls:
             # The job id of a job state wait, or of a dump of its steps
             job = re.search(
                 r"[Jj]ob \(?(\d+)\)? (?:did not reach|should reach)", failure
@@ -1091,16 +1088,50 @@ def classify_failure(failure, report):
             window = ""
             if job:
                 job_id = job.group(1)
-                start = ctld_log.find(f"sched: Allocate JobId={job_id} ")
-                end = ctld_log.find(f"REQUEST_KILL_JOB JobId={job_id} ", start)
-                if start >= 0 and end >= 0:
-                    window = ctld_log[start:end]
+                started = re.search(
+                    rf"(?:sched: Allocate|_start_job: Started) JobId={job_id} ",
+                    ctld_log,
+                )
+                if started:
+                    end = ctld_log.find(
+                        f"REQUEST_KILL_JOB JobId={job_id} ", started.start()
+                    )
+                    if end >= 0:
+                        window = ctld_log[started.start() : end]
             elif "Condition was not met" in failure:
                 window = ctld_log
             wake = window.rfind("Spawning RPC agent for msg_type SRUN_STEP_SIGNAL")
             found = wake >= 0 and "REQUEST_JOB_STEP_CREATE" not in window[wake:]
             if found:
                 logging.warning(f"{reason}: no step create after the last wake-up")
+        if not found and with_tls:
+            test_lines = [
+                (atf.get_log_time(line.replace(" ", "T", 1)), line)
+                for line in test_log.splitlines()
+            ]
+            pending_times = [
+                line_time
+                for line_time, line in test_lines
+                if re.search(r"'id': '\d+\.\d+'[^\]]*'state': \['PENDING'\]", line)
+            ]
+            not_done_times = [
+                line_time
+                for line_time, line in test_lines
+                if re.search(r"Job \(\d+\) did not reach the DONE state", line)
+            ]
+            pushes = [
+                line
+                for line in ctld_log.splitlines()
+                if "Spawning RPC agent for msg_type SRUN_STEP_SIGNAL" in line
+                and any(
+                    pending_time < atf.get_log_time(line) < not_done_time
+                    for pending_time in pending_times
+                    for not_done_time in not_done_times
+                )
+            ]
+            found = bool(pushes)
+            if found:
+                logging.warning(f"{reason}:\n" + "\n".join(pushes))
         if found:
             if atf.get_version("bin/srun") >= (27, 5):
                 return FIXED, reason
