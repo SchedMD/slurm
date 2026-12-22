@@ -41,9 +41,6 @@
 
 #include "src/conmgr/conmgr.h"
 
-/* typedef for the type of events returned by epoll */
-typedef uint32_t pollctl_events_t;
-
 /* Events that poll() has reported for a single file descriptor */
 typedef enum {
 	POLL_FLAG_NONE = 0,
