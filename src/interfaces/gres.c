@@ -363,6 +363,16 @@ typedef struct {
 } topo_type_cmp_t;
 
 typedef struct {
+	bool changed;
+	int core_cnt;
+	int dev_inx;
+	gres_node_state_t *gres_ns;
+	bool has_links;
+	uint32_t plugin_id;
+	int topo_inx;
+} topo_config_cmp_t;
+
+typedef struct {
 	slurm_gres_context_t *gres_ctx;
 	gres_node_state_t *gres_ns;
 } add_gres_info_t;
@@ -3894,6 +3904,17 @@ static void _clear_chunk_config(gres_node_state_t *gres_ns)
 	gres_ns->chunk_domain_cnt = 0;
 }
 
+static void _clear_links_cnt(gres_node_state_t *gres_ns)
+{
+	if (!gres_ns->links_cnt)
+		return;
+
+	for (int i = 0; i < gres_ns->link_len; i++)
+		xfree(gres_ns->links_cnt[i]);
+	xfree(gres_ns->links_cnt);
+	gres_ns->link_len = 0;
+}
+
 static void _gres_node_state_delete(gres_node_state_t *gres_ns)
 {
 	int i;
@@ -3907,11 +3928,7 @@ static void _gres_node_state_delete(gres_node_state_t *gres_ns)
 	for (i = 0; i < gres_ns->dev_uuid_cnt; i++)
 		xfree(gres_ns->dev_uuid[i]);
 	xfree(gres_ns->dev_uuid);
-	if (gres_ns->links_cnt) {
-		for (i = 0; i < gres_ns->link_len; i++)
-			xfree(gres_ns->links_cnt[i]);
-		xfree(gres_ns->links_cnt);
-	}
+	_clear_links_cnt(gres_ns);
 	_clear_chunk_config(gres_ns);
 
 	_gres_node_state_delete_topo(gres_ns);
@@ -4348,7 +4365,8 @@ static int _foreach_get_tot_from_slurmd_conf(void *x, void *arg)
 	slurmd_conf_tot->rec_cnt++;
 
 	if (gres_slurmd_conf->cpus || gres_slurmd_conf->type_name ||
-	    gres_slurmd_conf->unique_id || gres_slurmd_conf->chunk_sizes)
+	    gres_slurmd_conf->unique_id || gres_slurmd_conf->chunk_sizes ||
+	    gres_slurmd_conf->links)
 		slurmd_conf_tot->has_topo_info = true;
 
 	return 0;
@@ -5097,20 +5115,18 @@ static int _foreach_rebuild_topo(void *x, void *arg)
 			return -1;
 
 		rebuild_topo->cpus_config = rebuild_topo->core_cnt;
-	} else if (rebuild_topo->cpus_config && !rebuild_topo->cpu_config_err) {
-		rebuild_topo->cpu_config_err = true;
-		error("%s: %s: has CPUs configured for only some of the records on node %s",
-		      __func__, gres_ctx->gres_type, rebuild_topo->node_name);
+	} else {
+		FREE_NULL_BITMAP(gres_ns->topo_core_bitmap[topo_cnt]);
+		if (rebuild_topo->cpus_config &&
+		    !rebuild_topo->cpu_config_err) {
+			rebuild_topo->cpu_config_err = true;
+			error("%s: %s: has CPUs configured for only some of the records on node %s",
+			      __func__, gres_ctx->gres_type,
+			      rebuild_topo->node_name);
+		}
 	}
 
 	if (gres_slurmd_conf->links) {
-		if (gres_ns->links_cnt &&
-		    (gres_ns->link_len != rebuild_topo->tot_gres_cnt)) {
-			/* Size changed, need to rebuild */
-			for (int j = 0; j < gres_ns->link_len; j++)
-				xfree(gres_ns->links_cnt[j]);
-			xfree(gres_ns->links_cnt);
-		}
 		if (!gres_ns->links_cnt) {
 			gres_ns->link_len = rebuild_topo->tot_gres_cnt;
 			gres_ns->links_cnt = xcalloc(rebuild_topo->tot_gres_cnt,
@@ -5805,6 +5821,136 @@ static int _cmp_topo_type(void *x, void *arg)
 	return 0;
 }
 
+static bool _links_row_eq(const char *links, const int *row, int link_len)
+{
+	const char *p = links;
+	char *end_ptr = NULL;
+
+	for (int i = 0; i < link_len; i++) {
+		long val = strtol(p, &end_ptr, 10);
+
+		if ((end_ptr == p) || (val != row[i]))
+			return false;
+		if (i == (link_len - 1))
+			return end_ptr[0] == '\0';
+		if (end_ptr[0] != ',')
+			return false;
+		p = end_ptr + 1;
+	}
+
+	return false;
+}
+
+static int _cmp_topo_config(void *x, void *arg)
+{
+	gres_slurmd_conf_t *conf = x;
+	topo_config_cmp_t *cmp = arg;
+	gres_node_state_t *gres_ns = cmp->gres_ns;
+	bitstr_t *saved_cores = NULL;
+	int topo_inx;
+
+	if (conf->plugin_id != cmp->plugin_id)
+		return 0;
+
+	topo_inx = cmp->topo_inx++;
+	if (topo_inx >= gres_ns->topo_cnt) {
+		cmp->changed = true;
+		return -1;
+	}
+
+	if (!gres_ns->topo_gres_cnt_avail ||
+	    (gres_ns->topo_gres_cnt_avail[topo_inx] != conf->count)) {
+		cmp->changed = true;
+		return -1;
+	}
+
+	if (gres_ns->topo_core_bitmap)
+		saved_cores = gres_ns->topo_core_bitmap[topo_inx];
+	if (conf->cpus) {
+		bitstr_t *tmp = bit_alloc(cmp->core_cnt);
+		bool eq;
+
+		if (!saved_cores ||
+		    (bit_size(saved_cores) != cmp->core_cnt) ||
+		    (bit_unfmt(tmp, conf->cpus) != SLURM_SUCCESS)) {
+			FREE_NULL_BITMAP(tmp);
+			cmp->changed = true;
+			return -1;
+		}
+		eq = bit_equal(saved_cores, tmp);
+		FREE_NULL_BITMAP(tmp);
+		if (!eq) {
+			cmp->changed = true;
+			return -1;
+		}
+	} else if (saved_cores) {
+		cmp->changed = true;
+		return -1;
+	}
+
+	if (conf->links)
+		cmp->has_links = true;
+
+	for (uint64_t j = 0; j < conf->count; j++) {
+		int dev_inx = cmp->dev_inx++;
+
+		if (conf->links) {
+			if (!gres_ns->links_cnt ||
+			    (dev_inx >= gres_ns->link_len) ||
+			    !_links_row_eq(conf->links,
+					   gres_ns->links_cnt[dev_inx],
+					   gres_ns->link_len)) {
+				cmp->changed = true;
+				return -1;
+			}
+		} else if (gres_ns->links_cnt &&
+			   (dev_inx < gres_ns->link_len)) {
+			for (int k = 0; k < gres_ns->link_len; k++) {
+				if (gres_ns->links_cnt[dev_inx][k] != 0) {
+					cmp->changed = true;
+					return -1;
+				}
+			}
+		}
+	}
+
+	return 0;
+}
+
+/*
+ * True when a node's registered topology (record count, per-record core
+ * affinity, or Links matrix) differs from its saved topology at the same
+ * total device count.
+ */
+static bool _topo_config_changed(gres_node_state_t *gres_ns,
+				 uint32_t plugin_id, uint64_t new_topo_cnt,
+				 int core_cnt, bool has_file)
+{
+	topo_config_cmp_t cmp = {
+		.core_cnt = core_cnt,
+		.gres_ns = gres_ns,
+		.plugin_id = plugin_id,
+	};
+
+	if (!has_file)
+		return false;
+
+	if (new_topo_cnt != gres_ns->topo_cnt)
+		return true;
+
+	if (!new_topo_cnt)
+		return (gres_ns->links_cnt != NULL);
+
+	if (!gres_conf_list)
+		return false;
+
+	(void) list_for_each_ro(gres_conf_list, _cmp_topo_config, &cmp);
+	if (!cmp.changed && gres_ns->links_cnt && !cmp.has_links)
+		return true;
+
+	return cmp.changed;
+}
+
 /*
  * True when slurmd reports a different type at an index of the saved
  * topology, as when GPUs move to other device files at the same count.
@@ -6060,6 +6206,19 @@ static int _node_config_validate(node_record_t *node_ptr,
 		}
 	}
 
+	/*
+	 * Per-device topology (record layout, Cores, or Links) can also change
+	 * without the total device count or Type changing.
+	 */
+	if (!first_time && !updated_config && (rc == SLURM_SUCCESS) &&
+	    (gres_ns->gres_cnt_found == slurmd_conf_tot.gres_cnt) &&
+	    _topo_config_changed(
+		    gres_ns, gres_ctx->plugin_id, slurmd_conf_tot.topo_cnt,
+		    core_cnt,
+		    (gres_ctx->config_flags & GRES_CONF_HAS_FILE))) {
+		updated_config = true;
+	}
+
 	/* A dropped UUID map is saved again from the next report. */
 	if (!updated_config && !(IS_NODE_INVALID_REG(node_ptr)) &&
 	    !_uuid_map_missing(gres_ns, gres_ctx))
@@ -6087,6 +6246,7 @@ static int _node_config_validate(node_record_t *node_ptr,
 	    (slurmd_conf_tot.topo_cnt != gres_ns->topo_cnt)) {
 		/* Need to clear topology info */
 		_gres_node_state_delete_topo(gres_ns);
+		_clear_links_cnt(gres_ns);
 		_dev_uuid_resize(gres_ns, 0);
 
 		gres_ns->topo_cnt = slurmd_conf_tot.topo_cnt;
@@ -6104,6 +6264,7 @@ static int _node_config_validate(node_record_t *node_ptr,
 		 * Clear any vestigial GRES node state info.
 		 */
 		_gres_node_state_delete_topo(gres_ns);
+		_clear_links_cnt(gres_ns);
 		_dev_uuid_resize(gres_ns, 0);
 
 		xfree(gres_ns->gres_bit_alloc);
@@ -6179,6 +6340,8 @@ static int _node_config_validate(node_record_t *node_ptr,
 			.tot_gres_cnt = slurmd_conf_tot.gres_cnt,
 		};
 		bool chunk_err;
+
+		_clear_links_cnt(gres_ns);
 
 		/*
 		 * Size the device index -> UUID map to the current device count
