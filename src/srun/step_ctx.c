@@ -686,10 +686,9 @@ static struct slurm_step_ctx_struct *_step_ctx_from_resp(
 		uint16_t step_ver =
 			MIN(cur, step_resp->step_layout->start_protocol_ver);
 
-		if (step_ver != step_req->use_protocol_ver)
+		if (step_ver != cur)
 			debug("%s: using protocol version %hu (was %hu) for %ps",
-			      __func__, step_ver, step_req->use_protocol_ver,
-			      &step_req->step_id);
+			      __func__, step_ver, cur, &step_req->step_id);
 		step_req->use_protocol_ver = step_ver;
 	}
 
