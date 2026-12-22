@@ -2339,7 +2339,7 @@ static slurmdb_admin_level_t _get_admin_level_internal(void *db_conn,
 	slurmdb_user_rec_t *found_user = NULL;
 	slurmdb_admin_level_t level = SLURMDB_ADMIN_NOTSET;
 
-	if (!assoc_mgr_user_list)
+	if (!locked && !assoc_mgr_user_list)
 		if (_get_assoc_mgr_user_list(db_conn, 0) == SLURM_ERROR)
 			return SLURMDB_ADMIN_NOTSET;
 
@@ -3450,7 +3450,7 @@ extern bool assoc_mgr_is_user_acct_coord(void *db_conn,
 	assoc_mgr_lock_t locks = { .user = READ_LOCK };
 	bool found = false;
 
-	if (!assoc_mgr_user_list)
+	if (!is_locked && !assoc_mgr_user_list)
 		if (_get_assoc_mgr_user_list(db_conn, 0) == SLURM_ERROR)
 			return false;
 
