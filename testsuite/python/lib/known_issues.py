@@ -867,7 +867,24 @@ def classify_failure(failure, report):
             return KNOWN, reason
 
     reason = "Issue 51081: a requeued job relaunched on a node still killing its previous run gets stuck completing"
-    if JOBS_NOT_CANCELLED in failure:
+    # The stuck job can't be cancelled, and it keeps its node busy, so a later
+    # job of the module may never start
+    job = re.search(r"Job \((\d+)\) did not reach the \w+ state", failure) or re.search(
+        r"wait_for_job_state at 0x[0-9a-f]+>\((\d+), ", failure
+    )
+    blocked_since = -1
+    if not is_coredump and job:
+        job_id = job.group(1)
+        submitted = re.search(
+            rf"_slurm_rpc_(?:submit_batch_job:|allocate_resources) JobId={job_id} ",
+            ctld_log,
+        )
+        started = re.search(
+            rf"(?:sched: Allocate|_start_job: Started) JobId={job_id} ", ctld_log
+        )
+        if submitted and not started:
+            blocked_since = submitted.start()
+    if JOBS_NOT_CANCELLED in failure or blocked_since >= 0:
         slurmd_logs = atf.get_log("slurmd")
         # The node refuses the new run, and its only epilog complete is for the
         # previous run, whose SLUID slurmctld no longer knows
@@ -877,10 +894,11 @@ def classify_failure(failure, report):
                 slurmd_logs,
             )
         )
+        # Only the ones stuck before the blocked job was submitted
         lost = set(
             re.findall(
                 r"_slurm_rpc_epilog_complete: could not find JobId=(\d+) SLUID=",
-                ctld_log,
+                ctld_log if blocked_since < 0 else ctld_log[:blocked_since],
             )
         )
         stuck = relaunched & lost
