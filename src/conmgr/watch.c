@@ -559,18 +559,6 @@ static bool _handle_connection_wait_write(conmgr_fd_t *con,
 	return true;
 }
 
-static int _handle_connection_write(conmgr_fd_t *con,
-				    handle_connection_args_t *args)
-{
-	if (_handle_connection_wait_write(con, args, con->out))
-		return 0;
-
-	log_flag(CONMGR, "%s: [%s] %u pending writes",
-		 __func__, con->name, list_count(con->out));
-	add_work_con_fifo(true, con, handle_write, con);
-	return 0;
-}
-
 /*
  * Queue write complete work once all pending writes are complete
  * RET true if work was queued or false if waiting for pending writes
@@ -1177,7 +1165,13 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 					 list_count(con->out));
 			}
 		} else {
-			return _handle_connection_write(con, args);
+			if (_handle_connection_wait_write(con, args, con->out))
+				return 0;
+
+			log_flag(CONMGR, "%s: [%s] %u pending writes",
+				 __func__, con->name, list_count(con->out));
+			add_work_con_fifo(true, con, handle_write, con);
+			return 0;
 		}
 	}
 
