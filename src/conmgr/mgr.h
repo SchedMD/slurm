@@ -570,14 +570,6 @@ extern int on_rpc_connection_data(conmgr_callback_args_t conmgr_args,
 				  void *arg);
 
 /*
- * Find connection by a given file descriptor
- * NOTE: Caller must hold mgr.mutex lock
- * IN fd - file descriptor to use to search
- * RET ptr or NULL if not found
- */
-extern conmgr_fd_t *con_find_by_fd(int fd);
-
-/*
  * Change con->type
  * NOTE: caller must hold mgr.mutex lock
  * IN con - connection to change

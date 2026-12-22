@@ -1837,31 +1837,6 @@ extern int conmgr_con_fstat_input(conmgr_fd_ref_t *ref, struct stat *stat_ptr)
 	return rc;
 }
 
-/*
- * Find by matching fd to connection
- */
-static int _find_by_fd(void *x, void *key)
-{
-	conmgr_fd_t *con = x;
-	int fd = *(int *)key;
-	return (con->input_fd == fd) || (con->output_fd == fd);
-}
-
-extern conmgr_fd_t *con_find_by_fd(int fd)
-{
-	conmgr_fd_t *con;
-
-	if ((con = list_find_first(mgr.connections, _find_by_fd, &fd)))
-		return con;
-
-	if ((con = list_find_first(mgr.listen_conns, _find_by_fd, &fd)))
-		return con;
-
-	/* mgr.complete_conns don't have input_fd or output_fd */
-
-	return NULL;
-}
-
 static int _set_fd_polling(conmgr_fd_t *con, int fd, pollctl_fd_type_t *old,
 			   pollctl_fd_type_t new, const char *con_name,
 			   const char *caller)
