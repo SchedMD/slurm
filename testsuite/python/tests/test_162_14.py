@@ -99,7 +99,12 @@ def _run_script(
     )
     # Each script runs several steps in sequence, so the default wait is too
     # short.
-    atf.wait_for_job_state(job_id, "DONE", timeout=timeout, fatal=True)
+    if not atf.wait_for_job_state(job_id, "DONE", timeout=timeout):
+        # The errors of the sruns of the job are only in its output
+        atf.run_command(f"cat {out}")
+        pytest.fail(
+            f"Job ({job_id}) did not reach the DONE state within the {timeout} second(s) timeout"
+        )
 
     # DONE is the controller's view; re-read until the stepd has flushed
     # everything the assertions depend on.
