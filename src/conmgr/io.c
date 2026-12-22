@@ -305,6 +305,7 @@ extern void write_output(conmgr_fd_t *con, const int out_count, list_t *out)
 				 __func__, con->name);
 			slurm_mutex_lock(&mgr.mutex);
 			con_set_can_write(con, false, __func__);
+			con_set_flag(con, FLAG_WRITE_TRIED);
 			slurm_mutex_unlock(&mgr.mutex);
 		} else {
 			int write_errno = errno;
@@ -323,15 +324,23 @@ extern void write_output(conmgr_fd_t *con, const int out_count, list_t *out)
 	} else if (args.wrote == 0) {
 		log_flag(NET, "%s: [%s] wrote 0 bytes", __func__, con->name);
 	} else {
+		int completed = 0;
+
 		log_flag(NET, "%s: [%s] wrote %zd bytes",
 			 __func__, con->name, args.wrote);
 
 		args.index = 0;
-		(void) list_delete_all(out, _foreach_writev_flush_bytes,
-				       &args);
+		completed = list_delete_all(out, _foreach_writev_flush_bytes,
+					    &args);
 		xassert(!args.wrote);
 
 		con->last_write = timespec_now();
+
+		if (completed < out_count) {
+			slurm_mutex_lock(&mgr.mutex);
+			con_set_flag(con, FLAG_WRITE_TRIED);
+			slurm_mutex_unlock(&mgr.mutex);
+		}
 	}
 
 	if (args.iov != iov_stack)

@@ -1146,6 +1146,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 
 		log_flag(CONMGR, "%s: [%s] %u pending TLS writes",
 			 __func__, con->name, list_count(con->tls_out));
+		con_unset_flag(con, FLAG_WRITE_TRIED);
 		add_work_con_fifo(true, con, tls_handle_write, con);
 		return 0;
 	}
@@ -1170,6 +1171,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 
 			log_flag(CONMGR, "%s: [%s] %u pending writes",
 				 __func__, con->name, list_count(con->out));
+			con_unset_flag(con, FLAG_WRITE_TRIED);
 			add_work_con_fifo(true, con, handle_write, con);
 			return 0;
 		}
