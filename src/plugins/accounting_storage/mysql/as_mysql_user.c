@@ -1578,10 +1578,10 @@ no_user_table:
 	slurm_rwlock_unlock(&as_mysql_cluster_list_lock);
 
 	xfree(name_char);
-	xfree(user_char);
 	if (rc == SLURM_ERROR) {
 		FREE_NULL_LIST(ret_list);
 		xfree(assoc_char);
+		xfree(user_char);
 		return NULL;
 	}
 
@@ -1589,6 +1589,7 @@ no_user_table:
 		"update %s set deleted=1, mod_time=%ld where %s",
 		acct_coord_table, (long)now, user_char);
 	xfree(assoc_char);
+	xfree(user_char);
 
 	rc = mysql_db_query(mysql_conn, query);
 	xfree(query);
