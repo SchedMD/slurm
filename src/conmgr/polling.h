@@ -36,9 +36,6 @@
 #ifndef _CONMGR_POLLING_H
 #define _CONMGR_POLLING_H
 
-#include <stdbool.h>
-#include <stdint.h>
-
 #include "src/conmgr/conmgr.h"
 
 /* Events that poll() has reported for a single file descriptor */
