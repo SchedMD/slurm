@@ -682,7 +682,8 @@ static struct slurm_step_ctx_struct *_step_ctx_from_resp(
 	if (step_resp->step_layout &&
 	    step_resp->step_layout->start_protocol_ver) {
 		uint16_t cur = step_req->use_protocol_ver ?
-			step_req->use_protocol_ver : SLURM_PROTOCOL_VERSION;
+				       step_req->use_protocol_ver :
+				       SLURM_PROTOCOL_VERSION;
 		uint16_t step_ver =
 			MIN(cur, step_resp->step_layout->start_protocol_ver);
 
