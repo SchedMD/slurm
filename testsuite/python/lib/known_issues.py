@@ -1314,6 +1314,27 @@ def classify_failure(failure, report):
             # TODO: Add version when i51558 is fixed
             return KNOWN, reason
 
+    reason = "Issue 51570: slurmctld agent TLS negotiation to an unresponsive slurmd ignores MessageTimeout"
+    if not is_coredump and ("timeout" in failure or "timed out" in failure):
+        # An agent RPC ran much longer than MessageTimeout, and it only ended
+        # when the negotiation of its TLS connection to a node failed
+        message_timeout = int(
+            atf.get_config_parameter(
+                "MessageTimeout", default=10, live=False, quiet=True
+            )
+        )
+        for msg_type, seconds in re.findall(
+            r"agent msg_type=(\S+) ran for (\d+) seconds", ctld_log
+        ):
+            if int(seconds) > 2 * message_timeout and re.search(
+                r"_negotiate: s2n_negotiate\(\) failed.*\n(?:.*\n){0,3}"
+                rf".*agent/is_node_resp: node:\S+ RPC:{msg_type} : Communication connection failure",
+                ctld_log,
+            ):
+                logging.warning(f"{reason}: {msg_type} ran for {seconds} seconds")
+                # TODO: Add version when i51570 is fixed
+                return KNOWN, reason
+
     reason = (
         "Issue 51571: slow shutdowns of federated slurmctld in tls/s2n. Fixed in 26.11."
     )
