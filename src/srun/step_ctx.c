@@ -233,10 +233,9 @@ extern slurm_step_ctx_t *step_ctx_create_timeout(
 				MIN(cur,
 				    step_resp->step_layout->start_protocol_ver);
 
-			if (step_ver != step_req->use_protocol_ver)
+			if (step_ver != cur)
 				debug("%s: using protocol version %hu (was %hu) for %ps",
-				      __func__, step_ver, step_req->use_protocol_ver,
-				      &step_req->step_id);
+				      __func__, step_ver, cur, &step_req->step_id);
 			step_req->use_protocol_ver = step_ver;
 		}
 
