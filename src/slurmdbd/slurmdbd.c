@@ -108,6 +108,7 @@ static int    setwd = 0;		/* change working directory -s  */
 static log_options_t log_opts = 	/* Log to stderr & syslog */
 	LOG_OPTS_INITIALIZER;
 static int new_nice = 0;
+static bool get_dbver = false; /* -u on command line */
 static pthread_t rollup_handler_thread = 0; /* thread ID for rollup handler */
 static pthread_t commit_handler_thread = 0; /* thread ID for commit handler */
 pthread_rwlock_t reconfig_lock = PTHREAD_RWLOCK_INITIALIZER;
@@ -244,9 +245,11 @@ int main(int argc, char **argv)
 	closeall_init();
 	log_init(argv[0], log_opts, LOG_DAEMON, NULL);
 	probe_init();
+	_parse_commandline(argc, argv);
 	if (read_slurmdbd_conf())
 		exit(1);
-	_parse_commandline(argc, argv);
+	if (get_dbver)
+		slurmdbd_conf->flags |= DBD_CONF_FLAG_GET_DBVER;
 
 	if (slurmdbd_conf->flags & DBD_CONF_FLAG_GET_DBVER) {
 		become_slurm_user();
@@ -746,7 +749,7 @@ static void _parse_commandline(int argc, char **argv)
 			setwd = 1;
 			break;
 		case 'u':
-			slurmdbd_conf->flags |= DBD_CONF_FLAG_GET_DBVER;
+			get_dbver = true;
 			break;
 		case 'v':
 			debug_level++;
