@@ -4402,12 +4402,27 @@ static bool _scan_depend(list_t *dependency_list, job_record_t *job_ptr)
 	return test_job_dep.changed;
 }
 
+/*
+ * Return true if other jobs cannot use the CPUs that this pending job leaves
+ * idle on its nodes. The pending job's whole_node does not include yet what
+ * _resolve_shared_status() adds for the partition or for select/linear.
+ */
+static bool _job_blocks_whole_nodes(job_record_t *job_ptr)
+{
+	part_record_t *part_ptr = job_ptr->part_ptr;
+
+	return (!running_cons_tres() || job_ptr->details->whole_node ||
+		(part_ptr->max_share == 0) ||
+		(part_ptr->flags &
+		 (PART_FLAG_EXCLUSIVE_USER | PART_FLAG_EXCLUSIVE_TOPO)));
+}
+
 static int _foreach_delayed_job_start_time(void *x, void *arg)
 {
 	job_record_t *job_q_ptr = x;
 	delay_start_t *delay_start = arg;
 	job_record_t *job_ptr = delay_start->job_ptr;
-	uint32_t job_size_cpus, job_size_nodes, job_time;
+	uint32_t job_size_cpus, job_size_nodes, job_time, cpus_per_node;
 
 	if (!IS_JOB_PENDING(job_q_ptr) || !job_q_ptr->details ||
 	    (job_q_ptr->part_ptr != job_ptr->part_ptr) ||
@@ -4424,8 +4439,11 @@ static int _foreach_delayed_job_start_time(void *x, void *arg)
 		job_size_cpus = 1;
 	else
 		job_size_cpus = job_q_ptr->details->min_cpus;
-	job_size_cpus = MAX(job_size_cpus,
-			    (job_size_nodes * delay_start->part_cpus_per_node));
+	if (_job_blocks_whole_nodes(job_q_ptr))
+		cpus_per_node = delay_start->part_cpus_per_node;
+	else
+		cpus_per_node = job_q_ptr->details->pn_min_cpus;
+	job_size_cpus = MAX(job_size_cpus, (job_size_nodes * cpus_per_node));
 	if (job_q_ptr->time_limit == NO_VAL)
 		job_time = job_q_ptr->part_ptr->max_time;
 	else
@@ -4438,7 +4456,8 @@ static int _foreach_delayed_job_start_time(void *x, void *arg)
 /* If there are higher priority queued jobs in this job's partition, then
  * delay the job's expected initiation time as needed to run those jobs.
  * NOTE: This is only a rough estimate of the job's start time as it ignores
- * job dependencies, feature requirements, specific node requirements, etc. */
+ * job dependencies, memory, GRES, feature requirements, specific node
+ * requirements, etc. */
 static void _delayed_job_start_time(job_record_t *job_ptr)
 {
 	uint32_t part_node_cnt, part_cpu_cnt;
