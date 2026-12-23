@@ -971,6 +971,7 @@ test_116_73  Test the CPUs srun steps get with --exact and --overlap
 test_116_74  Test a pending-step retry refreshes the port that wakes srun
 test_116_75  Test srun --exclude for steps in an allocation
 test_116_76  Test srun --test-only across a partition list
+test_116_77  Test how pending jobs delay the start time --test-only reports
 
 test_117_#   Testing of sstat options.
 ======================================
