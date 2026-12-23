@@ -102,13 +102,14 @@ def setup():
 @pytest.fixture(scope="module")
 def setup_account():
     test_user = pwd.getpwuid(os.getuid())[0]
+    # bad_account is a valid account of the user, but not allowed in p1
     atf.run_command(
-        "sacctmgr -vi add account good_account",
+        "sacctmgr -vi add account good_account,bad_account",
         user=atf.properties["slurm-user"],
         fatal=True,
     )
     atf.run_command(
-        f"sacctmgr -vi add user {test_user} account=good_account",
+        f"sacctmgr -vi add user {test_user} account=good_account,bad_account defaultaccount=good_account",
         user=atf.properties["slurm-user"],
         fatal=True,
     )
@@ -279,29 +280,36 @@ def enforce_NO(limit_name, flag, val_fail, val_pass):
     # MaxMemPerCPU as it will allocate more cpus to fill the memory requirement
 
     custom_val_fail = val_fail
+    satisfied_limit = custom_val_fail
     if limit_name == "MaxMemPerCPU":
         custom_val_fail = val_fail - 1
-    else:
-        if limit_name == "AllowAccounts":
-            custom_val_fail = ""
+        satisfied_limit = custom_val_fail
+    elif limit_name == "AllowAccounts":
+        satisfied_limit = "good_account,bad_account"
 
     # 1 Submit -> pend on p1,p2 with bad p1 limit set -> complete with p1 limit met
     job_id = atf.submit_job_sbatch(
         f'-p p1,p2 {flag}{custom_val_fail} --wrap "hostname&" -o /dev/null'
     )
-    satisfy_pending_job_limit(job_id, limit_name, custom_val_fail)
+    satisfy_pending_job_limit(job_id, limit_name, satisfied_limit)
     assert (
         atf.get_job_parameter(job_id, "JobState", quiet=True) == "COMPLETED"
     ), f"Job should submit, pend, then complete on p1,p2 with updated limit {limit_name} on partition p1 to passing valueswith EnforcePartLimits=NO"
+
+    # Reset the p1 limit, so the next job also doesn't meet it
+    set_partition_limit(limit_name, limits_dict[limit_name]["_set"])
 
     # 2 Submit -> pend on just p1 with bad limit, then complete with good limit
     job_id = atf.submit_job_sbatch(
         f'-p p1 {flag}{custom_val_fail} --wrap "hostname&" -o /dev/null'
     )
-    satisfy_pending_job_limit(job_id, limit_name, custom_val_fail)
+    satisfy_pending_job_limit(job_id, limit_name, satisfied_limit)
     assert (
         atf.get_job_parameter(job_id, "JobState", quiet=True) == "COMPLETED"
     ), f"Job should submit, pend, then complete on p1 with updated limit {limit_name} on partition p1 to passing values with EnforcePartLimits=NO"
+
+    # Reset the p1 limit
+    set_partition_limit(limit_name, limits_dict[limit_name]["_set"])
 
     # 3 Submit -> complete on p2 with no limit set
     assert (
