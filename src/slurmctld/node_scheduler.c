@@ -1697,7 +1697,7 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 			     part_record_t *part_ptr, uint32_t min_nodes,
 			     uint32_t max_nodes, uint32_t req_nodes,
 			     bool test_only, list_t **preemptee_job_list,
-			     bool can_reboot, bool submission)
+			     bool can_reboot)
 {
 	uint32_t saved_min_nodes, saved_job_min_nodes, saved_job_num_tasks;
 	bitstr_t *saved_req_node_bitmap = NULL;
@@ -3140,7 +3140,6 @@ static int _get_resv_mpi_ports(job_record_t *job_ptr,
  * IN select_node_bitmap - bitmap of nodes to be used for the
  *	job's resource allocation (not returned if NULL), caller
  *	must free
- * IN submission - if set ignore reservations
  * IN scheduler_type - which scheduler is calling this
  *      (i.e. SLURMDB_JOB_FLAG_BACKFILL, SLURMDB_JOB_FLAG_SCHED, etc)
  * OUT job_node_select->bf_preempt_select - for SLURMDB_JOB_FLAG_BACKFILL
@@ -3158,8 +3157,7 @@ static int _get_resv_mpi_ports(job_record_t *job_ptr,
  *	   the request, (e.g. best-fit or other criterion)
  *	3) Call allocate_nodes() to perform the actual allocation
  */
-extern int select_nodes(job_node_select_t *job_node_select,
-			bool test_only,	bool submission,
+extern int select_nodes(job_node_select_t *job_node_select, bool test_only,
 			uint32_t scheduler_type)
 {
 	int bb, error_code = SLURM_SUCCESS, i, node_set_size = 0;
@@ -3339,8 +3337,7 @@ extern int select_nodes(job_node_select_t *job_node_select,
 					       &select_bitmap, job_ptr,
 					       part_ptr, min_nodes, max_nodes,
 					       req_nodes, test_only,
-					       &preemptee_job_list, can_reboot,
-					       submission);
+					       &preemptee_job_list, can_reboot);
 	}
 
 	/* Set this guess here to give the user tools an idea

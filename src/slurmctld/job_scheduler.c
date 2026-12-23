@@ -1789,8 +1789,7 @@ next_task:
 		}
 
 		job_node_select.job_ptr = job_ptr;
-		error_code = select_nodes(&job_node_select,
-					  false, false,
+		error_code = select_nodes(&job_node_select, false,
 					  SLURMDB_JOB_FLAG_SCHED);
 
 		if (error_code == SLURM_SUCCESS) {
