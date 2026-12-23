@@ -531,6 +531,16 @@ extern int as_mysql_job_start(mysql_conn_t *mysql_conn, job_record_t *job_ptr)
 	else if (job_ptr->partition)
 		partition = job_ptr->partition;
 
+	/*
+	 * A job created by 24.05 has no SLUID, and it keeps its db_index of 0
+	 * through every upgrade. Keep this while slurmctld can load such a job.
+	 */
+	if (!job_ptr->db_index) {
+		if (!(job_ptr->db_index = _get_db_index(mysql_conn, submit_time,
+							job_ptr->job_id)))
+			job_record_set_sluid(job_ptr, false);
+	}
+
 	if (job_ptr->exclusive)
 		exclusive = job_ptr->exclusive;
 	else
