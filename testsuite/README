@@ -846,7 +846,7 @@ test_112_2   Test slurmrestd's http_parser plugin
 test_112_6   Test slurmrestd's http status codes for slurmdbd rejections
 test_112_7   Test slurmrestd keeps endpoint connections alive
 test_112_9   Test external and mixed hetjobs submitted through slurmrestd
-test_112_10   Test signaling jobs through the slurmrestd DELETE endpoints
+test_112_10   Test which processes the slurmrestd DELETE endpoints signal
 test_112_11  Test the OpenAPI specs of all supported data_parser versions
 test_112_12  Test slurmrestd job requeue requests of all data_parser versions
 test_112_13  Test slurmrestd job requests of all supported data_parser versions
@@ -859,6 +859,9 @@ test_112_19  Test slurmrestd reservation requests of all data_parser versions
 test_112_20  Test slurmrestd ping, diag, licenses and util requests
 test_112_21  Test slurmrestd slurm.conf and slurmdbd.conf requests
 test_112_22  Test slurmrestd topology requests of all data_parser versions
+test_112_23  Test slurmrestd signal flag routing, array tasks and job lists
+test_112_24  Test signaling hetjobs through the slurmrestd DELETE endpoints
+test_112_25  Test single-job DELETE endpoint signals and array task syntax
 
 test_113_#   Testing of sprio options.
 ======================================
@@ -1561,9 +1564,10 @@ test_179_1   Test that rejected Lua option assignments are logged
 test_180_#   Testing daemon HTTP endpoints.
 ============================================
 test_180_1   Test slurmctld, slurmd, and slurmdbd HTTP endpoint connection reuse
-test_180_2   Test slurmdbd HTTP content, authentication, and versioned replies
+test_180_2   Test slurmdbd HTTP probes, endpoint index, and verbose readiness
 test_180_3   Test slurmctld and slurmd HTTP probes and endpoint index
 test_180_4   Test slurmctld /readyz?verbose authentication
+test_180_5   Test slurmdbd /conf and /diag replies of all data_parser versions
 
 test_181_#   Testing of RequeueExit and RequeueExitHold.
 ========================================================
@@ -1573,7 +1577,7 @@ test_182_#   Testing of KV options.
 ====================================
 test_182_1   Test KV and KVPatch on jobs, nodes, partitions, and reservations
 test_182_2   Test authorization for job KV and KVPatch updates
-test_182_3   Test job KV output and updates through slurmrestd v0.0.46
+test_182_3   Test job KV output and updates through slurmrestd
 
 test_183_#   Testing of job I/O relay.
 ======================================

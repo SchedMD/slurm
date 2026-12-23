@@ -10,14 +10,16 @@ import atf
 
 NODE = "node1"
 
+pytestmark = pytest.mark.min_data_parser(
+    46, reason="Ticket 25180: drained_tres and the TRES path were added in v0.0.46"
+)
+
+# The data_parser versions to test, all loaded by the same slurmrestd
+data_parsers = atf.get_supported_data_parsers()
+
 
 @pytest.fixture(scope="module", autouse=True)
 def setup():
-    atf.require_version(
-        (26, 11),
-        component="sbin/slurmrestd",
-        reason="Ticket 25180: drained_tres added to the node record in 26.11",
-    )
     atf.require_version(
         (26, 11),
         component="bin/scontrol",
@@ -26,7 +28,7 @@ def setup():
     atf.require_config_parameter("SelectType", "select/cons_tres")
     atf.require_config_parameter("SelectTypeParameters", "CR_CPU")
     atf.require_config_parameter_includes("AuthAltTypes", "auth/jwt")
-    atf.require_slurmrestd("slurmctld", "v0.0.46")
+    atf.require_slurmrestd("slurmctld", data_parsers)
     atf.require_nodes(1, [("CPUs", 4)])
     atf.require_slurm_running()
 
@@ -37,12 +39,12 @@ def resume_cpu():
     atf.update_tres_drain(NODE, "cpu", "Index=ALL", action="Resume", quiet=True)
 
 
-def test_node_record_lists_drained_tres():
+def test_node_record_lists_drained_tres(data_parser):
     """GET of the node returns one drained_tres record for a drained CPU."""
     atf.update_tres_drain(NODE, "cpu", "Index=0", reason="rest", fatal=True)
     assert atf.wait_for_node_state(NODE, "DEGRADED"), atf.get_node_detail(NODE)
 
-    response = atf.request_slurmrestd(f"slurm/v0.0.46/node/{NODE}")
+    response = atf.request_slurmrestd(f"slurm/{data_parser.name}/node/{NODE}")
     assert response.status_code == 200, response.text[:500]
     body = response.json()
     assert not body.get("errors"), body
@@ -56,7 +58,7 @@ def test_node_record_lists_drained_tres():
     assert rec.get("reason") == "rest", rec
 
 
-def _post_tres(body):
+def _post_tres(data_parser, body):
     """POST /tres/ as SlurmUser. The RPC requires an administrator."""
     token = atf.get_jwt_token(
         lifespan=600,
@@ -65,7 +67,7 @@ def _post_tres(body):
         quiet=True,
     )
     return requests.post(
-        f"{atf.properties['slurmrestd_url']}/slurm/v0.0.46/tres/",
+        f"{atf.properties['slurmrestd_url']}/slurm/{data_parser.name}/tres/",
         headers={
             "X-SLURM-USER-NAME": atf.properties["slurm-user"],
             "X-SLURM-USER-TOKEN": token,
@@ -74,16 +76,17 @@ def _post_tres(body):
     )
 
 
-def test_post_drains_and_resumes_tres():
+def test_post_drains_and_resumes_tres(data_parser):
     """POST /tres/ drains a CPU and a later POST resumes it."""
     response = _post_tres(
+        data_parser,
         {
             "name": "cpu",
             "nodes": [NODE],
             "index": "0",
             "action": "drain",
             "reason": "rest-post",
-        }
+        },
     )
     assert response.status_code == 200, response.text[:500]
     assert not response.json().get("errors"), response.text[:500]
@@ -93,7 +96,7 @@ def test_post_drains_and_resumes_tres():
     )
 
     response = _post_tres(
-        {"name": "cpu", "nodes": [NODE], "index": "0", "action": "resume"}
+        data_parser, {"name": "cpu", "nodes": [NODE], "index": "0", "action": "resume"}
     )
     assert response.status_code == 200, response.text[:500]
     assert not response.json().get("errors"), response.text[:500]
@@ -139,16 +142,16 @@ def test_post_drains_and_resumes_tres():
         },
     ],
 )
-def test_post_rejects_a_tres_update_the_controller_will_not_apply(body):
+def test_post_rejects_a_tres_update_the_controller_will_not_apply(data_parser, body):
     """A POST the CLI would not build still has to be refused by slurmctld."""
-    response = _post_tres(body)
+    response = _post_tres(data_parser, body)
     assert response.status_code >= 400, response.text[:500]
     assert response.json().get("errors"), response.text[:500]
     # A refused request must not apply to the nodes that did resolve.
     assert atf.get_node_tres_drained(NODE) is None, atf.get_node_detail(NODE)
 
 
-def test_post_set_drain_without_a_selector_changes_nothing():
+def test_post_set_drain_without_a_selector_changes_nothing(data_parser):
     """A set_drain POST that names no TRES is refused, and nothing is resumed.
 
     slurmrestd hands the request to slurmctld without the checks scontrol
@@ -162,7 +165,8 @@ def test_post_set_drain_without_a_selector_changes_nothing():
             break
 
     response = _post_tres(
-        {"name": "cpu", "nodes": [NODE], "action": "set_drain", "reason": "none"}
+        data_parser,
+        {"name": "cpu", "nodes": [NODE], "action": "set_drain", "reason": "none"},
     )
     assert response.status_code >= 400, response.text[:500]
     assert response.json().get("errors"), response.text[:500]
@@ -171,18 +175,18 @@ def test_post_set_drain_without_a_selector_changes_nothing():
     )
 
 
-def test_tres_path_rejects_get():
+def test_tres_path_rejects_get(data_parser):
     """The TRES path accepts POST only."""
     response = requests.get(
-        f"{atf.properties['slurmrestd_url']}/slurm/v0.0.46/tres/",
+        f"{atf.properties['slurmrestd_url']}/slurm/{data_parser.name}/tres/",
         headers=atf.properties["slurmrestd-headers"],
     )
     assert response.status_code >= 400, response.text[:500]
 
 
-def test_node_record_omits_max_drained_tres_when_unset():
+def test_node_record_omits_max_drained_tres_when_unset(data_parser):
     """GET omits max_drained_tres when the node has no limit."""
-    response = atf.request_slurmrestd(f"slurm/v0.0.46/node/{NODE}")
+    response = atf.request_slurmrestd(f"slurm/{data_parser.name}/node/{NODE}")
     assert response.status_code == 200, response.text[:500]
     node = response.json()["nodes"][0]
     assert not node.get("max_drained_tres"), node
@@ -195,9 +199,9 @@ def max_drained_tres_cpu():
     atf.set_node_parameter(NODE, "MaxDrainedTres", None)
 
 
-def test_node_record_reports_max_drained_tres(max_drained_tres_cpu):
+def test_node_record_reports_max_drained_tres(data_parser, max_drained_tres_cpu):
     """GET reports max_drained_tres when the node has a limit."""
-    response = atf.request_slurmrestd(f"slurm/v0.0.46/node/{NODE}")
+    response = atf.request_slurmrestd(f"slurm/{data_parser.name}/node/{NODE}")
     assert response.status_code == 200, response.text[:500]
     node = response.json()["nodes"][0]
     assert node.get("max_drained_tres") == "cpu:1", node
