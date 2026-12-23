@@ -2730,14 +2730,6 @@ try_sched:
 	FREE_NULL_BITMAP(avail_bitmap);
 	FREE_NULL_BITMAP(total_bitmap);
 
-	/* The job is not able to start right now, return a
-	 * value indicating when the job can start */
-	if (!runable_ever && resv_overlap &&
-	    (pick_code != ESLURM_REQUESTED_TOPO_CONFIG_UNAVAILABLE) &&
-	    (pick_code != ESLURM_NOT_SUPPORTED)) {
-		error_code = ESLURM_RESERVATION_BUSY;
-		return error_code;
-	}
 	if (licenses_unavailable) {
 		error_code = ESLURM_LICENSES_UNAVAILABLE;
 	} else if (!runable_ever) {
