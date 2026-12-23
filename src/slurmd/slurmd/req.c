@@ -668,7 +668,8 @@ rwfail:
 fail:
 	FREE_NULL_BUFFER(buffer);
 	xfree(parent_alias);
-	return errno;
+	/* Not all failures set errno */
+	return errno ? errno : SLURM_ERROR;
 }
 
 #if (SLURMSTEPD_MEMCHECK != 1)
