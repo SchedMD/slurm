@@ -329,16 +329,21 @@ extern void tls_handle_decrypt(conmgr_callback_args_t conmgr_args, void *arg)
 	ssize_t read_c = -1;
 	int rc = EINVAL;
 	int try = 0;
+	bool filled = false;
 
 again:
 	slurm_mutex_lock(&mgr.mutex);
 
-	if ((need = get_buf_offset(con->tls_in)) <= 0) {
+	if (((need = get_buf_offset(con->tls_in)) <= 0) && !filled) {
 		log_flag(NET, "%s: [%s] already decrypted all incoming TLS data",
 			 __func__, con->name);
 		slurm_mutex_unlock(&mgr.mutex);
 		return;
 	}
+
+	if (!need)
+		need = BUFFER_START_SIZE;
+	filled = false;
 
 	if (con_flag(con, FLAG_ON_DATA_TRIED) ||
 	    con_flag(con, FLAG_TLS_WAIT_ON_CLOSE)) {
@@ -426,6 +431,17 @@ again:
 		offset = get_buf_offset(con->tls_in);
 
 		slurm_mutex_unlock(&mgr.mutex);
+
+		/*
+		 * tls_g_recv() only stops short of readable once TLS would
+		 * block. Filling buf can leave the rest of a record as
+		 * plaintext inside TLS, which no socket or con->tls_in
+		 * activity will trigger another decrypt for.
+		 */
+		if (read_c == readable) {
+			filled = true;
+			goto again;
+		}
 
 		if (offset) {
 			try++;
