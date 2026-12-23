@@ -1726,7 +1726,7 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 		time_t start_res = time(NULL);
 		resv_rc = job_test_resv(job_ptr, &start_res, false,
 					&resv_bitmap, &resv_exc, &resv_maint,
-					&resv_overlap, true);
+					&resv_overlap, NULL, true);
 		if ((resv_rc == ESLURM_NODES_BUSY) ||
 		    (resv_rc == ESLURM_RESERVATION_MAINT)) {
 			save_avail_node_bitmap = avail_node_bitmap;
@@ -1771,7 +1771,7 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 		 */
 		(void) job_test_resv(job_ptr, &start_res, false, &resv_bitmap,
 				     &resv_exc, &resv_maint, &resv_overlap,
-				     true);
+				     NULL, true);
 		FREE_NULL_BITMAP(resv_bitmap);
 	}
 
@@ -4545,7 +4545,7 @@ static int _build_node_list(job_record_t *job_ptr,
 		time_t start_res = time(NULL);
 		rc = job_test_resv(job_ptr, &start_res, false,
 				   &usable_node_mask, NULL, &resv_maint,
-				   &resv_overlap, true);
+				   &resv_overlap, NULL, true);
 		if (rc != SLURM_SUCCESS) {
 			job_ptr->state_reason = WAIT_RESERVATION;
 			xfree(job_ptr->state_desc);

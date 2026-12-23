@@ -8471,7 +8471,8 @@ static int _foreach_job_test_no_resv(void *x, void *arg)
 
 extern int job_test_resv(job_record_t *job_ptr, time_t *when, bool move_time,
 			 bitstr_t **node_bitmap, resv_exc_t *resv_exc_ptr,
-			 bool *resv_maint, bool *resv_overlap, bool reboot)
+			 bool *resv_maint, bool *resv_overlap,
+			 bitstr_t **job_resv_taken_bitmap, bool reboot)
 {
 	slurmctld_resv_t *resv_ptr = NULL;
 	time_t job_start_time, job_end_time, lic_resv_time;
@@ -8492,6 +8493,8 @@ extern int job_test_resv(job_record_t *job_ptr, time_t *when, bool move_time,
 
 	if (resv_overlap)
 		*resv_overlap = false;
+	if (job_resv_taken_bitmap)
+		*job_resv_taken_bitmap = NULL;
 	*resv_maint = false;
 	job_start_time = *when;
 	job_end_time   = *when + _get_job_duration(job_ptr, reboot);
@@ -8604,6 +8607,9 @@ extern int job_test_resv(job_record_t *job_ptr, time_t *when, bool move_time,
 		args.job_end_time = job_end_time;
 		args.job_start_time = job_start_time;
 
+		if (job_resv_taken_bitmap)
+			*job_resv_taken_bitmap = bit_copy(*node_bitmap);
+
 		/*
 		 * This needs to be an iterator since
 		 * _foreach_job_test_resv_overlap() may eventually call
@@ -8614,6 +8620,9 @@ extern int job_test_resv(job_record_t *job_ptr, time_t *when, bool move_time,
 		while ((res2_ptr = list_next(iter)))
 			_foreach_job_test_resv_overlap(res2_ptr, &args);
 		list_iterator_destroy(iter);
+
+		if (job_resv_taken_bitmap)
+			bit_and_not(*job_resv_taken_bitmap, *node_bitmap);
 
 		if (slurm_conf.debug_flags & DEBUG_FLAG_RESERVATION) {
 			char *nodes = bitmap2node_name(*node_bitmap);

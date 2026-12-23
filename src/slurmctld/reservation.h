@@ -177,6 +177,9 @@ extern int job_test_lic_resv(job_record_t *job_ptr, licenses_id_t id,
  *		      available nodes overlap with an advanced reservation,
  *		      indicates that resources were removed from availability
  *		      to the job
+ * OUT job_resv_taken_bitmap - if not NULL, set to the nodes of the job's
+ *		      reservation that other reservations took from it, caller
+ *		      must free; set to NULL if the job is not in a reservation
  * IN reboot    - true if node reboot required to start job
  * RET	SLURM_SUCCESS if runable now
  *	ESLURM_RESERVATION_ACCESS access to reservation denied
@@ -187,7 +190,8 @@ extern int job_test_lic_resv(job_record_t *job_ptr, licenses_id_t id,
  */
 extern int job_test_resv(job_record_t *job_ptr, time_t *when, bool move_time,
 			 bitstr_t **node_bitmap, resv_exc_t *resv_exc_ptr,
-			 bool *resv_maint, bool *resv_overlap, bool reboot);
+			 bool *resv_maint, bool *resv_overlap,
+			 bitstr_t **job_resv_taken_bitmap, bool reboot);
 
 /*
  * Note that a job is starting or finishing execution. If that job is associated
