@@ -8345,7 +8345,8 @@ static int _foreach_job_test_resv_overlap(void *x, void *arg)
 		log_flag(RESERVATION, "%s: reservation %s overlaps %s with %u nodes",
 			 __func__, resv_ptr->name, res2_ptr->name,
 			 bit_overlap(*args->node_bitmap, steal_bitmap));
-		*args->resv_overlap = true;
+		if (args->resv_overlap)
+			*args->resv_overlap = true;
 		if (res2_ptr->flags & RESERVE_FLAG_MAINT)
 			*args->resv_maint = true;
 		bit_and_not(*args->node_bitmap, steal_bitmap);
@@ -8461,7 +8462,8 @@ static int _foreach_job_test_no_resv(void *x, void *arg)
 	if (!job_ptr->part_ptr ||
 	    bit_overlap_any(job_ptr->part_ptr->node_bitmap,
 			    resv_ptr->node_bitmap)) {
-		*args->resv_overlap = true;
+		if (args->resv_overlap)
+			*args->resv_overlap = true;
 		return 0;
 	}
 	return 0;
@@ -8488,7 +8490,8 @@ extern int job_test_resv(job_record_t *job_ptr, time_t *when, bool move_time,
 		.when = when,
 	};
 
-	*resv_overlap = false;	/* initialize to false */
+	if (resv_overlap)
+		*resv_overlap = false;
 	*resv_maint = false;
 	job_start_time = *when;
 	job_end_time   = *when + _get_job_duration(job_ptr, reboot);
