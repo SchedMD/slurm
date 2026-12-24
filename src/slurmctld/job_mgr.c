@@ -4165,7 +4165,8 @@ static int _foreach_select_nodes_resvs(void *object, void *args)
 	     _select_nodes_base(job_node_select)) == SLURM_SUCCESS) {
 		/* break if success */
 		if ((job_node_select->rc != ESLURM_RESERVATION_NOT_USABLE) &&
-		    (job_node_select->rc != ESLURM_RESERVATION_BUSY)) {
+		    (job_node_select->rc != ESLURM_RESERVATION_BUSY) &&
+		    (job_node_select->rc != ESLURM_NODE_NOT_AVAIL)) {
 			return -1;
 		}
 	}
