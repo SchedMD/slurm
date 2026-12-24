@@ -1709,7 +1709,7 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 	int error_code = SLURM_SUCCESS, i;
 	bitstr_t *feature_bitmap, *accumulate_bitmap = NULL;
 	bitstr_t *save_avail_node_bitmap = NULL, *resv_bitmap = NULL;
-	bitstr_t *save_share_node_bitmap = NULL;
+	bitstr_t *save_share_node_bitmap = NULL, *job_resv_taken_bitmap = NULL;
 	list_t *preemptee_candidates = NULL;
 	bool old_feat_change = false;
 	bool has_xand = false;
@@ -1766,15 +1766,21 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 		time_t start_res = time(NULL);
 		/*
 		 * We do not care about return value.
-		 * We are just interested in resv_exc being filled in
+		 * We are just interested in resv_exc and job_resv_taken_bitmap
+		 * being filled in
 		 */
 		(void) job_test_resv(job_ptr, &start_res, false, &resv_bitmap,
-				     &resv_exc, &resv_maint, NULL, NULL, true);
+				     &resv_exc, &resv_maint, NULL,
+				     &job_resv_taken_bitmap, true);
 		FREE_NULL_BITMAP(resv_bitmap);
 	}
 
 	if (!save_avail_node_bitmap)
 		save_avail_node_bitmap = bit_copy(avail_node_bitmap);
+	if (job_resv_taken_bitmap) {
+		bit_and_not(avail_node_bitmap, job_resv_taken_bitmap);
+		FREE_NULL_BITMAP(job_resv_taken_bitmap);
+	}
 	save_share_node_bitmap = bit_copy(share_node_bitmap);
 	filter_by_node_owner(job_ptr, share_node_bitmap);
 
@@ -4512,12 +4518,12 @@ static int _build_node_list(job_record_t *job_ptr,
 	list_itr_t *config_iterator;
 	int total_cores;
 	job_details_t *detail_ptr = job_ptr->details;
-	bitstr_t *usable_node_mask = NULL;
+	bitstr_t *usable_node_mask = NULL, *job_resv_taken_bitmap = NULL;
 	multi_core_data_t *mc_ptr = detail_ptr->mc_ptr;
 	bitstr_t *tmp_feature;
 	bitstr_t *grp_node_bitmap;
 	bool has_mor = false;
-	bool resv_overlap = false, resv_maint = false;
+	bool resv_maint = false;
 	bitstr_t *node_maps[NM_TYPES] = { NULL, NULL, NULL, NULL, NULL, NULL };
 	bitstr_t *reboot_bitmap = NULL;
 
@@ -4528,9 +4534,11 @@ static int _build_node_list(job_record_t *job_ptr,
 		 * compute nodes yet.
 		 */
 		time_t start_res = time(NULL);
+		bool all_resv_nodes_taken;
+
 		rc = job_test_resv(job_ptr, &start_res, false,
-				   &usable_node_mask, NULL, &resv_maint,
-				   &resv_overlap, NULL, true);
+				   &usable_node_mask, NULL, &resv_maint, NULL,
+				   &job_resv_taken_bitmap, true);
 		if (rc != SLURM_SUCCESS) {
 			job_ptr->state_reason = WAIT_RESERVATION;
 			xfree(job_ptr->state_desc);
@@ -4546,6 +4554,10 @@ static int _build_node_list(job_record_t *job_ptr,
 			}
 			return ESLURM_REQUESTED_NODE_CONFIG_UNAVAILABLE;
 		}
+		all_resv_nodes_taken = (bit_ffs(usable_node_mask) < 0) &&
+				       (bit_ffs(job_resv_taken_bitmap) >= 0);
+		bit_or(usable_node_mask, job_resv_taken_bitmap);
+		FREE_NULL_BITMAP(job_resv_taken_bitmap);
 		if ((detail_ptr->req_node_bitmap) &&
 		    (!bit_super_set(detail_ptr->req_node_bitmap,
 				    usable_node_mask))) {
@@ -4559,7 +4571,7 @@ static int _build_node_list(job_record_t *job_ptr,
 			}
 			return ESLURM_REQUESTED_NODE_CONFIG_UNAVAILABLE;
 		}
-		if (resv_overlap && bit_ffs(usable_node_mask) < 0) {
+		if (all_resv_nodes_taken) {
 			job_ptr->state_reason = WAIT_NODE_NOT_AVAIL;
 			xfree(job_ptr->state_desc);
 			xstrfmtcat(
