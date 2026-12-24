@@ -24,6 +24,7 @@
 #include "src/interfaces/topology.h"
 
 #include "src/slurmctld/locks.h"
+#include "src/slurmctld/reservation.h"
 #include "src/slurmctld/slurmctld.h"
 
 uint32_t slurm_daemon = IS_SLURMCTLD;
