@@ -177,14 +177,13 @@ static int _match_feature(list_t *feature_list, bitstr_t **inactive_bitmap);
 static int _nodes_in_sets(bitstr_t *req_bitmap,
 			  struct node_set * node_set_ptr,
 			  int node_set_size);
-static int _pick_best_nodes(struct node_set *node_set_ptr,
-			    int node_set_size, bitstr_t ** select_bitmap,
-			    job_record_t *job_ptr, part_record_t *part_ptr,
-			    uint32_t min_nodes, uint32_t max_nodes,
-			    uint32_t req_nodes, bool test_only,
-			    list_t *preemptee_candidates,
+static int _pick_best_nodes(struct node_set *node_set_ptr, int node_set_size,
+			    bitstr_t **select_bitmap, job_record_t *job_ptr,
+			    part_record_t *part_ptr, uint32_t min_nodes,
+			    uint32_t max_nodes, uint32_t req_nodes,
+			    bool test_only, list_t *preemptee_candidates,
 			    list_t **preemptee_job_list, bool has_xand,
-			    resv_exc_t *resv_exc_ptr, bool resv_overlap);
+			    resv_exc_t *resv_exc_ptr);
 static void _set_err_msg(bool cpus_ok, bool mem_ok, bool disk_ok,
 			 bool job_mc_ok, char **err_msg);
 static void _set_sched_weight(struct node_set *node_set_ptr);
@@ -1714,7 +1713,7 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 	list_t *preemptee_candidates = NULL;
 	bool old_feat_change = false;
 	bool has_xand = false;
-	bool resv_overlap = false, resv_maint = false;
+	bool resv_maint = false;
 	resv_exc_t resv_exc = { 0 };
 	/*
 	 * Mark nodes reserved for other jobs as off limit for this job.
@@ -1724,9 +1723,9 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 	 */
 	if (job_ptr->resv_name == NULL) {
 		time_t start_res = time(NULL);
-		resv_rc = job_test_resv(job_ptr, &start_res, false,
-					&resv_bitmap, &resv_exc, &resv_maint,
-					&resv_overlap, NULL, true);
+		resv_rc =
+			job_test_resv(job_ptr, &start_res, false, &resv_bitmap,
+				      &resv_exc, &resv_maint, NULL, NULL, true);
 		if ((resv_rc == ESLURM_NODES_BUSY) ||
 		    (resv_rc == ESLURM_RESERVATION_MAINT)) {
 			save_avail_node_bitmap = avail_node_bitmap;
@@ -1770,13 +1769,9 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 		 * We are just interested in resv_exc being filled in
 		 */
 		(void) job_test_resv(job_ptr, &start_res, false, &resv_bitmap,
-				     &resv_exc, &resv_maint, &resv_overlap,
-				     NULL, true);
+				     &resv_exc, &resv_maint, NULL, NULL, true);
 		FREE_NULL_BITMAP(resv_bitmap);
 	}
-
-	if (submission)
-		resv_overlap = false;
 
 	if (!save_avail_node_bitmap)
 		save_avail_node_bitmap = bit_copy(avail_node_bitmap);
@@ -1981,13 +1976,15 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 				qsort(tmp_node_set_ptr, tmp_node_set_size,
 				      sizeof(struct node_set), _sort_node_set);
 			}
-			error_code = _pick_best_nodes(tmp_node_set_ptr,
-					tmp_node_set_size, &feature_bitmap,
-					job_ptr, part_ptr, min_nodes,
-					max_nodes, req_nodes, test_only,
-					preemptee_candidates,
-					preemptee_job_list, false,
-					&resv_exc, resv_overlap);
+			error_code =
+				_pick_best_nodes(tmp_node_set_ptr,
+						 tmp_node_set_size,
+						 &feature_bitmap, job_ptr,
+						 part_ptr, min_nodes, max_nodes,
+						 req_nodes, test_only,
+						 preemptee_candidates,
+						 preemptee_job_list, false,
+						 &resv_exc);
 			job_ptr->details->num_tasks = saved_job_num_tasks;
 			if (job_ptr->details->pn_min_memory) {
 				if (job_ptr->details->pn_min_memory <
@@ -2098,10 +2095,11 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 	if (error_code == SLURM_SUCCESS) {
 		FREE_NULL_LIST(*preemptee_job_list);
 		error_code = _pick_best_nodes(node_set_ptr, node_set_size,
-				select_bitmap, job_ptr, part_ptr, min_nodes,
-				max_nodes, req_nodes, test_only,
-				preemptee_candidates, preemptee_job_list,
-				has_xand, &resv_exc, resv_overlap);
+					      select_bitmap, job_ptr, part_ptr,
+					      min_nodes, max_nodes, req_nodes,
+					      test_only, preemptee_candidates,
+					      preemptee_job_list, has_xand,
+					      &resv_exc);
 	}
 
 	if ((resv_rc == ESLURM_RESERVATION_MAINT) &&
@@ -2200,7 +2198,6 @@ static int _foreach_bit_or_cond(void *x, void *arg)
  *	NULL on first entry
  * IN has_xand - set of the constraint list includes XAND operators *and*
  *		 we have already satisfied them all
- * in resv_overlap - designated reservation overlaps another reservation
  * RET SLURM_SUCCESS on success,
  *	ESLURM_NODES_BUSY if request can not be satisfied now,
  *	ESLURM_REQUESTED_NODE_CONFIG_UNAVAILABLE if request can never
@@ -2208,7 +2205,6 @@ static int _foreach_bit_or_cond(void *x, void *arg)
  *	ESLURM_REQUESTED_PART_CONFIG_UNAVAILABLE if the job can not be
  *	initiated until the partition's configuration changes or
  *	ESLURM_NODE_NOT_AVAIL if required nodes are DOWN or DRAINED
- *	ESLURM_RESERVATION_BUSY if requested reservation overlaps another
  * NOTE: the caller must FREE_NULL_BITMAP memory pointed to by select_bitmap
  * Notes: The algorithm is
  *	1) If required node list is specified, determine implicitly required
@@ -2231,7 +2227,7 @@ static int _pick_best_nodes(struct node_set *node_set_ptr, int node_set_size,
 			    uint32_t max_nodes, uint32_t req_nodes,
 			    bool test_only, list_t *preemptee_candidates,
 			    list_t **preemptee_job_list, bool has_xand,
-			    resv_exc_t *resv_exc_ptr, bool resv_overlap)
+			    resv_exc_t *resv_exc_ptr)
 {
 	int error_code = SLURM_SUCCESS, i, j, pick_code = SLURM_SUCCESS;
 	int total_nodes = 0, avail_nodes = 0;
