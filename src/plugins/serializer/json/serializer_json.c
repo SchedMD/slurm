@@ -292,11 +292,12 @@ extern int serialize_p_data_to_string(char **dest, size_t *length, data_t *src,
 
 	/* string will die with jobj */
 	*dest = xstrdup(json_object_to_json_string_ext(jobj, jflags));
+	json_object_put(jobj);
+	if (!*dest)
+		return ESLURM_DATA_CONV_FAILED;
+
 	if (length)
 		*length = strlen(*dest);
-
-	/* put is equiv to free() */
-	json_object_put(jobj);
 
 	return SLURM_SUCCESS;
 }
