@@ -95,6 +95,7 @@ AC_DEFUN([AX_LIB_HDF5], [
 AC_REQUIRE([AC_PROG_SED])
 AC_REQUIRE([AC_PROG_AWK])
 AC_REQUIRE([AC_PROG_GREP])
+AC_REQUIRE([PKG_PROG_PKG_CONFIG])
 
 dnl Check first argument is one of the recognized values.
 dnl Fail eagerly if is incorrect as this simplifies case statements below.
@@ -184,13 +185,14 @@ HDF5 support is being disabled (equivalent to --with-hdf5=no).
         with_hdf5="no"
         with_hdf5_fortran="no"
     else
-        dnl Get the h5cc output
-        HDF5_SHOW=$(eval $H5CC -show)
-
-        dnl Get the actual compiler used
-        HDF5_CC=$(eval $H5CC -show | head -n 1 | $AWK '{print $[]1}')
-        if test "$HDF5_CC" = "ccache"; then
-            HDF5_CC=$(eval $H5CC -show | head -n 1 | $AWK '{print $[]2}')
+        dnl Get the h5cc output and the actual compiler used.
+        if HDF5_SHOW=$("$H5CC" -show) && test -n "$HDF5_SHOW"; then
+            HDF5_CC=$(printf '%s\n' "$HDF5_SHOW" | head -n 1 | $AWK '{print $[]1}')
+            if test "$HDF5_CC" = "ccache"; then
+                HDF5_CC=$(printf '%s\n' "$HDF5_SHOW" | head -n 1 | $AWK '{print $[]2}')
+            fi
+        else
+            HDF5_SHOW=""
         fi
 
         dnl h5cc provides both AM_ and non-AM_ options
@@ -218,6 +220,18 @@ HDF5 support is being disabled (equivalent to --with-hdf5=no).
         HDF5_tmp_inst=$(eval $H5CC -showconfig \
             | $GREP 'Installation point:' \
             | $AWK '{print $[]NF}' )
+
+        dnl Some serial HDF5 wrappers do not implement -show.
+        dnl Only use pkg-config if its metadata matches the selected wrapper.
+        if test -z "$HDF5_CC" && test "$HDF5_TYPE" = "serial" &&
+           test -n "$PKG_CONFIG" && test -n "$HDF5_tmp_inst" &&
+           test -n "$HDF5_VERSION" &&
+           $PKG_CONFIG --exists hdf5 &&
+           test "$($PKG_CONFIG --variable=prefix hdf5)" = "$HDF5_tmp_inst" &&
+           test "$($PKG_CONFIG --modversion hdf5)" = "$HDF5_VERSION" &&
+           HDF5_SHOW=$($PKG_CONFIG --cflags --libs hdf5); then
+            HDF5_CC=$CC
+        fi
 
         dnl Add this to the CPPFLAGS
         HDF5_CPPFLAGS="-I${HDF5_tmp_inst}/include"
@@ -288,8 +302,22 @@ HDF5 support is being disabled (equivalent to --with-hdf5=no).
             with_hdf5_fortran="yes"
             AC_SUBST([H5FC])
 
-            dnl Again, pry any remaining -Idir/-Ldir from compiler wrapper
-            for arg in `$H5FC -show`
+            dnl Again, pry any remaining -Idir/-Ldir from compiler wrapper.
+            if HDF5_FSHOW=$("$H5FC" -show) && test -n "$HDF5_FSHOW"; then
+                :
+            elif test "$HDF5_TYPE" = "serial" &&
+                 test -n "$PKG_CONFIG" && test -n "$HDF5_tmp_inst" &&
+                 test -n "$HDF5_VERSION" &&
+                 $PKG_CONFIG --exists hdf5_fortran &&
+                 test "$($PKG_CONFIG --variable=prefix hdf5_fortran)" = "$HDF5_tmp_inst" &&
+                 test "$($PKG_CONFIG --modversion hdf5_fortran)" = "$HDF5_VERSION" &&
+                 HDF5_FSHOW=$($PKG_CONFIG --cflags --libs hdf5_fortran); then
+                :
+            else
+                HDF5_FSHOW=""
+                with_hdf5_fortran="no"
+            fi
+            for arg in $HDF5_FSHOW
             do
               case "$arg" in #(
                 -I*) echo $HDF5_FFLAGS | $GREP -e "$arg" >/dev/null \
