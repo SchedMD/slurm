@@ -3177,7 +3177,8 @@ TRY_LATER:
 			job_ptr->time_limit = orig_time_limit;
 		/* Determine impact of any advance reservations */
 		j = job_test_resv(job_ptr, &start_res, true, &avail_bitmap,
-				  &resv_exc, &resv_maint, &resv_overlap, false);
+				  &resv_exc, &resv_maint, &resv_overlap, NULL,
+				  false);
 		if (j != SLURM_SUCCESS) {
 			log_flag(BACKFILL, "%pJ reservation defer",
 				 job_ptr);
@@ -3411,7 +3412,8 @@ later_start_set:
 			resv_end = 0;
 			j = job_test_resv(job_ptr, &start_res, false,
 					  &tmp_node_bitmap, &tmp_resv_exc,
-					  &resv_maint, &resv_overlap, true);
+					  &resv_maint, &resv_overlap, NULL,
+					  true);
 			if ((qos_flags & QOS_FLAG_NO_RESERVE) &&
 					    slurm_conf.preempt_mode)
 				job_ptr->time_limit = time_limit;
@@ -4109,8 +4111,7 @@ static int _start_job(job_record_t *job_ptr, bitstr_t *resv_bitmap,
 		job_ptr->details->exc_node_bitmap = bit_copy(resv_bitmap);
 	if (job_ptr->array_recs)
 		is_job_array_head = true;
-	rc = select_nodes(&job_node_select, false, false,
-			  SLURMDB_JOB_FLAG_BACKFILL);
+	rc = select_nodes(&job_node_select, false, SLURMDB_JOB_FLAG_BACKFILL);
 
 	if (is_job_array_head && job_ptr->details) {
 		job_record_t *base_job_ptr;
@@ -4868,7 +4869,8 @@ static int _foreach_het_job_start_now(void *x, void *arg)
 	 * Identify the nodes which this job can use
 	 */
 	args->rc = job_test_resv(job_ptr, &start_res, true, &avail_bitmap,
-				 &resv_exc, &resv_maint, &resv_overlap, false);
+				 &resv_exc, &resv_maint, &resv_overlap, NULL,
+				 false);
 	reservation_delete_resv_exc_parts(&resv_exc);
 	if (args->rc != SLURM_SUCCESS) {
 		error("%pJ failed to start due to reservation", job_ptr);

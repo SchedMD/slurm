@@ -177,14 +177,13 @@ static int _match_feature(list_t *feature_list, bitstr_t **inactive_bitmap);
 static int _nodes_in_sets(bitstr_t *req_bitmap,
 			  struct node_set * node_set_ptr,
 			  int node_set_size);
-static int _pick_best_nodes(struct node_set *node_set_ptr,
-			    int node_set_size, bitstr_t ** select_bitmap,
-			    job_record_t *job_ptr, part_record_t *part_ptr,
-			    uint32_t min_nodes, uint32_t max_nodes,
-			    uint32_t req_nodes, bool test_only,
-			    list_t *preemptee_candidates,
+static int _pick_best_nodes(struct node_set *node_set_ptr, int node_set_size,
+			    bitstr_t **select_bitmap, job_record_t *job_ptr,
+			    part_record_t *part_ptr, uint32_t min_nodes,
+			    uint32_t max_nodes, uint32_t req_nodes,
+			    bool test_only, list_t *preemptee_candidates,
 			    list_t **preemptee_job_list, bool has_xand,
-			    resv_exc_t *resv_exc_ptr, bool resv_overlap);
+			    resv_exc_t *resv_exc_ptr);
 static void _set_err_msg(bool cpus_ok, bool mem_ok, bool disk_ok,
 			 bool job_mc_ok, char **err_msg);
 static void _set_sched_weight(struct node_set *node_set_ptr);
@@ -1698,7 +1697,7 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 			     part_record_t *part_ptr, uint32_t min_nodes,
 			     uint32_t max_nodes, uint32_t req_nodes,
 			     bool test_only, list_t **preemptee_job_list,
-			     bool can_reboot, bool submission)
+			     bool can_reboot)
 {
 	uint32_t saved_min_nodes, saved_job_min_nodes, saved_job_num_tasks;
 	bitstr_t *saved_req_node_bitmap = NULL;
@@ -1710,11 +1709,11 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 	int error_code = SLURM_SUCCESS, i;
 	bitstr_t *feature_bitmap, *accumulate_bitmap = NULL;
 	bitstr_t *save_avail_node_bitmap = NULL, *resv_bitmap = NULL;
-	bitstr_t *save_share_node_bitmap = NULL;
+	bitstr_t *save_share_node_bitmap = NULL, *job_resv_taken_bitmap = NULL;
 	list_t *preemptee_candidates = NULL;
 	bool old_feat_change = false;
 	bool has_xand = false;
-	bool resv_overlap = false, resv_maint = false;
+	bool resv_maint = false;
 	resv_exc_t resv_exc = { 0 };
 	/*
 	 * Mark nodes reserved for other jobs as off limit for this job.
@@ -1724,9 +1723,9 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 	 */
 	if (job_ptr->resv_name == NULL) {
 		time_t start_res = time(NULL);
-		resv_rc = job_test_resv(job_ptr, &start_res, false,
-					&resv_bitmap, &resv_exc, &resv_maint,
-					&resv_overlap, true);
+		resv_rc =
+			job_test_resv(job_ptr, &start_res, false, &resv_bitmap,
+				      &resv_exc, &resv_maint, NULL, NULL, true);
 		if ((resv_rc == ESLURM_NODES_BUSY) ||
 		    (resv_rc == ESLURM_RESERVATION_MAINT)) {
 			save_avail_node_bitmap = avail_node_bitmap;
@@ -1767,19 +1766,21 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 		time_t start_res = time(NULL);
 		/*
 		 * We do not care about return value.
-		 * We are just interested in resv_exc being filled in
+		 * We are just interested in resv_exc and job_resv_taken_bitmap
+		 * being filled in
 		 */
 		(void) job_test_resv(job_ptr, &start_res, false, &resv_bitmap,
-				     &resv_exc, &resv_maint, &resv_overlap,
-				     true);
+				     &resv_exc, &resv_maint, NULL,
+				     &job_resv_taken_bitmap, true);
 		FREE_NULL_BITMAP(resv_bitmap);
 	}
 
-	if (submission)
-		resv_overlap = false;
-
 	if (!save_avail_node_bitmap)
 		save_avail_node_bitmap = bit_copy(avail_node_bitmap);
+	if (job_resv_taken_bitmap) {
+		bit_and_not(avail_node_bitmap, job_resv_taken_bitmap);
+		FREE_NULL_BITMAP(job_resv_taken_bitmap);
+	}
 	save_share_node_bitmap = bit_copy(share_node_bitmap);
 	filter_by_node_owner(job_ptr, share_node_bitmap);
 
@@ -1872,11 +1873,6 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 				continue;
 			}
 			tmp_node_set_size = 0;
-			/*
-			 * _pick_best_nodes() is destructive of the node_set
-			 * data structure, so we need to make a copy and then
-			 * purge it
-			 */
 			for (i = 0; i < node_set_size; i++) {
 				if (!bit_overlap_any(node_set_ptr[i].my_bitmap,
 						     work_bitmap))
@@ -1986,13 +1982,15 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 				qsort(tmp_node_set_ptr, tmp_node_set_size,
 				      sizeof(struct node_set), _sort_node_set);
 			}
-			error_code = _pick_best_nodes(tmp_node_set_ptr,
-					tmp_node_set_size, &feature_bitmap,
-					job_ptr, part_ptr, min_nodes,
-					max_nodes, req_nodes, test_only,
-					preemptee_candidates,
-					preemptee_job_list, false,
-					&resv_exc, resv_overlap);
+			error_code =
+				_pick_best_nodes(tmp_node_set_ptr,
+						 tmp_node_set_size,
+						 &feature_bitmap, job_ptr,
+						 part_ptr, min_nodes, max_nodes,
+						 req_nodes, test_only,
+						 preemptee_candidates,
+						 preemptee_job_list, false,
+						 &resv_exc);
 			job_ptr->details->num_tasks = saved_job_num_tasks;
 			if (job_ptr->details->pn_min_memory) {
 				if (job_ptr->details->pn_min_memory <
@@ -2103,10 +2101,11 @@ static int _get_req_features(struct node_set *node_set_ptr, int node_set_size,
 	if (error_code == SLURM_SUCCESS) {
 		FREE_NULL_LIST(*preemptee_job_list);
 		error_code = _pick_best_nodes(node_set_ptr, node_set_size,
-				select_bitmap, job_ptr, part_ptr, min_nodes,
-				max_nodes, req_nodes, test_only,
-				preemptee_candidates, preemptee_job_list,
-				has_xand, &resv_exc, resv_overlap);
+					      select_bitmap, job_ptr, part_ptr,
+					      min_nodes, max_nodes, req_nodes,
+					      test_only, preemptee_candidates,
+					      preemptee_job_list, has_xand,
+					      &resv_exc);
 	}
 
 	if ((resv_rc == ESLURM_RESERVATION_MAINT) &&
@@ -2205,7 +2204,6 @@ static int _foreach_bit_or_cond(void *x, void *arg)
  *	NULL on first entry
  * IN has_xand - set of the constraint list includes XAND operators *and*
  *		 we have already satisfied them all
- * in resv_overlap - designated reservation overlaps another reservation
  * RET SLURM_SUCCESS on success,
  *	ESLURM_NODES_BUSY if request can not be satisfied now,
  *	ESLURM_REQUESTED_NODE_CONFIG_UNAVAILABLE if request can never
@@ -2213,7 +2211,6 @@ static int _foreach_bit_or_cond(void *x, void *arg)
  *	ESLURM_REQUESTED_PART_CONFIG_UNAVAILABLE if the job can not be
  *	initiated until the partition's configuration changes or
  *	ESLURM_NODE_NOT_AVAIL if required nodes are DOWN or DRAINED
- *	ESLURM_RESERVATION_BUSY if requested reservation overlaps another
  * NOTE: the caller must FREE_NULL_BITMAP memory pointed to by select_bitmap
  * Notes: The algorithm is
  *	1) If required node list is specified, determine implicitly required
@@ -2236,7 +2233,7 @@ static int _pick_best_nodes(struct node_set *node_set_ptr, int node_set_size,
 			    uint32_t max_nodes, uint32_t req_nodes,
 			    bool test_only, list_t *preemptee_candidates,
 			    list_t **preemptee_job_list, bool has_xand,
-			    resv_exc_t *resv_exc_ptr, bool resv_overlap)
+			    resv_exc_t *resv_exc_ptr)
 {
 	int error_code = SLURM_SUCCESS, i, j, pick_code = SLURM_SUCCESS;
 	int total_nodes = 0, avail_nodes = 0;
@@ -2446,6 +2443,8 @@ static int _pick_best_nodes(struct node_set *node_set_ptr, int node_set_size,
 		}
 		for (i = 0; i < node_set_size; i++) {
 			int count1 = 0, count2 = 0;
+			bitstr_t *set_bitmap;
+
 			if (!has_xand &&
 			    !bit_test(node_set_ptr[i].feature_bits, j)) {
 				if ((i+1) < node_set_size || !avail_bitmap)
@@ -2462,36 +2461,30 @@ static int _pick_best_nodes(struct node_set *node_set_ptr, int node_set_size,
 						node_set_ptr[i].my_bitmap);
 			}
 
+			set_bitmap = bit_copy(node_set_ptr[i].my_bitmap);
 			if ((node_set_ptr[i].flags & NODE_SET_REBOOT)) {
 				/* Node reboot required */
-				count1 = bit_set_count(node_set_ptr[i].
-						       my_bitmap);
-				bit_and(node_set_ptr[i].my_bitmap,
-					idle_node_bitmap);
+				count1 = bit_set_count(set_bitmap);
+				bit_and(set_bitmap, idle_node_bitmap);
 				/*
 				 * Powered up cloud nodes can't be rebooted to
 				 * get new features. Must be powered down first.
 				 */
-				bit_and_not(node_set_ptr[i].my_bitmap,
-					    cloud_node_bitmap);
-				count2 = bit_set_count(node_set_ptr[i].
-						       my_bitmap);
+				bit_and_not(set_bitmap, cloud_node_bitmap);
+				count2 = bit_set_count(set_bitmap);
 				if (count1 != count2)
 					nodes_busy = true;
 			}
 
-			bit_and(node_set_ptr[i].my_bitmap, avail_node_bitmap);
+			bit_and(set_bitmap, avail_node_bitmap);
 			if (!nodes_busy) {
-				count1 = bit_set_count(node_set_ptr[i].
-						       my_bitmap);
+				count1 = bit_set_count(set_bitmap);
 			}
 			if (!preempt_flag) {
 				if (shared) {
-					bit_and(node_set_ptr[i].my_bitmap,
-						share_node_bitmap);
+					bit_and(set_bitmap, share_node_bitmap);
 				} else {
-					bit_and(node_set_ptr[i].my_bitmap,
-						idle_node_bitmap);
+					bit_and(set_bitmap, idle_node_bitmap);
 				}
 			}
 
@@ -2501,27 +2494,24 @@ static int _pick_best_nodes(struct node_set *node_set_ptr, int node_set_size,
 			 * requeue enabled is waiting for additional epilog
 			 * completions before deciding to requeue or not.
 			 */
-			bit_and_not(node_set_ptr[i].my_bitmap, cg_node_bitmap);
+			bit_and_not(set_bitmap, cg_node_bitmap);
 
 			/*
 			 * We must skip the node *only* in the case it is
 			 * rebooted with ASAP flag.
 			 */
-			bit_and_not(node_set_ptr[i].my_bitmap,
-				    asap_node_bitmap);
+			bit_and_not(set_bitmap, asap_node_bitmap);
 
 			if (!nodes_busy) {
-				count2 = bit_set_count(node_set_ptr[i].
-						       my_bitmap);
+				count2 = bit_set_count(set_bitmap);
 				if (count1 != count2)
 					nodes_busy = true;
 			}
 			if (avail_bitmap) {
-				bit_or(avail_bitmap,
-				       node_set_ptr[i].my_bitmap);
+				bit_or(avail_bitmap, set_bitmap);
+				FREE_NULL_BITMAP(set_bitmap);
 			} else {
-				avail_bitmap = bit_copy(node_set_ptr[i].
-							my_bitmap);
+				avail_bitmap = set_bitmap;
 			}
 
 			tried_sched = false;	/* need to test these nodes */
@@ -2742,14 +2732,6 @@ try_sched:
 	FREE_NULL_BITMAP(avail_bitmap);
 	FREE_NULL_BITMAP(total_bitmap);
 
-	/* The job is not able to start right now, return a
-	 * value indicating when the job can start */
-	if (!runable_ever && resv_overlap &&
-	    (pick_code != ESLURM_REQUESTED_TOPO_CONFIG_UNAVAILABLE) &&
-	    (pick_code != ESLURM_NOT_SUPPORTED)) {
-		error_code = ESLURM_RESERVATION_BUSY;
-		return error_code;
-	}
 	if (licenses_unavailable) {
 		error_code = ESLURM_LICENSES_UNAVAILABLE;
 	} else if (!runable_ever) {
@@ -3164,7 +3146,6 @@ static int _get_resv_mpi_ports(job_record_t *job_ptr,
  * IN select_node_bitmap - bitmap of nodes to be used for the
  *	job's resource allocation (not returned if NULL), caller
  *	must free
- * IN submission - if set ignore reservations
  * IN scheduler_type - which scheduler is calling this
  *      (i.e. SLURMDB_JOB_FLAG_BACKFILL, SLURMDB_JOB_FLAG_SCHED, etc)
  * OUT job_node_select->bf_preempt_select - for SLURMDB_JOB_FLAG_BACKFILL
@@ -3182,8 +3163,7 @@ static int _get_resv_mpi_ports(job_record_t *job_ptr,
  *	   the request, (e.g. best-fit or other criterion)
  *	3) Call allocate_nodes() to perform the actual allocation
  */
-extern int select_nodes(job_node_select_t *job_node_select,
-			bool test_only,	bool submission,
+extern int select_nodes(job_node_select_t *job_node_select, bool test_only,
 			uint32_t scheduler_type)
 {
 	int bb, error_code = SLURM_SUCCESS, i, node_set_size = 0;
@@ -3363,8 +3343,7 @@ extern int select_nodes(job_node_select_t *job_node_select,
 					       &select_bitmap, job_ptr,
 					       part_ptr, min_nodes, max_nodes,
 					       req_nodes, test_only,
-					       &preemptee_job_list, can_reboot,
-					       submission);
+					       &preemptee_job_list, can_reboot);
 	}
 
 	/* Set this guess here to give the user tools an idea
@@ -4539,12 +4518,12 @@ static int _build_node_list(job_record_t *job_ptr,
 	list_itr_t *config_iterator;
 	int total_cores;
 	job_details_t *detail_ptr = job_ptr->details;
-	bitstr_t *usable_node_mask = NULL;
+	bitstr_t *usable_node_mask = NULL, *job_resv_taken_bitmap = NULL;
 	multi_core_data_t *mc_ptr = detail_ptr->mc_ptr;
 	bitstr_t *tmp_feature;
 	bitstr_t *grp_node_bitmap;
 	bool has_mor = false;
-	bool resv_overlap = false, resv_maint = false;
+	bool resv_maint = false;
 	bitstr_t *node_maps[NM_TYPES] = { NULL, NULL, NULL, NULL, NULL, NULL };
 	bitstr_t *reboot_bitmap = NULL;
 
@@ -4555,9 +4534,11 @@ static int _build_node_list(job_record_t *job_ptr,
 		 * compute nodes yet.
 		 */
 		time_t start_res = time(NULL);
+		bool all_resv_nodes_taken;
+
 		rc = job_test_resv(job_ptr, &start_res, false,
-				   &usable_node_mask, NULL, &resv_maint,
-				   &resv_overlap, true);
+				   &usable_node_mask, NULL, &resv_maint, NULL,
+				   &job_resv_taken_bitmap, true);
 		if (rc != SLURM_SUCCESS) {
 			job_ptr->state_reason = WAIT_RESERVATION;
 			xfree(job_ptr->state_desc);
@@ -4573,6 +4554,10 @@ static int _build_node_list(job_record_t *job_ptr,
 			}
 			return ESLURM_REQUESTED_NODE_CONFIG_UNAVAILABLE;
 		}
+		all_resv_nodes_taken = (bit_ffs(usable_node_mask) < 0) &&
+				       (bit_ffs(job_resv_taken_bitmap) >= 0);
+		bit_or(usable_node_mask, job_resv_taken_bitmap);
+		FREE_NULL_BITMAP(job_resv_taken_bitmap);
 		if ((detail_ptr->req_node_bitmap) &&
 		    (!bit_super_set(detail_ptr->req_node_bitmap,
 				    usable_node_mask))) {
@@ -4586,7 +4571,7 @@ static int _build_node_list(job_record_t *job_ptr,
 			}
 			return ESLURM_REQUESTED_NODE_CONFIG_UNAVAILABLE;
 		}
-		if (resv_overlap && bit_ffs(usable_node_mask) < 0) {
+		if (all_resv_nodes_taken) {
 			job_ptr->state_reason = WAIT_NODE_NOT_AVAIL;
 			xfree(job_ptr->state_desc);
 			xstrfmtcat(

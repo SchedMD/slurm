@@ -90,9 +90,16 @@ def assert_node_off_limits(sbatch_args, node):
 
     job = int(re.search(r"Submitted \S+ job (\d+)", result["stdout"]).group(1))
     atf.properties["submitted-jobs"].append(job)
-    assert atf.wait_for_job_state(
-        job, "PENDING", desired_reason="Resources"
-    ), f"job {job} was allowed to take {node}"
+    kept_off_node = False
+    for _ in atf.timer():
+        job_info = atf.get_job(job, quiet=True)
+        if job_info["JobState"] == "PENDING" and (
+            job_info["Reason"] == "Resources"
+            or job_info["Reason"].startswith("ReqNodeNotAvail")
+        ):
+            kept_off_node = True
+            break
+    assert kept_off_node, f"job {job} was allowed to take {node}"
 
 
 def create_resv(name, nodelist=None, flags=None, tres=None, licenses=None):

@@ -190,7 +190,7 @@ static void _compute_start_times(void)
 		}
 
 		j = job_test_resv(job_ptr, &now, true, &avail_bitmap, &resv_exc,
-				  &resv_maint, &resv_overlap, false);
+				  &resv_maint, &resv_overlap, NULL, false);
 		if (j != SLURM_SUCCESS) {
 			FREE_NULL_BITMAP(avail_bitmap);
 			reservation_delete_resv_exc_parts(&resv_exc);

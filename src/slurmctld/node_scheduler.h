@@ -134,7 +134,6 @@ extern void re_kill_job(job_record_t *job_ptr);
  * IN job_node_select - pointer with at least a pointer to the job record
  * IN test_only - if set do not allocate nodes, just confirm they
  *	could be allocated now
- * IN submission - if set ignore reservations
  * IN scheduler_type - which scheduler is calling this
  *      (i.e. SLURMDB_JOB_FLAG_BACKFILL, SLURMDB_JOB_FLAG_SCHED, etc)
  * OUT job_node_select->bf_preempt_select - for SLURMDB_JOB_FLAG_BACKFILL
@@ -152,8 +151,7 @@ extern void re_kill_job(job_record_t *job_ptr);
  *	   the request, (e.g. best-fit or other criterion)
  *	3) Call allocate_nodes() to perform the actual allocation
  */
-extern int select_nodes(job_node_select_t *job_node_select,
-			bool test_only,	bool submission,
+extern int select_nodes(job_node_select_t *job_node_select, bool test_only,
 			uint32_t scheduler_type);
 
 /*

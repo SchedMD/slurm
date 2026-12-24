@@ -1789,8 +1789,7 @@ next_task:
 		}
 
 		job_node_select.job_ptr = job_ptr;
-		error_code = select_nodes(&job_node_select,
-					  false, false,
+		error_code = select_nodes(&job_node_select, false,
 					  SLURMDB_JOB_FLAG_SCHED);
 
 		if (error_code == SLURM_SUCCESS) {
@@ -4546,7 +4545,7 @@ static int _foreach_job_start_data_part(void *x, void *arg)
 		start_res = job_start_data->now;
 
 	rc2 = job_test_resv(job_ptr, &start_res, true, &resv_bitmap, &resv_exc,
-			    &resv_maint, &resv_overlap, false);
+			    &resv_maint, &resv_overlap, NULL, false);
 	if (rc2 != SLURM_SUCCESS) {
 		FREE_NULL_BITMAP(avail_bitmap);
 		reservation_delete_resv_exc_parts(&resv_exc);
