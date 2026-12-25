@@ -3427,7 +3427,14 @@ extern int job_record_unpack(job_record_t **out,
 		safe_unpack32(&job_ptr->total_nodes, buffer);
 		safe_unpack32(&job_ptr->cpu_cnt, buffer);
 		safe_unpack64(&job_ptr->db_index, buffer);
-		job_ptr->step_id.sluid = job_ptr->db_index;
+		/*
+		 * NO_VAL64 is not a valid database index, but is treated as a
+		 * valid SLUID by the duplicate check. Leave the initialized
+		 * SLUID at zero for these jobs so they are excluded from the
+		 * SLUID hash.
+		 */
+		if (job_ptr->db_index != NO_VAL64)
+			job_ptr->step_id.sluid = job_ptr->db_index;
 		safe_unpack32(&job_ptr->resv_id, buffer);
 		safe_unpack32(&job_ptr->next_step_id, buffer);
 		safe_unpack32(&job_ptr->qos_id, buffer);
@@ -3587,7 +3594,14 @@ extern int job_record_unpack(job_record_t **out,
 		safe_unpack32(&job_ptr->total_nodes, buffer);
 		safe_unpack32(&job_ptr->cpu_cnt, buffer);
 		safe_unpack64(&job_ptr->db_index, buffer);
-		job_ptr->step_id.sluid = job_ptr->db_index;
+		/*
+		 * NO_VAL64 is not a valid database index, but is treated as a
+		 * valid SLUID by the duplicate check. Leave the initialized
+		 * SLUID at zero for these jobs so they are excluded from the
+		 * SLUID hash.
+		 */
+		if (job_ptr->db_index != NO_VAL64)
+			job_ptr->step_id.sluid = job_ptr->db_index;
 		safe_unpack32(&job_ptr->resv_id, buffer);
 		safe_unpack32(&job_ptr->next_step_id, buffer);
 		safe_unpack32(&job_ptr->qos_id, buffer);
@@ -3764,7 +3778,14 @@ extern int job_record_unpack(job_record_t **out,
 		safe_unpack32(&job_ptr->exit_code, buffer);
 		safe_unpack32(&job_ptr->derived_ec, buffer);
 		safe_unpack64(&job_ptr->db_index, buffer);
-		job_ptr->step_id.sluid = job_ptr->db_index;
+		/*
+		 * NO_VAL64 is not a valid database index, but is treated as a
+		 * valid SLUID by the duplicate check. Leave the initialized
+		 * SLUID at zero for these jobs so they are excluded from the
+		 * SLUID hash.
+		 */
+		if (job_ptr->db_index != NO_VAL64)
+			job_ptr->step_id.sluid = job_ptr->db_index;
 		safe_unpack32(&job_ptr->resv_id, buffer);
 		safe_unpack32(&job_ptr->next_step_id, buffer);
 		safe_unpack32(&job_ptr->het_job_id, buffer);
