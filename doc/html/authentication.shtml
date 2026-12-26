@@ -26,8 +26,14 @@ have a shared cryptographic key.</p>
 
 <ol>
 <li>MUNGE requires that there be a shared key on the machines running
-slurmctld, slurmdbd and the nodes. You can create a key file by entering your
-own text or by generating random data:
+slurmctld, slurmdbd and the nodes. MUNGE 0.5.14 and later include the
+<b>mungekey</b> command for creating it. Run it as the "munge" user so that the
+key file gets the correct ownership and permissions:
+<pre>
+sudo -u munge mungekey --verbose
+</pre>
+With older versions of MUNGE you can create a key file by entering your own text
+or by generating random data:
 <pre>
 dd if=/dev/random of=/etc/munge/munge.key bs=1024 count=1
 </pre>
