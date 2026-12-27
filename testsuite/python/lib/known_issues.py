@@ -832,22 +832,35 @@ def classify_failure(failure, report):
                 # TODO: Add version when i50980 is fixed
                 return KNOWN, reason
 
-    reason = "Issue 51031 (!4273): Node events in the same second may be lost. Fixed in 26.11."
+    reason = "Issue 51031 (!4273): slurmdbd may lose node events in the same second, or book 1s of down time on a node update. Fixed in 26.11."
     component = "sbin/slurmdbd"
-    if not is_coredump and re.search(
-        r"sacctmgr\b.*\b(show|list)\s+events?\b", test_log, re.IGNORECASE
-    ):
-        inserted = set()
-        lost = []
-        for node, event_time in re.findall(
-            r"DBD_NODE_STATE_(?:DOWN|TRES_DRAIN): NODE:(\S+) .* TIME:(\d+)",
-            atf.get_log("slurmdbd"),
+    if not is_coredump:
+        dbd_log = atf.get_log("slurmdbd")
+        found = []
+        # The test read the node events, and a node had two events in the
+        # same second, so only one of them was kept
+        if re.search(r"sacctmgr\b.*\b(show|list)\s+events?\b", test_log, re.I):
+            inserted = set()
+            for node, event_time in re.findall(
+                r"DBD_NODE_STATE_(?:DOWN|TRES_DRAIN): NODE:(\S+) .* TIME:(\d+)",
+                dbd_log,
+            ):
+                if (node, event_time) in inserted:
+                    found.append(f"{node}@{event_time}")
+                inserted.add((node, event_time))
+        # The failure is about a node updated right at a second boundary: the
+        # down/up pair synthesized for a node without events takes a time(NULL)
+        # each, so they may be 1s apart
+        for stamp, node in re.findall(
+            r"^\[(\S+)\] debug2: DBD_NODE_STATE_UPDATE: NODE:(\S+)", dbd_log, re.M
         ):
-            if (node, event_time) in inserted:
-                lost.append(f"{node}@{event_time}")
-            inserted.add((node, event_time))
-        if lost:
-            logging.warning(f"{reason}: {','.join(lost)}")
+            ms = int(stamp.rsplit(".", 1)[1])
+            if (ms <= 10 or ms >= 990) and re.search(
+                rf"\b{re.escape(node)}\b", failure
+            ):
+                found.append(f"{node} updated at {stamp}")
+        if found:
+            logging.warning(f"{reason}: {','.join(found)}")
             if atf.get_version(component) >= (26, 11):
                 return FIXED, reason
             else:
