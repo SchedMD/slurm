@@ -94,8 +94,12 @@ def run_sacct(job_ids, options=""):
 
 @pytest.mark.xfail(
     atf.get_version("sbin/slurmctld") < (25, 11)
-    and atf.get_version("sbin/slurmdbd") >= (25, 11),
-    reason="Issue 51557: slurmdbd 25.11+ doesn't record the start, end or revoke of federated jobs from a 25.05 slurmctld",
+    and (
+        (25, 11) <= atf.get_version("sbin/slurmdbd") < (25, 11, 10)
+        or (26, 5) <= atf.get_version("sbin/slurmdbd") < (26, 5, 7)
+        or (26, 11) <= atf.get_version("sbin/slurmdbd") < (26, 11, 2)
+    ),
+    reason="Issue 51557: slurmdbd 25.11+ doesn't record the start, end or revoke of federated jobs from a 25.05 slurmctld. Fixed in 25.11.10, 26.05.7 and 26.11.2",
 )
 @pytest.mark.usefixtures("federation_setup")
 def test_federated_sacct_output():
