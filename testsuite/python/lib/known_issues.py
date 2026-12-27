@@ -832,22 +832,35 @@ def classify_failure(failure, report):
                 # TODO: Add version when i50980 is fixed
                 return KNOWN, reason
 
-    reason = "Issue 51031 (!4273): Node events in the same second may be lost. Fixed in 26.11."
+    reason = "Issue 51031 (!4273): slurmdbd may lose node events in the same second, or book 1s of down time on a node update. Fixed in 26.11."
     component = "sbin/slurmdbd"
-    if not is_coredump and re.search(
-        r"sacctmgr\b.*\b(show|list)\s+events?\b", test_log, re.IGNORECASE
-    ):
-        inserted = set()
-        lost = []
-        for node, event_time in re.findall(
-            r"DBD_NODE_STATE_(?:DOWN|TRES_DRAIN): NODE:(\S+) .* TIME:(\d+)",
-            atf.get_log("slurmdbd"),
+    if not is_coredump:
+        dbd_log = atf.get_log("slurmdbd")
+        found = []
+        # The test read the node events, and a node had two events in the
+        # same second, so only one of them was kept
+        if re.search(r"sacctmgr\b.*\b(show|list)\s+events?\b", test_log, re.I):
+            inserted = set()
+            for node, event_time in re.findall(
+                r"DBD_NODE_STATE_(?:DOWN|TRES_DRAIN): NODE:(\S+) .* TIME:(\d+)",
+                dbd_log,
+            ):
+                if (node, event_time) in inserted:
+                    found.append(f"{node}@{event_time}")
+                inserted.add((node, event_time))
+        # The failure is about a node updated right at a second boundary: the
+        # down/up pair synthesized for a node without events takes a time(NULL)
+        # each, so they may be 1s apart
+        for stamp, node in re.findall(
+            r"^\[(\S+)\] debug2: DBD_NODE_STATE_UPDATE: NODE:(\S+)", dbd_log, re.M
         ):
-            if (node, event_time) in inserted:
-                lost.append(f"{node}@{event_time}")
-            inserted.add((node, event_time))
-        if lost:
-            logging.warning(f"{reason}: {','.join(lost)}")
+            ms = int(stamp.rsplit(".", 1)[1])
+            if (ms <= 10 or ms >= 990) and re.search(
+                rf"\b{re.escape(node)}\b", failure
+            ):
+                found.append(f"{node} updated at {stamp}")
+        if found:
+            logging.warning(f"{reason}: {','.join(found)}")
             if atf.get_version(component) >= (26, 11):
                 return FIXED, reason
             else:
@@ -1242,12 +1255,7 @@ def classify_failure(failure, report):
             return KNOWN, reason
 
     reason = "Issue 51530: backfill doesn't run while nothing changes, so a pending hetjob may not be evaluated (again)"
-    pending = re.search(
-        r"Backfill never evaluated hetjob (\d+)|Job \((\d+)\) did not reach the RUNNING state",
-        failure,
-    )
-    if not is_coredump and pending:
-        job_id = pending.group(1) or pending.group(2)
+    if not is_coredump and "_slurm_rpc_submit_batch_het_job" in ctld_log:
         bf_interval = re.search(
             r"bf_interval=(\d+)",
             atf.get_config_parameter(
@@ -1256,30 +1264,55 @@ def classify_failure(failure, report):
             re.I,
         )
         min_delay = max(10, 3 * (int(bf_interval.group(1)) if bf_interval else 30))
-        # After the hetjob submission, a backfill cycle with pending jobs that
-        # is not followed by another one (until now) for several bf_interval
-        stalls = []
-        submitted = False
-        last_cycle = None
-        for line in ctld_log.splitlines():
-            if re.search(rf"_slurm_rpc_submit_batch_het_job: JobId={job_id} ", line):
-                submitted = True
-            elif not submitted:
+        lines = ctld_log.splitlines()
+        for i, line in enumerate(lines):
+            submit = re.search(r"_slurm_rpc_submit_batch_het_job: JobId=(\d+) ", line)
+            if not submit:
                 continue
-            elif "_attempt_backfill: beginning" in line:
-                if last_cycle:
-                    start_time, start = last_cycle
-                    if atf.get_log_time(line) - start_time >= min_delay:
-                        stalls.append(f"{start}\n{line}")
-                last_cycle = None
-            elif re.search(r"_attempt_backfill: \d+ jobs to backfill", line):
-                last_cycle = (atf.get_log_time(line), line)
-        if last_cycle and time.time() - last_cycle[0] >= min_delay:
-            stalls.append(f"{last_cycle[1]}\n(no backfill cycle since)")
-        if stalls:
-            logging.warning(f"{reason}:\n" + "\n".join(stalls))
-            # TODO: Add version when i51530 is fixed
-            return KNOWN, reason
+            het_job_id = submit.group(1)
+
+            # The failure is about this hetjob: it mentions the id of any of
+            # its components, which are allocated just before the submission
+            # is logged
+            ids = {het_job_id}
+            submit_time = atf.get_log_time(line)
+            for prev in reversed(lines[max(0, i - 100) : i]):
+                prev_time = atf.get_log_time(prev)
+                if prev_time is None or submit_time - prev_time > 0.1:
+                    break
+                ids.update(re.findall(r"sched: JobId=(\d+) allocated resources", prev))
+            if not any(
+                re.search(rf"\({job_id}\)|JobId={job_id}\b|[Jj]ob {job_id}\b", failure)
+                for job_id in ids
+            ):
+                continue
+
+            # The hetjob never started
+            if re.search(
+                rf"(?:_start_job: Started|sched: Allocate) JobId={het_job_id}\+",
+                ctld_log,
+            ):
+                continue
+
+            # After its submission, a backfill cycle with pending jobs that is
+            # not followed by another one (until now) for several bf_interval
+            stalls = []
+            last_cycle = None
+            for later in lines[i:]:
+                if "_attempt_backfill: beginning" in later:
+                    if last_cycle:
+                        start_time, start = last_cycle
+                        if atf.get_log_time(later) - start_time >= min_delay:
+                            stalls.append(f"{start}\n{later}")
+                    last_cycle = None
+                elif re.search(r"_attempt_backfill: \d+ jobs to backfill", later):
+                    last_cycle = (atf.get_log_time(later), later)
+            if last_cycle and time.time() - last_cycle[0] >= min_delay:
+                stalls.append(f"{last_cycle[1]}\n(no backfill cycle since)")
+            if stalls:
+                logging.warning(f"{reason}: JobId={het_job_id}\n" + "\n".join(stalls))
+                # TODO: Add version when i51530 is fixed
+                return KNOWN, reason
 
     reason = (
         "Issue 51549: slurmstepd - SIGSEGV in getenv() from the ctld_relay agent thread"
