@@ -1133,6 +1133,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		 * but only after starting TLS if needed or connection already
 		 * closed
 		 */
+		con_set_polling(con, PCTL_TYPE_NONE, __func__);
 		con_set_flag(con, FLAG_WAIT_ON_EXTRACT);
 		add_work_con_fifo(true, con, on_extract, NULL);
 		return 0;
