@@ -160,6 +160,14 @@ typedef struct {
 	probe_log_t *log;
 } log_con_work_args_t;
 
+#define MAGIC_LIST_BUFFER_STATS 0x4aa19f2f
+
+typedef struct {
+	int magic; /* MAGIC_LIST_BUFFER_STATS */
+	int size; /* total number of bytes in list of buffers */
+	int offset; /* total of offsets in each buffer */
+} list_buffer_stats_t;
+
 static void _validate_pctl_type(pollctl_fd_type_t type)
 {
 	xassert(type > PCTL_TYPE_INVALID);
@@ -2779,14 +2787,6 @@ extern int conmgr_con_set_events(conmgr_fd_ref_t *ref,
 
 	return SLURM_SUCCESS;
 }
-
-#define MAGIC_LIST_BUFFER_STATS 0x4aa19f2f
-
-typedef struct {
-	int magic; /* MAGIC_LIST_BUFFER_STATS */
-	int size; /* total number of bytes in list of buffers */
-	int offset; /* total of offsets in each buffer */
-} list_buffer_stats_t;
 
 static int _foreach_count_buffer(void *x, void *arg)
 {
