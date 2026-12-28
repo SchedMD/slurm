@@ -381,6 +381,10 @@ extern void close_con(bool locked, conmgr_fd_t *con)
 	is_socket = con_flag(con, FLAG_IS_SOCKET);
 	is_listen = con_flag(con, FLAG_IS_LISTEN);
 
+	/* The output still uses the shared fd that had the error */
+	if (is_same_fd && (con->polled_input & POLL_FLAG_ERR))
+		con->polled_output |= POLL_FLAG_ERR;
+
 	input_fd = con->input_fd;
 	con->input_fd = -1;
 
