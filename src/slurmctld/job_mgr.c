@@ -13843,7 +13843,7 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 		}
 		if (job_desc->num_tasks == detail_ptr->num_tasks)
 			job_desc->num_tasks = NO_VAL;	/* Unchanged */
-		if ((job_desc->min_cpus == detail_ptr->min_cpus) ||
+		if ((job_desc->min_cpus == detail_ptr->orig_min_cpus) ||
 		    (job_desc->min_cpus == 0)) /* Unchanged */
 			job_desc->min_cpus = NO_VAL;
 		if (job_desc->min_nodes == detail_ptr->min_nodes)
@@ -13857,7 +13857,7 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 		if (job_desc->sockets_per_node ==
 		    detail_ptr->mc_ptr->sockets_per_node)
 			job_desc->sockets_per_node = NO_VAL16;
-		if (job_desc->cpus_per_task == detail_ptr->cpus_per_task)
+		if (job_desc->cpus_per_task == detail_ptr->orig_cpus_per_task)
 			job_desc->cpus_per_task = NO_VAL16;	/* Unchanged */
 		if (job_desc->ntasks_per_tres == detail_ptr->ntasks_per_tres)
 			job_desc->ntasks_per_tres = 0;
@@ -14322,7 +14322,8 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 	if (error_code != SLURM_SUCCESS)
 		goto fini;
 
-	if (save_min_cpus && (detail_ptr->min_cpus != save_min_cpus)) {
+	if (save_min_cpus &&
+	    (detail_ptr->orig_min_cpus != job_desc->min_cpus)) {
 		info("%s: setting min_cpus from %u to %u for %pJ",
 		     __func__, save_min_cpus, detail_ptr->min_cpus, job_ptr);
 		job_ptr->limit_set.tres[TRES_ARRAY_CPU] =
@@ -14366,7 +14367,7 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 			error("%s: trying to set cpus_per_task to an erroneous value: %u",
 			      __func__, job_desc->cpus_per_task);
 			error_code = ESLURM_INVALID_CPU_COUNT;
-		} else if (detail_ptr->cpus_per_task !=
+		} else if (detail_ptr->orig_cpus_per_task !=
 			   job_desc->cpus_per_task) {
 			info("%s: setting cpus_per_task from %u to %u for %pJ",
 			     __func__, detail_ptr->cpus_per_task,
@@ -14925,7 +14926,7 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 		} else if ((!IS_JOB_PENDING(job_ptr)) || (detail_ptr == NULL)) {
 			error_code = ESLURM_JOB_NOT_PENDING;
 		} else if ((job_desc->pn_min_memory ==
-			    detail_ptr->pn_min_memory) &&
+			    detail_ptr->orig_pn_min_memory) &&
 			   (job_ptr->bit_flags & JOB_MEM_SET)) {
 			sched_debug("%s: new memory limit identical to old limit for %pJ",
 				    __func__, job_ptr);
