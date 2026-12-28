@@ -128,8 +128,8 @@ extern int task_g_add_pid(pid_t pid);
  * Only memory reduction is supported.
  *
  * IN step - step record
- * IN new_job_mem - new job memory limit in MB
- * IN new_step_mem - new step memory limit in MB
+ * IN new_job_mem - new job memory limit in MiB
+ * IN new_step_mem - new step memory limit in MiB
  * RET - slurm error code
  */
 extern int task_g_update_mem_limit(stepd_step_rec_t *step, uint64_t new_job_mem,

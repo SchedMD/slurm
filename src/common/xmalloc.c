@@ -78,8 +78,8 @@ void *slurm_xcalloc(size_t count, size_t size, bool clear, bool try,
 	 * Detect overflow of the size calculation and abort().
 	 * Ensure there is sufficient space for the two header words used to
 	 * store the magic value and the allocation length by dividing by two,
-	 * and because on 32-bit systems, if a 2GB allocation request isn't
-	 * sufficient (which would attempt to allocate 2GB + 8Bytes),
+	 * and because on 32-bit systems, if a 2 GiB allocation request isn't
+	 * sufficient (which would attempt to allocate 2 GiB + 8 bytes),
 	 * then we're going to run into other problems anyways.
 	 * (And on 64-bit, if a 2EB + 16Bytes request isn't sufficient...)
 	 */
@@ -135,8 +135,8 @@ extern void * slurm_xrecalloc(void **item, size_t count, size_t size,
 	 * Detect overflow of the size calculation and abort().
 	 * Ensure there is sufficient space for the two header words used to
 	 * store the magic value and the allocation length by dividing by two,
-	 * and because on 32-bit systems, if a 2GB allocation request isn't
-	 * sufficient (which would attempt to allocate 2GB + 8Bytes),
+	 * and because on 32-bit systems, if a 2 GiB allocation request isn't
+	 * sufficient (which would attempt to allocate 2 GiB + 8 bytes),
 	 * then we're going to run into other problems anyways.
 	 * (And on 64-bit, if a 2EB + 16Bytes request isn't sufficient...)
 	 */

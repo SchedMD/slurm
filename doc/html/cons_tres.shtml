@@ -71,13 +71,14 @@ parameter must be set in the slurm.conf to define a node's amount of real
 memory.</p>
 
 <p>The job submission commands (salloc, sbatch and srun) support the options
-<i>--mem=MB</i> and <i>--mem-per-cpu=MB</i>, permitting users to specify
-the maximum amount of real memory required per node or per allocated CPU.
-This option is required in the environments where Memory is a consumable
-resource. It is important to specify enough memory since Slurm will not allow
-the application to use more than the requested amount of real memory. The
-default value for --mem is inherited from <b>DefMemPerNode</b>. See
-<a href="srun.html#OPT_mem">srun</a>(1) for more details.</p>
+<i>--mem=&lt;size&gt;[units]</i> and <i>--mem-per-cpu=&lt;size&gt;[units]</i>,
+permitting users to specify the real memory required per node or per allocated
+CPU, in MiB unless a unit suffix is given. This option is required in the
+environments where Memory is a consumable resource. It is important to specify
+enough memory since Slurm will not allow the application to use more than the
+requested amount of real memory. The default value for --mem is inherited from
+<b>DefMemPerNode</b>. See <a href="srun.html#OPT_mem">srun</a>(1) for more
+details.</p>
 
 <p>Using <i>--overcommit</i> or <i>-O</i> is allowed. When the process to
 logical processor pinning is enabled by using an appropriate TaskPlugin

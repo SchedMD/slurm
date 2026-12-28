@@ -2312,7 +2312,8 @@ static void _slurm_rpc_response_update_job_mem(slurm_msg_t *msg)
 		if (!resp_msg->all_nodes) {
 			xfree(job_ptr->state_desc);
 			xstrfmtcat(job_ptr->state_desc,
-				   "Memory resize to %"PRIu64"MB failed on node %s",
+				   "Memory resize to %" PRIu64
+				   "MiB failed on node %s",
 				   resp_msg->job_mem_per_node,
 				   resp_msg->node_name);
 			_job_mem_resize_abort(job_ptr);

@@ -171,10 +171,10 @@ typedef struct node_record node_record_t;
 #define DEFAULT_TREE_WIDTH	    16
 #define DEFAULT_UNKILLABLE_TIMEOUT  60 /* seconds */
 #define DEFAULT_URL_PARSER_TYPE "url_parser/libhttp_parser"
-#define DEFAULT_BATCH_SCRIPT_LIMIT (4 * 1024 * 1024) /* 4MB */
-#define MAX_BATCH_SCRIPT_SIZE (512 * 1024 * 1024) /* 512MB */
-#define DEFAULT_MAX_SUBMIT_LINE_SIZE (1024 * 1024) /* 1MB */
-#define MAX_MAX_SUBMIT_LINE_SIZE (2 * 1024 * 1024) /* 2MB */
+#define DEFAULT_BATCH_SCRIPT_LIMIT (4 * 1024 * 1024) /* 4 MiB */
+#define MAX_BATCH_SCRIPT_SIZE (512 * 1024 * 1024) /* 512 MiB */
+#define DEFAULT_MAX_SUBMIT_LINE_SIZE (1024 * 1024) /* 1 MiB */
+#define MAX_MAX_SUBMIT_LINE_SIZE (2 * 1024 * 1024) /* 2 MiB */
 
 /* MAX_TASKS_PER_NODE is defined in slurm.h
  */
@@ -202,16 +202,16 @@ typedef struct slurm_conf_node {
 	uint16_t cores;         /* number of cores per CPU */
 	uint16_t core_spec_cnt;	/* number of specialized cores */
 	uint16_t threads;       /* number of threads per core */
-	uint64_t real_memory;	/* MB real memory on the node */
+	uint64_t real_memory; /* MiB real memory on the node */
 	char *max_drained_tres; /* drained TRES limits; past one, node drains */
-	uint64_t mem_spec_limit; /* MB real memory for memory specialization */
+	uint64_t mem_spec_limit; /* MiB real memory for memory specialization */
 	char *parameters; /* node-specific additions to SlurmdParameters */
 	char *reason;
 	uint16_t res_cores_per_gpu; /* number of cores per GPU to allow
 				     * to only GPU jobs */
 	char *state;
 	uint32_t suspend_time; /* node idle time before power save mode */
-	uint32_t tmp_disk;	/* MB total storage in TMP_FS file system */
+	uint32_t tmp_disk; /* MiB total storage in TMP_FS file system */
 	char *topology_str; /* topology address string */
 	char *tres_weights_str;	/* per TRES billing weight string */
 	uint32_t weight;	/* arbitrary priority of node for
@@ -233,7 +233,7 @@ typedef struct slurm_conf_partition {
 	uint32_t cpu_bind;	/* default CPU binding type */
 	uint16_t cr_type;	/* Custom CR values for partition (supported
 				 * by select/cons_res plugin only) */
-	uint64_t def_mem_per_cpu; /* default MB memory per allocated CPU */
+	uint64_t def_mem_per_cpu; /* default MiB memory per allocated CPU */
 	bool default_flag;	/* Set if default partition */
 	uint32_t default_time;	/* minutes or INFINITE */
 	char *deny_accounts;    /* comma delimited list of denied accounts,
@@ -252,7 +252,7 @@ typedef struct slurm_conf_partition {
 	uint32_t max_cpus_per_socket; /* maximum allocated CPUs per socket */
 	uint16_t max_share;	/* number of jobs to gang schedule */
 	uint32_t max_time;	/* minutes or INFINITE */
-	uint64_t max_mem_per_cpu; /* maximum MB memory per allocated CPU */
+	uint64_t max_mem_per_cpu; /* maximum MiB memory per allocated CPU */
 	uint32_t max_nodes;	/* per job or INFINITE */
 	uint32_t min_nodes;	/* per job */
 	char	*name;		/* name of the partition */

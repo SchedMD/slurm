@@ -71,7 +71,7 @@
 
 #include "src/plugins/jobcomp/common/jobcomp_common.h"
 
-#define MAX_STR_LEN 10240	/* 10 KB */
+#define MAX_STR_LEN 10240 /* 10 KiB */
 #define MAX_JOBS 1000000
 
 /* Required Slurm plugin symbols: */

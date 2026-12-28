@@ -3223,13 +3223,13 @@ static void _rpc_job_mem_usage(slurm_msg_t *msg)
 		jobacctinfo_getinfo(jobacct, JOBACCT_DATA_TOT_RSS, &rss,
 				    protocol_version);
 		if (rss != INFINITE64) {
-			rss /= 1048576; /* B to MB */
+			rss /= 1048576; /* B to MiB */
 			resp->mem_usage = MAX(rss, 1);
 		}
 		jobacctinfo_destroy(jobacct);
 	}
 
-	debug("%s: %pI total RSS=%"PRIu64"MB", __func__, &req->step_id,
+	debug("%s: %pI total RSS=%"PRIu64"MiB", __func__, &req->step_id,
 	      resp->mem_usage);
 
 	slurm_msg_t_copy(&resp_msg, msg);
@@ -3282,7 +3282,7 @@ static void _rpc_update_job_mem(slurm_msg_t *msg)
 		.req = req,
 	};
 
-	debug("%s: updating memory limit for %pI to %"PRIu64"MB",
+	debug("%s: updating memory limit for %pI to %"PRIu64"MiB",
 	      __func__, &req->step_id, req->job_mem_per_node);
 
 	/*

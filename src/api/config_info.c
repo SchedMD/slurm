@@ -1469,9 +1469,9 @@ void slurm_print_slurmd_status (FILE* out,
 		slurmd_status_ptr->actual_cores);
 	fprintf(out, "Actual threads per core  = %u\n",
 		slurmd_status_ptr->actual_threads);
-	fprintf(out, "Actual real memory       = %"PRIu64" MB\n",
+	fprintf(out, "Actual real memory       = %" PRIu64 " MiB\n",
 		slurmd_status_ptr->actual_real_mem);
-	fprintf(out, "Actual temp disk space   = %u MB\n",
+	fprintf(out, "Actual temp disk space   = %u MiB\n",
 		slurmd_status_ptr->actual_tmp_disk);
 
 	slurm_make_time_str ((time_t *)&slurmd_status_ptr->booted,

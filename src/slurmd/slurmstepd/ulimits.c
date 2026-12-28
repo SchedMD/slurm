@@ -140,7 +140,7 @@ extern void set_user_limits(pid_t pid)
 
 	/* Set soft and hard rss and vsize limit for this process,
 	 * handle job limit (for all spawned processes) in slurmd */
-	task_mem_bytes  = step->step_mem;	/* MB */
+	task_mem_bytes = step->step_mem; /* MiB */
 	task_mem_bytes *= (1024 * 1024);
 
 	/* Many systems, Linux included, ignore RSS limits, but set it
@@ -155,10 +155,10 @@ extern void set_user_limits(pid_t pid)
 		r.rlim_max =  r.rlim_cur = task_mem_bytes;
 		if (_prlimit(pid, RLIMIT_RSS, &r, NULL)) {
 			/* Indicates that limit has already been exceeded */
-			fatal("_prlimit(RLIMIT_RSS, %"PRIu64" MB): %m",
+			fatal("_prlimit(RLIMIT_RSS, %"PRIu64" MiB): %m",
 			      step->step_mem);
 		} else
-			debug2("Set task rss(%"PRIu64" MB)", step->step_mem);
+			debug2("Set task rss(%"PRIu64" MiB)", step->step_mem);
 		if (get_log_level() >= LOG_LEVEL_DEBUG2) {
 			_prlimit(pid, RLIMIT_RSS, NULL, &r);
 			debug2("Task RSS limits from _prlimit: rlim_cur:%lu rlim_max:%lu",
@@ -180,10 +180,10 @@ extern void set_user_limits(pid_t pid)
 		r.rlim_cur = r.rlim_max;
 		if (_prlimit(pid, SLURM_RLIMIT_VSIZE, &r, NULL)) {
 			/* Indicates that limit has already been exceeded */
-			fatal("_prlimit(%s, %"PRIu64" MB): %m",
+			fatal("_prlimit(%s, %"PRIu64" MiB): %m",
 			      SLURM_RLIMIT_VNAME, step->step_mem);
 		} else
-			debug2("Set task vsize(%"PRIu64" MB)", step->step_mem);
+			debug2("Set task vsize(%"PRIu64" MiB)", step->step_mem);
 		if (get_log_level() >= LOG_LEVEL_DEBUG2) {
 			_prlimit(pid, SLURM_RLIMIT_VSIZE, NULL, &r);
 			debug2("task VSIZE limits: rlim_cur:%lu rlim_max:%lu",

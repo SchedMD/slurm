@@ -87,7 +87,7 @@
 #define CGROUP2_SUPER_MAGIC 0x63677270
 #endif
 
-/*  Default lower bound on memory limit in MB. This is required so we
+/*  Default lower bound on memory limit in MiB. This is required so we
  *   don't immediately kill slurmstepd on mem cgroup creation if
  *   an administrator or user sets and absurdly low mem limit.
  */
@@ -204,7 +204,7 @@ typedef struct {
 	float max_ram_percent; /* Upper bound on memory as % of RAM */
 	float max_swap_percent; /* Upper bound on swap as % of RAM  */
 	uint64_t memory_swappiness;
-	uint64_t min_ram_space; /* Lower bound on memory limit (MB) */
+	uint64_t min_ram_space; /* Lower bound on memory limit (MiB) */
 	bool signal_children_processes;
 	uint64_t systemd_timeout; /* How much time to wait on systemd operations (msec)*/
 } cgroup_conf_t;

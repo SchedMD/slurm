@@ -62,8 +62,8 @@
  * cpu_array_value	- Count of allocated CPUs per node for job
  * cpu_array_reps	- Number of consecutive nodes on which cpu_array_value
  *			  is duplicated. See NOTES below.
- * memory_allocated	- MB per node reserved for the job or step
- * memory_used		- MB per node of memory consumed by job steps
+ * memory_allocated	- MiB per node reserved for the job or step
+ * memory_used		- MiB per node of memory consumed by job steps
  * nhosts		- Number of nodes in the allocation.  On a
  *                        bluegene machine this represents the number
  *                        of midplanes used.  This should always be

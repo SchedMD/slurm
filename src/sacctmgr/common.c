@@ -1744,7 +1744,7 @@ extern void sacctmgr_print_tres_time(print_field_t *field, void *input,
 {
 	/*
 	 * Raw, since these counts are seconds. The unit conversion would
-	 * print the memory TRES as megabytes, which would both mislead and
+	 * print the memory TRES as mebibytes, which would both mislead and
 	 * give 'sacctmgr load' a value it cannot read back.
 	 */
 	_print_tres(field, input, last, CONVERT_NUM_UNIT_RAW);

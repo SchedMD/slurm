@@ -96,9 +96,9 @@
 #include "src/slurmd/slurmd/slurmd.h"
 
 /*
- * get_memory - Return the size of physical memory in MB on this system
+ * get_memory - Return the size of physical memory in MiB on this system
  * Input: real_memory - buffer for the Real Memory size
- * Output: real_memory - the Real Memory size in MB, "1" if error
+ * Output: real_memory - the Real Memory size in MiB, "1" if error
  *         return code - 0 if no error, otherwise errno
  */
 extern int get_memory(uint64_t *real_memory)
@@ -112,8 +112,9 @@ extern int get_memory(uint64_t *real_memory)
 		error ("get_memory: error running sysconf(_SC_PHYS_PAGES)");
 		return EINVAL;
 	}
-	*real_memory = (uint64_t)((float)pages * (sysconf(_SC_PAGE_SIZE) /
-			1048576.0)); /* Megabytes of memory */
+	/* Mebibytes of memory */
+	*real_memory = (uint64_t) ((float) pages *
+				   (sysconf(_SC_PAGE_SIZE) / 1048576.0));
 #  else  /* !_SC_PHYS_PAGES */
 #    if HAVE_SYSCTLBYNAME
 	int mem;
@@ -137,7 +138,7 @@ extern int get_memory(uint64_t *real_memory)
  * Input: tmp_disk - buffer for the disk space size
  *        tmp_fs - pathname of the temporary file system to status,
  *		   defaults to "/tmp"
- * Output: tmp_disk - filled in with disk space size in MB, zero if error
+ * Output: tmp_disk - filled in with disk space size in MiB, zero if error
  *         return code - 0 if no error, otherwise errno
  */
 extern int
