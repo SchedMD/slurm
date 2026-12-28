@@ -7,7 +7,8 @@
  * A failed write to the peer or a reset of a socket closes the whole connection
  * by design, which may drop data that conmgr did not read yet.
  *
- * Other permutations use a separate input and output.
+ * Other permutations use a separate input and output. A failed write to a closed
+ * pipe closes only the output.
  *
  * These permutations also run with the poll() backend.
  *****************************************************************************/
@@ -98,6 +99,7 @@ static size_t received = 0;
 static bool bad_data = false;
 static bool finished = false;
 static int finish_calls = 0;
+static int finish_status = SLURM_SUCCESS;
 static bool fini_done = false;
 static int queue_write_rc = SLURM_SUCCESS;
 static size_t reply_bytes = 0;
@@ -153,6 +155,7 @@ static void _on_finish(conmgr_callback_args_t conmgr_args, void *arg)
 	slurm_mutex_lock(&lock);
 	finished = true;
 	finish_calls++;
+	finish_status = conmgr_args.status_code;
 	slurm_mutex_unlock(&lock);
 }
 
@@ -265,6 +268,7 @@ static void _reset(size_t bytes)
 	bad_data = false;
 	finished = false;
 	finish_calls = 0;
+	finish_status = SLURM_SUCCESS;
 	fini_done = false;
 	queue_write_rc = SLURM_SUCCESS;
 	reply_bytes = bytes;
@@ -335,7 +339,7 @@ static void _test_shared_fd(int i)
 	send_result_t send_rc = SEND_OK;
 	size_t sent = 0, got = 0;
 	bool bad = false;
-	int calls = 0, write_rc = SLURM_ERROR;
+	int calls = 0, write_rc = SLURM_ERROR, status = SLURM_ERROR;
 	char desc[128];
 
 	ck_assert_int_lt(close_type, PEER_MAX);
@@ -392,6 +396,7 @@ static void _test_shared_fd(int i)
 	bad = bad_data;
 	calls = finish_calls;
 	write_rc = queue_write_rc;
+	status = finish_status;
 	slurm_mutex_unlock(&lock);
 	xfree(reply);
 
@@ -414,6 +419,15 @@ static void _test_shared_fd(int i)
 		ck_assert_msg(got == in_bytes,
 			      "%s: on_data() got %zu/%zu bytes", desc, got,
 			      in_bytes);
+		ck_assert_msg(
+			status == SLURM_SUCCESS,
+			"%s: on_finish() got status \"%s\" instead of success",
+			desc, slurm_strerror(status));
+	} else if (reply_size == BIG_BYTES) {
+		ck_assert_msg(
+			status != SLURM_SUCCESS,
+			"%s: on_finish() got no error after a failed write or reset",
+			desc);
 	}
 }
 
@@ -587,6 +601,100 @@ START_TEST(test_half_close_split_poll)
 
 END_TEST
 
+/* Permutations of closing the output pipe before or after conmgr writes */
+#define CLOSED_PIPE_TESTS (2 * ARRAY_SIZE(in_sizes) * ARRAY_SIZE(reply_sizes))
+
+/* Peer closes the output pipe and then sends all of the input */
+static void _test_closed_pipe(int i)
+{
+	const int in_count = ARRAY_SIZE(in_sizes);
+	const int reply_count = ARRAY_SIZE(reply_sizes);
+	const bool before = !(i / (in_count * reply_count));
+	const size_t in_bytes = in_sizes[(i / reply_count) % in_count];
+	const size_t reply_size = reply_sizes[i % reply_count];
+	/* Only a write to the closed pipe is an error */
+	const int expected =
+		((reply_size > (before ? 0 : 1)) ? EPIPE : SLURM_SUCCESS);
+	/* conmgr reads in[0] and writes out[1] while the peer has the others */
+	int in[2] = { -1, -1 }, out[2] = { -1, -1 };
+	send_result_t send_rc = SEND_OK;
+	size_t sent = 0, got = 0;
+	bool bad = false;
+	int calls = 0, status = SLURM_ERROR;
+	char desc[128];
+
+	snprintf(
+		desc, sizeof(desc),
+		"close(output pipe) %s write with %zu bytes of input and %zu bytes of reply",
+		(before ? "before" : "after"), in_bytes, reply_size);
+
+	_reset(reply_size);
+
+	ck_assert_int_eq(pipe(in), 0);
+	ck_assert_int_eq(pipe(out), 0);
+	ck_assert_int_ge(fcntl(in[1], F_SETFL, O_NONBLOCK), 0);
+
+	if (before)
+		ck_assert_int_eq(close(out[0]), 0);
+
+	_start(in[0], out[1]);
+
+	if (!before) {
+		_wait_for_reply(out[0], reply_size, desc);
+		ck_assert_int_eq(close(out[0]), 0);
+	}
+
+	/* Let conmgr find the closed pipe before there is any input */
+	usleep(50 * 1000);
+
+	send_rc = _send_data(in[1], in_bytes, &sent);
+	ck_assert_msg(send_rc == SEND_OK,
+		      "%s: conmgr stopped reading after %zu/%zu bytes", desc,
+		      sent, in_bytes);
+	ck_assert_int_eq(close(in[1]), 0);
+
+	ck_assert_msg(_wait_for(&finished),
+		      "%s: on_finish() was not called within %dms", desc,
+		      STALL_MS);
+
+	_stop(desc);
+
+	slurm_mutex_lock(&lock);
+	got = received;
+	bad = bad_data;
+	calls = finish_calls;
+	status = finish_status;
+	slurm_mutex_unlock(&lock);
+	xfree(reply);
+
+	ck_assert_msg(calls == 1, "%s: on_finish() called %d times", desc,
+		      calls);
+	ck_assert_msg(!bad, "%s: on_data() got bytes that were never sent",
+		      desc);
+	ck_assert_msg(got == in_bytes, "%s: on_data() got %zu/%zu bytes", desc,
+		      got, in_bytes);
+	ck_assert_msg(status == expected,
+		      "%s: on_finish() got status \"%s\" instead of \"%s\"",
+		      desc, slurm_strerror(status), slurm_strerror(expected));
+}
+
+START_TEST(test_closed_pipe)
+{
+	_test_closed_pipe(_i);
+}
+
+END_TEST
+
+START_TEST(test_closed_pipe_poll)
+{
+	/* Each test runs in a new process before conmgr_init() was called */
+	ck_assert_int_eq(conmgr_set_params(CONMGR_PARAM_POLL_ONLY),
+			 SLURM_SUCCESS);
+	_test_closed_pipe(_i);
+}
+
+END_TEST
+
 #endif /* >= 27.05 */
 
 int main(void)
@@ -607,6 +715,8 @@ int main(void)
 	tcase_add_loop_test(tc, test_half_close_poll, 0, SHARED_FD_TESTS);
 	tcase_add_loop_test(tc, test_half_close_split, 0, SPLIT_FD_TESTS);
 	tcase_add_loop_test(tc, test_half_close_split_poll, 0, SPLIT_FD_TESTS);
+	tcase_add_loop_test(tc, test_closed_pipe, 0, CLOSED_PIPE_TESTS);
+	tcase_add_loop_test(tc, test_closed_pipe_poll, 0, CLOSED_PIPE_TESTS);
 #endif
 	suite_add_tcase(s, tc);
 
