@@ -156,6 +156,15 @@ extern int pollctl_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
 			     const char *caller);
 
 /*
+ * Probe active polling controller
+ * NOTE: Caller must not hold mgr.mutex lock.
+ * IN log - probe log for verbose status or NULL
+ * IN arg - ignored
+ * RET status of polling controller
+ */
+extern probe_status_t pollctl_probe(probe_log_t *log, void *arg);
+
+/*
  * Change active polling mode
  * WARNING: Only call before pollctl_link_fd() is called.
  * IN mode - set to polling mode

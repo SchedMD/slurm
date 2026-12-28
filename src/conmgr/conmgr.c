@@ -242,6 +242,7 @@ extern void conmgr_init(int max_connections)
 
 	probe_register("conmgr", _probe, NULL);
 	probe_register("conmgr->connections", probe_connections, NULL);
+	probe_register("conmgr->polling", pollctl_probe, NULL);
 }
 
 extern void conmgr_fini(void)
