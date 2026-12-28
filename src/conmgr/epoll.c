@@ -48,6 +48,7 @@
 #include "src/common/list.h"
 #include "src/common/log.h"
 #include "src/common/macros.h"
+#include "src/common/probes.h"
 #include "src/common/read_config.h"
 #include "src/common/slurm_time.h"
 #include "src/common/workerpool.h"
@@ -746,6 +747,65 @@ static int _lock_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
 	return rc;
 }
 
+static int _foreach_probe_file(void *x, void *arg)
+{
+	epoll_file_t *file = x;
+	probe_log_t *log = arg;
+	const conmgr_fd_t *con = fd_get_ref(file->ref);
+
+	xassert(file->magic == MAGIC_EPOLL_FILE);
+
+	probe_log(log, "fd: [%s] fd=%d type=%s events=%s",
+		  (con ? con->name : "none"), file->fd,
+		  _fd_type_to_type_string(file->type),
+		  _fd_type_to_events_string(file->type));
+
+	return SLURM_SUCCESS;
+}
+
+/* Caller must hold mgr.mutex and pctl.mutex */
+static void _probe_verbose(probe_log_t *log)
+{
+	probe_log(log, "state: initialized=%c shutdown=%c poller=%c epoll=%d interrupt=%d fds=%d",
+		  BOOL_CHARIFY(pctl.initialized),
+		  BOOL_CHARIFY(pctl.shutdown_requested),
+		  BOOL_CHARIFY(pctl.polling), pctl.epoll, pctl.interrupt,
+		  (pctl.files ? list_count(pctl.files) : 0));
+
+	probe_log(log, "epoll_wait(): %s",
+		  (pctl.waiting ? "running" : "not running"));
+
+	if (pctl.files)
+		(void) list_for_each_ro(pctl.files, _foreach_probe_file, log);
+}
+
+static probe_status_t _probe(probe_log_t *log)
+{
+	probe_status_t status = PROBE_RC_UNKNOWN;
+
+	slurm_mutex_lock(&mgr.mutex);
+	slurm_mutex_lock(&pctl.mutex);
+
+	if (log)
+		_probe_verbose(log);
+
+	if (!pctl.initialized)
+		status = PROBE_RC_UNKNOWN;
+	else if (pctl.quiesced)
+		status = PROBE_RC_BUSY;
+	else if (!pctl.polling)
+		status = PROBE_RC_DOWN;
+	else if (pctl.shutdown_requested)
+		status = PROBE_RC_ONLINE;
+	else
+		status = PROBE_RC_READY;
+
+	slurm_mutex_unlock(&pctl.mutex);
+	slurm_mutex_unlock(&mgr.mutex);
+
+	return status;
+}
+
 const poll_funcs_t epoll_funcs = {
 	.mode = POLL_MODE_EPOLL,
 	.init = _init,
@@ -757,4 +817,5 @@ const poll_funcs_t epoll_funcs = {
 	.link_fd = _lock_link_fd,
 	.relink_fd = _relink_fd,
 	.unlink_fd = _lock_unlink_fd,
+	.probe = _probe,
 };
