@@ -112,6 +112,7 @@ typedef struct {
 	int fd;
 	/* reference to connection that owns fd (or NULL) */
 	conmgr_fd_ref_t *ref;
+	pollctl_fd_type_t type;
 } epoll_file_t;
 
 typedef struct {
@@ -634,6 +635,7 @@ static int _lock_link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 	*file = (epoll_file_t) {
 		.magic = MAGIC_EPOLL_FILE,
 		.fd = fd,
+		.type = type,
 	};
 
 	if (con)
@@ -675,6 +677,7 @@ static int _relink_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 	}
 
 	ev.data.ptr = file;
+	file->type = type;
 
 	if (epoll_ctl(pctl.epoll, EPOLL_CTL_MOD, fd, &ev)) {
 		rc = errno;
