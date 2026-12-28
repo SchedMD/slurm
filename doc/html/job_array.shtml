@@ -156,7 +156,7 @@ $ scancel 20_4 20_5
 $ scancel 20
 
 # Cancel the current job or job array element (if job array)
-if [[-z $SLURM_ARRAY_JOB_ID]]; then
+if [[ -z $SLURM_ARRAY_JOB_ID ]]; then
   scancel $SLURM_JOB_ID
 else
   scancel ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
