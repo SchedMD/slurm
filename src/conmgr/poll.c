@@ -155,6 +155,8 @@ static struct pctl_s {
 		conmgr_fd_t *con;
 		/* incremented every time slot is linked or relinked */
 		uint32_t seq;
+		/* events last requested from poll() or 0 if fd was skipped */
+		short events;
 	} *fds;
 
 	/* number of file descriptors currently registered */
@@ -446,6 +448,7 @@ static void _mask_recorded(struct pollfd *pfds, const pfd_slot_t *slots,
 		if (flags & (POLL_FLAG_ERR | POLL_FLAG_HUP)) {
 			/* poll() always reports POLLERR and POLLHUP */
 			pfds[i].fd = -1;
+			pctl.fds[slots[i].index].events = 0;
 			continue;
 		}
 
@@ -453,6 +456,8 @@ static void _mask_recorded(struct pollfd *pfds, const pfd_slot_t *slots,
 			pfds[i].events &= ~POLLIN;
 		if (flags & POLL_FLAG_OUT)
 			pfds[i].events &= ~POLLOUT;
+
+		pctl.fds[slots[i].index].events = pfds[i].events;
 	}
 
 	slurm_mutex_unlock(&pctl.mutex);
@@ -705,6 +710,7 @@ static int _link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 		pctl.fds[i].type = type;
 		pctl.fds[i].con = con;
 		pctl.fds[i].seq++;
+		pctl.fds[i].events = 0;
 		pctl.fd_count++;
 		return SLURM_SUCCESS;
 	}
@@ -761,6 +767,7 @@ static int _relink_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 		pctl.fds[i].type = type;
 		pctl.fds[i].con = con;
 		pctl.fds[i].seq++;
+		pctl.fds[i].events = 0;
 		slurm_mutex_unlock(&pctl.mutex);
 		_interrupt(caller);
 		return SLURM_SUCCESS;
