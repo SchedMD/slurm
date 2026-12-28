@@ -143,6 +143,8 @@ static struct pctl_s {
 
 	/* True while poller is running */
 	bool polling;
+	/* True while poller is in poll() */
+	bool waiting;
 
 	/* number of elements in fds array */
 	int events_count;
@@ -363,6 +365,7 @@ static int _set_pfds(struct pollfd **pfds_ptr, pfd_slot_t **slots_ptr,
 	int nfds = 0;
 
 	slurm_mutex_lock(&pctl.mutex);
+	pctl.waiting = false;
 
 	while (!pctl.shutdown_requested && (*count_ptr < (pctl.fd_count + 1))) {
 		const int count = (pctl.fd_count + 1);
@@ -459,6 +462,9 @@ static void _mask_recorded(struct pollfd *pfds, const pfd_slot_t *slots,
 
 		pctl.fds[slots[i].index].events = pfds[i].events;
 	}
+
+	/* poll() is always called next */
+	pctl.waiting = true;
 
 	slurm_mutex_unlock(&pctl.mutex);
 	slurm_mutex_unlock(&mgr.mutex);
