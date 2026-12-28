@@ -47,6 +47,7 @@
 #include "src/common/fd.h"
 #include "src/common/log.h"
 #include "src/common/macros.h"
+#include "src/common/probes.h"
 #include "src/common/read_config.h"
 #include "src/common/slurm_time.h"
 #include "src/common/workerpool.h"
@@ -824,6 +825,62 @@ static int _lock_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
 	return rc;
 }
 
+/* Caller must hold mgr.mutex and pctl.mutex */
+static void _probe_verbose(probe_log_t *log)
+{
+	probe_log(log, "state: initialized=%c shutdown=%c poller=%c interrupt=%d/%d fds=%d/%d",
+		  BOOL_CHARIFY(pctl.initialized),
+		  BOOL_CHARIFY(pctl.shutdown_requested),
+		  BOOL_CHARIFY(pctl.polling), pctl.interrupt.send,
+		  pctl.interrupt.receive, pctl.fd_count, pctl.events_count);
+
+	probe_log(log, "poll(): %s", (pctl.waiting ? "running" : "not running"));
+
+	for (int i = 0; i < pctl.events_count; i++) {
+		const conmgr_fd_t *con = pctl.fds[i].con;
+		const poll_flags_t flags =
+			_poll_events_to_flags(pctl.fds[i].events);
+		char flags_str[POLL_FLAGS_STR_BYTES];
+
+		if (pctl.fds[i].fd < 0)
+			continue;
+
+		probe_log(log, "fd: [%s] fd=%d type=%s polled=%c events=%s",
+			  (con ? con->name : "none"), pctl.fds[i].fd,
+			  _fd_type_to_type_string(pctl.fds[i].type),
+			  BOOL_CHARIFY(pctl.fds[i].events),
+			  pollctl_flags_to_string(flags, flags_str,
+						  sizeof(flags_str)));
+	}
+}
+
+static probe_status_t _probe(probe_log_t *log)
+{
+	probe_status_t status = PROBE_RC_UNKNOWN;
+
+	slurm_mutex_lock(&mgr.mutex);
+	slurm_mutex_lock(&pctl.mutex);
+
+	if (log)
+		_probe_verbose(log);
+
+	if (!pctl.initialized)
+		status = PROBE_RC_UNKNOWN;
+	else if (pctl.quiesced)
+		status = PROBE_RC_BUSY;
+	else if (!pctl.polling)
+		status = PROBE_RC_DOWN;
+	else if (pctl.shutdown_requested)
+		status = PROBE_RC_ONLINE;
+	else
+		status = PROBE_RC_READY;
+
+	slurm_mutex_unlock(&pctl.mutex);
+	slurm_mutex_unlock(&mgr.mutex);
+
+	return status;
+}
+
 const poll_funcs_t poll_funcs = {
 	.mode = POLL_MODE_POLL,
 	.init = _init,
@@ -835,4 +892,5 @@ const poll_funcs_t poll_funcs = {
 	.link_fd = _lock_link_fd,
 	.relink_fd = _relink_fd,
 	.unlink_fd = _lock_unlink_fd,
+	.probe = _probe,
 };
