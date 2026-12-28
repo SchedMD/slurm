@@ -143,6 +143,8 @@ static struct pctl_s {
 
 	/* True while poller is running */
 	bool polling;
+	/* True while poller is in epoll_wait() */
+	bool waiting;
 	/* file descriptor for epoll */
 	int epoll;
 	int max_connections;
@@ -417,9 +419,11 @@ static void _poller(const bool shutdown, void *arg)
 	epoll = pctl.epoll;
 
 	while (!shutdown) {
+		pctl.waiting = true;
 		slurm_mutex_unlock(&pctl.mutex);
 		_poll(epoll, events_count, events);
 		slurm_mutex_lock(&pctl.mutex);
+		pctl.waiting = false;
 
 		_check_pctl_magic();
 		xassert(pctl.polling);
