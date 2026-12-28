@@ -36,6 +36,8 @@
 #ifndef _CONMGR_POLLING_H
 #define _CONMGR_POLLING_H
 
+#include "src/common/probes.h"
+
 #include "src/conmgr/conmgr.h"
 
 /* Events that poll() has reported for a single file descriptor */
@@ -174,6 +176,8 @@ typedef struct {
 			 const char *con_name, const char *caller);
 	int (*unlink_fd)(conmgr_fd_t *con, int fd, const char *con_name,
 			 const char *caller);
+	/* Caller must not hold mgr.mutex */
+	probe_status_t (*probe)(probe_log_t *log);
 } poll_funcs_t;
 
 #endif /* _CONMGR_POLLING_H */
