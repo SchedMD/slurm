@@ -214,6 +214,8 @@ struct task_read_info {
  **********************************************************************/
 static void *_relay_on_connection(conmgr_callback_args_t args, void *arg);
 static int _relay_on_data(conmgr_callback_args_t args, void *arg);
+static int _relay_on_hangup(conmgr_callback_args_t args, conmgr_hangup_t hangup,
+			    void *arg);
 static void _relay_on_finish(conmgr_callback_args_t args, void *arg);
 
 /*
@@ -225,6 +227,7 @@ static const conmgr_events_t relay_con_events = {
 	.on_connection = _relay_on_connection,
 	.on_data = _relay_on_data,
 	.on_finish = _relay_on_finish,
+	.on_hangup = _relay_on_hangup,
 };
 
 #define RELAY_OUT_MAGIC 0x10105
@@ -960,6 +963,16 @@ static int _relay_on_data(conmgr_callback_args_t args, void *arg)
 		relay_io_g_src_eof(out->src);
 
 	(void) conmgr_con_mark_consumed_input_buffer(args.ref, len);
+
+	return SLURM_SUCCESS;
+}
+
+static int _relay_on_hangup(conmgr_callback_args_t args, conmgr_hangup_t hangup,
+			    void *arg)
+{
+	/* Close the input too so that the task's next write fails with EPIPE */
+	if (hangup == CONMGR_HANGUP_OUTPUT)
+		return EPIPE;
 
 	return SLURM_SUCCESS;
 }
