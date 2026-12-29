@@ -565,6 +565,15 @@ static int _append_output(conmgr_fd_t *con, buf_t *buf)
 {
 	xassert(con->magic == MAGIC_CON_MGR_FD);
 
+	/* con->out is never sent or freed after the output closed */
+	if (con_flag(con, FLAG_WRITE_EOF)) {
+		log_flag(NET, "%s: [%s] dropping write of %u bytes to closed output",
+			 __func__, con->name, size_buf(buf));
+		FREE_NULL_BUFFER(buf);
+		EVENT_SIGNAL(&mgr.watch_sleep);
+		return SLURM_SUCCESS;
+	}
+
 	log_flag(NET, "%s: [%s] write of %u bytes queued",
 		 __func__, con->name, get_buf_offset(buf));
 
