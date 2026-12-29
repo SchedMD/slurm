@@ -723,6 +723,7 @@ static int _link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 	}
 
 	/* No empty slots found -> need to increase events_count */
+	xassert(pctl.events_count > 0);
 
 	log_flag(CONMGR, "%s->%s: [POLL] Increasing max events: %d -> %d",
 		 caller, __func__, pctl.events_count,
