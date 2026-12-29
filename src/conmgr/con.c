@@ -1975,28 +1975,10 @@ static void _on_change_polling_rc(conmgr_fd_t *con, int rc,
 	pollctl_fd_type_t *dst =
 		(input ? &con->polling_input_fd : &con->polling_output_fd);
 
+	/* conmgr never links the same file descriptor twice */
+	xassert(rc != EEXIST);
+
 	switch (rc) {
-	case EEXIST:
-		/*
-		 * poll() is already monitoring this file descriptor but conmgr
-		 * didn't ask for this poll()ing. conmgr has no idea what mode
-		 * poll() is already monitoring, so instead change to relink to
-		 * to set the correct mode.
-		 */
-
-		log_flag(CONMGR, "%s->%s: [%s] forcing changed polling %s->%s for %s=%d",
-			 caller, __func__, con->name,
-			 pollctl_type_to_string(old_type),
-			 pollctl_type_to_string(new_type), fd_name, fd);
-
-		if ((rc = pollctl_relink_fd(con, fd, new_type, con->name,
-					    __func__)))
-			_on_change_polling_fail(con, rc, old_type, new_type,
-						fd_name, fd, dst, caller);
-		else
-			*dst = new_type;
-
-		break;
 	case ENOENT:
 		log_flag(CONMGR, "%s->%s: [%s] ignoring request to change polling %s->%s for %s=%d",
 			 caller, __func__, con->name,
