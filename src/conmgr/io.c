@@ -317,7 +317,9 @@ extern void write_output(conmgr_fd_t *con, const int out_count, list_t *out)
 			list_flush(out);
 			slurm_mutex_lock(&mgr.mutex);
 			con_set_status_code(con, write_errno);
-			close_con(true, con);
+			/* A closed pipe only ends the output */
+			if ((write_errno != EPIPE) || !con_is_output_pipe(con))
+				close_con(true, con);
 			close_con_output(true, con);
 			slurm_mutex_unlock(&mgr.mutex);
 		}
