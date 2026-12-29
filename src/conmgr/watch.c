@@ -1294,8 +1294,10 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 	    _handle_connection_write_complete_work(con, is_tls))
 		return 0;
 
-	/* read as much data as possible before processing */
-	if (_handle_connection_read(con))
+	/* Process input already read before reading more */
+	if (!_is_decrypt_pending(con, is_tls) &&
+	    !_is_negotiate_pending(con, is_tls) &&
+	    !_is_on_data_pending(con, is_tls) && _handle_connection_read(con))
 		return 0;
 
 	if (_is_decrypt_pending(con, is_tls)) {
