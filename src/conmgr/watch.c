@@ -1068,7 +1068,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 	if ((con->polled_output & POLL_FLAG_HUP) &&
 	    !con_flag(con, FLAG_WORK_ACTIVE) &&
 	    !con_flag(con, FLAG_WRITE_EOF) && (con->output_fd >= 0) &&
-	    (con->output_fd != con->input_fd)) {
+	    (con->output_fd != con->input_fd) && !con_is_output_pipe(con)) {
 		log_flag(CONMGR, "%s: [%s] closing output after hangup of output_fd=%d",
 			 __func__, con->name, con->output_fd);
 		close_con_output(true, con);
