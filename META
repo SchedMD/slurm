@@ -7,9 +7,9 @@
   Name:		slurm
   Major:	25
   Minor:	11
-  Micro:	10
-  Version:	25.11.10
-  Release:	1
+  Micro:	11
+  Version:	25.11.11
+  Release:	0pre1
 
 ##
 #  When making a new Major/Minor version update
