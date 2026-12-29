@@ -2022,8 +2022,10 @@ extern void con_set_polling(conmgr_fd_t *con, pollctl_fd_type_t type,
 	if (!has_in && !has_out) {
 		char flags_str[CON_FLAGS_STR_BYTES];
 
-		xassert(con->polling_input_fd == PCTL_TYPE_NONE);
-		xassert(con->polling_output_fd == PCTL_TYPE_NONE);
+		xassert((con->polling_input_fd == PCTL_TYPE_NONE) ||
+			(con->polling_input_fd == PCTL_TYPE_UNSUPPORTED));
+		xassert((con->polling_output_fd == PCTL_TYPE_NONE) ||
+			(con->polling_output_fd == PCTL_TYPE_UNSUPPORTED));
 		xassert(type == PCTL_TYPE_NONE);
 
 		log_flag(CONMGR, "%s: skipping connection flags=%s",
