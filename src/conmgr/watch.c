@@ -78,6 +78,7 @@ typedef struct {
 } handle_connection_args_t;
 
 static void _listen_accept(conmgr_callback_args_t conmgr_args, void *arg);
+static bool _handle_connection_read(conmgr_fd_t *con);
 
 static handle_connection_args_t *_set_time(handle_connection_args_t *args)
 {
@@ -272,8 +273,13 @@ static void _on_close_output_fd(conmgr_fd_t *con)
 	con->output_fd = -1;
 
 	/* Read all pending input once before on_hangup() */
-	if (con->events->on_hangup && !con_flag(con, FLAG_READ_EOF))
+	if (con->events->on_hangup && !con_flag(con, FLAG_READ_EOF)) {
 		con_set_can_read(con, true, __func__);
+
+		/* Input after an extract request is for the new owner */
+		if (!con->on_extract.func)
+			(void) _handle_connection_read(con);
+	}
 }
 
 extern void close_con_output(bool locked, conmgr_fd_t *con)
@@ -617,9 +623,6 @@ static bool _handle_connection_read(conmgr_fd_t *con)
 	    (!con_can_read(con) &&
 	     (con->polling_input_fd != PCTL_TYPE_UNSUPPORTED)))
 		return false;
-
-	/* reset if data has already been tried if about to read data */
-	con_unset_flag(con, FLAG_ON_DATA_TRIED);
 
 	if (con->tls_in) {
 		log_flag(CONMGR, "%s: [%s] queuing TLS read", __func__,
@@ -1297,7 +1300,10 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 	/* Process input already read before reading more */
 	if (!_is_decrypt_pending(con, is_tls) &&
 	    !_is_negotiate_pending(con, is_tls) &&
-	    !_is_on_data_pending(con, is_tls) && _handle_connection_read(con))
+	    !_is_on_data_pending(con, is_tls) &&
+	    ((con_flag(con, FLAG_WRITE_EOF) &&
+	      _handle_connection_hangup(con)) ||
+	     _handle_connection_read(con)))
 		return 0;
 
 	if (_is_decrypt_pending(con, is_tls)) {

@@ -134,7 +134,7 @@ extern void read_input(conmgr_fd_t *con, buf_t *buf, const char *what)
 		return;
 	}
 
-	/* Reset poll()ed status on the input */
+	/* Clear before read() so input arriving during read() is polled */
 	con_set_can_read(con, false, __func__);
 
 	input_fd = con->input_fd;
@@ -181,6 +181,9 @@ extern void read_input(conmgr_fd_t *con, buf_t *buf, const char *what)
 	/* Always update read timestamp on read() success */
 	con->last_read = timespec_now();
 
+	/* Only new input or EOF can change what on_data() returns */
+	con_unset_flag(con, FLAG_ON_DATA_TRIED);
+
 	if (read_c == 0) {
 		log_flag(NET, "%s: [%s] read EOF with %u bytes to process already in %s",
 			 __func__, con->name, get_buf_offset(buf), what);
@@ -196,6 +199,9 @@ extern void read_input(conmgr_fd_t *con, buf_t *buf, const char *what)
 			     read_c, "%s: [%s] read", __func__, con->name);
 
 		set_buf_offset(buf, (get_buf_offset(buf) + read_c));
+
+		/* Read again after on_data() until read() would block */
+		con_set_can_read(con, true, __func__);
 	}
 
 	slurm_mutex_unlock(&mgr.mutex);
