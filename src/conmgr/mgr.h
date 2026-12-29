@@ -499,7 +499,6 @@ extern bool con_is_output_pipe(conmgr_fd_t *con);
 
 /*
  * Set or clear if poll has indicated input_fd can be read
- * NOTE: Stops polling until handle_connection() sets it again.
  * NOTE: Caller must hold mgr.mutex lock.
  * IN set - true to set or false to clear
  * IN caller - __func__ from caller

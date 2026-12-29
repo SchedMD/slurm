@@ -2152,16 +2152,14 @@ extern bool con_is_output_pipe(conmgr_fd_t *con)
 
 extern void con_set_can_read(conmgr_fd_t *con, bool set, const char *caller)
 {
+	/* Keep a hangup as epoll reports it only once */
 	if (set)
 		con->polled_input |= POLL_FLAG_IN;
 	else
-		con->polled_input &= ~POLL_IN_FLAGS;
+		con->polled_input &= ~(POLL_FLAG_IN | POLL_FLAG_RD_HUP);
 
 	if (!set)
 		pollctl_clear_events(caller);
-
-	/* Force a wake up of polling */
-	con_set_polling(con, PCTL_TYPE_NONE, caller);
 
 	EVENT_SIGNAL(&mgr.watch_sleep);
 }
