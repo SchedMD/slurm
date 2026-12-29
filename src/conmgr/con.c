@@ -1993,7 +1993,13 @@ static void _on_change_polling_rc(conmgr_fd_t *con, int rc,
 			 pollctl_type_to_string(old_type),
 			 pollctl_type_to_string(new_type), fd_name, fd);
 
-		*dst = PCTL_TYPE_UNSUPPORTED;
+		/* Neither direction of a shared fd can be polled */
+		if (con->input_fd == con->output_fd) {
+			con->polling_input_fd = PCTL_TYPE_UNSUPPORTED;
+			con->polling_output_fd = PCTL_TYPE_UNSUPPORTED;
+		} else {
+			*dst = PCTL_TYPE_UNSUPPORTED;
+		}
 		break;
 	default:
 		_on_change_polling_fail(con, rc, old_type, new_type, fd_name,
