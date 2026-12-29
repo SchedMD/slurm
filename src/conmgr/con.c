@@ -2000,6 +2000,9 @@ static void _on_change_polling_rc(conmgr_fd_t *con, int rc,
 		} else {
 			*dst = PCTL_TYPE_UNSUPPORTED;
 		}
+
+		/* No event will follow: watch() must check the connection again */
+		EVENT_SIGNAL(&mgr.watch_sleep);
 		break;
 	default:
 		_on_change_polling_fail(con, rc, old_type, new_type, fd_name,
