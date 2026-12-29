@@ -126,6 +126,8 @@ Default: (disabled)
 \fBRunTimeDelete\fR
 Pattern for OCI runtime delete operation. See the section \fBOCI Pattern\fR
 for details on pattern replacement.
+During step cleanup, Slurm runs this command as the job user and kills it
+if it does not finish within 10 seconds.
 .sp
 Default: (disabled)
 .IP
@@ -134,6 +136,8 @@ Default: (disabled)
 \fBRunTimeKill\fR
 Pattern for OCI runtime kill operation. See the section \fBOCI Pattern\fR
 for details on pattern replacement.
+During step cleanup, Slurm runs this command as the job user and kills it
+if it does not finish within 10 seconds.
 .sp
 Default: (disabled)
 .IP
@@ -142,6 +146,8 @@ Default: (disabled)
 \fBRunTimeQuery\fR
 Pattern for OCI runtime query operation (also known as state). See the section
 \fBOCI Pattern\fR for details on pattern replacement.
+During step cleanup, Slurm runs this command as the job user and kills it
+if it does not finish within 10 seconds.
 .sp
 Default: (disabled)
 .IP

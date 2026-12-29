@@ -1070,6 +1070,10 @@ slurm_errtab_t slurm_errtab[] = {
 		ERRTAB_ENTRY(ESLURM_GRES_ABSENT_RESUME),
 		"Absent GRES device cannot be resumed",
 	},
+	{
+		ERRTAB_ENTRY(ESLURM_INVALID_MAIL_USER),
+		"Invalid mail user",
+	},
 
 	/* Topology eval_nodes rejection reasons */
 	{

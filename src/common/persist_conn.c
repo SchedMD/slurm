@@ -1443,13 +1443,17 @@ static int _unpack(persist_conn_ctx_t *pcon_ctx, buf_t *frame,
 
 		slurm_msg_t_init(msg);
 		(void) conmgr_con_get_input_fd(pcon_ctx->ref, &fd);
-		if ((rc = slurm_unpack_received_msg(msg, fd, frame))) {
+		if ((rc = slurm_unpack_received_msg(msg, fd, frame, true))) {
 			slurm_free_msg(msg);
 			return rc;
 		}
 		*data = msg;
 		return SLURM_SUCCESS;
 	}
+
+	/* _on_frame() rejects any other type before REQUEST_PERSIST_INIT. */
+	if (!pcon_ctx->auth.ids_set)
+		return SLURM_SUCCESS;
 
 	/* unpack_slurmdbd_msg() reads the type itself. */
 	set_buf_offset(frame, 0);
@@ -1492,7 +1496,6 @@ static int _init(persist_conn_ctx_t *pcon_ctx, slurm_msg_t *msg)
 		/* Outer type is unauthenticated; inner type is not. */
 		comment = "Invalid REQUEST_PERSIST_INIT";
 	} else if (!msg->auth.ids_set) {
-		/* SLURM_NO_AUTH_CRED can unpack without an identity. */
 		comment = "REQUEST_PERSIST_INIT not authenticated";
 	}
 

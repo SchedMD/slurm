@@ -2101,8 +2101,16 @@ User to receive email notification of state changes as defined by
 \fB\-\-mail\-type\fR. This may be a full email address or a username. If a
 username is specified, the value from \fBMailDomain\fR in slurm.conf will be
 appended to create an email address.
-The default value is the submitting user. This option applies to job
-allocations.
+Multiple recipients may be separated by commas, with no spaces, if the
+\fBMailProg\fR set in slurm.conf accepts a list.
+Each recipient must start with an ASCII letter or digit.
+The rest may contain only ASCII letters, digits, and the characters
+\fB!\fR, \fB%\fR, \fB+\fR, \fB\-\fR, \fB.\fR, \fB:\fR, \fB@\fR, and \fB_\fR.
+Slurm rejects any other value.
+The default value is the submitting user's name, followed by
+@\fBMailDomain\fR if that is set in slurm.conf.
+If the default address does not follow these rules, Slurm sends no mail.
+This option applies to job allocations.
 .IP
 
 .TP

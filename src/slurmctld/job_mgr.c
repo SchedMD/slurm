@@ -465,6 +465,8 @@ static char *_get_mail_user(const char *user_name, job_record_t *job_ptr)
 		/* unqualified sender, append MailDomain if set */
 		if (slurm_conf.mail_domain)
 			xstrfmtcat(mail_user, "@%s", slurm_conf.mail_domain);
+		if (!mail_user_valid(mail_user))
+			xfree(mail_user);
 	} else {
 		mail_user = xstrdup(user_name);
 	}
@@ -8295,6 +8297,9 @@ static int _test_job_desc_fields(job_desc_msg_t * job_desc)
 	    _test_strlen(job_desc->work_dir, "work_dir", PATH_MAX))
 		return ESLURM_PATHNAME_TOO_LONG;
 
+	if (!mail_user_valid(job_desc->mail_user))
+		return ESLURM_INVALID_MAIL_USER;
+
 	return SLURM_SUCCESS;
 }
 
@@ -14295,6 +14300,13 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
 		if (job_ptr->state_reason == FAIL_ACCOUNT) {
 			job_ptr->state_reason = WAIT_NO_REASON;
 			xfree(job_ptr->state_desc);
+		}
+
+		/* mcs/account labels must follow the job's account */
+		if (job_ptr->mcs_label &&
+		    !xstrcmp(slurm_conf.mcs_plugin, "mcs/account")) {
+			xfree(job_ptr->mcs_label);
+			job_ptr->mcs_label = xstrdup(job_ptr->account);
 		}
 
 		info("%s: setting account to %s for %pJ",

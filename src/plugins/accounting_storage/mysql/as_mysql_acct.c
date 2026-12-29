@@ -306,6 +306,22 @@ static void _setup_acct_cond_limits(slurmdb_account_cond_t *acct_cond,
 }
 
 /*
+ * Account names are read back from the database and put in later queries
+ * without escaping, so refuse names that would need escaping.
+ * On such a name, set *err_msg and return ESLURM_INVALID_ACCOUNT.
+ */
+static int _check_acct_name(char *name, char **err_msg)
+{
+	if (!as_mysql_unsafe_name(name))
+		return SLURM_SUCCESS;
+
+	*err_msg = xstrdup_printf(
+		"Can't add account %s, account names can't contain quotes or backslashes.",
+		name);
+	return ESLURM_INVALID_ACCOUNT;
+}
+
+/*
  * acct_table is keyed on the first NAME_KEY_PREFIX_LEN characters of the
  * name, so adding a name that only differs from an existing (or deleted)
  * account after that would update the existing account instead.
@@ -374,7 +390,8 @@ static int _foreach_add_acct(void *x, void *arg)
 	if (cnt)
 		return 0;
 
-	if ((add_acct_cond->rc =
+	if ((add_acct_cond->rc = _check_acct_name(name, &err_msg)) ||
+	    (add_acct_cond->rc =
 		     _check_acct_key_conflict(add_acct_cond->mysql_conn, name,
 					      &err_msg))) {
 		if (err_msg) {
@@ -504,7 +521,8 @@ extern int as_mysql_add_accts(mysql_conn_t *mysql_conn, list_t *acct_list)
 			continue;
 		}
 
-		if (_check_acct_key_conflict(mysql_conn, object->name,
+		if (_check_acct_name(object->name, &err_msg) ||
+		    _check_acct_key_conflict(mysql_conn, object->name,
 					     &err_msg)) {
 			if (err_msg) {
 				error("%s", err_msg);

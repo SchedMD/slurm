@@ -135,12 +135,11 @@ static int _make_sure_user_has_default_internal(
 	int rc = SLURM_SUCCESS;
 
 	/* only look at non * and non deleted ones */
-	query = xstrdup_printf(
-		"select distinct is_def, wckey_name from "
-		"\"%s_%s\" where user='%s' and wckey_name "
-		"not like '*%%' and deleted=0 ORDER BY "
-		"is_def desc, creation_time desc LIMIT 1;",
-		cluster, wckey_table, user);
+	query = xstrdup_printf("select distinct is_def, id_wckey from "
+			       "\"%s_%s\" where user='%s' and wckey_name "
+			       "not like '*%%' and deleted=0 ORDER BY "
+			       "is_def desc, creation_time desc LIMIT 1;",
+			       cluster, wckey_table, user);
 	debug4("%d(%s:%d) query\n%s",
 	       mysql_conn->conn, THIS_FILE, __LINE__, query);
 	if (!(result = mysql_db_query_ret(mysql_conn, query, 0))) {
@@ -166,10 +165,9 @@ static int _make_sure_user_has_default_internal(
 	}
 
 	/* if we made it here, there is no default */
-	query = xstrdup_printf(
-		"update \"%s_%s\" set is_def=1 where "
-		"user='%s' and wckey_name='%s';",
-		cluster, wckey_table, user, row[1]);
+	query = xstrdup_printf("update \"%s_%s\" set is_def=1 where "
+			       "id_wckey=%s;",
+			       cluster, wckey_table, row[1]);
 	mysql_free_result(result);
 
 	DB_DEBUG(DB_WCKEY, mysql_conn->conn, "query\n%s",
@@ -416,13 +414,23 @@ static int _cluster_modify_wckeys(mysql_conn_t *mysql_conn,
 			   worry about dealing with bad values.
 			*/
 			slurmdb_wckey_rec_t tmp_wckey;
+			/*
+			 * _reset_default_wckey() puts these in a query, but
+			 * the database returns them without the escaping a
+			 * request gets when it is unpacked.
+			 */
+			char *name = slurm_add_slash_to_quotes(row[1]);
+			char *user = slurm_add_slash_to_quotes(row[2]);
+
 			slurmdb_init_wckey_rec(&tmp_wckey, 0);
 			tmp_wckey.is_def = 1;
 			tmp_wckey.cluster = cluster_name;
-			tmp_wckey.name = row[1];
-			tmp_wckey.user = row[2];
-			if ((rc = _reset_default_wckey(mysql_conn, &tmp_wckey))
-			    != SLURM_SUCCESS)
+			tmp_wckey.name = name ? name : "";
+			tmp_wckey.user = user ? user : "";
+			rc = _reset_default_wckey(mysql_conn, &tmp_wckey);
+			xfree(name);
+			xfree(user);
+			if (rc != SLURM_SUCCESS)
 				break;
 		}
 	}

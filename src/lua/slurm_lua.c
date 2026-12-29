@@ -276,6 +276,10 @@ static void _register_error_callback(lua_State *L)
 
 static int _setup_stringarray(lua_State *L, int limit, char **data)
 {
+	/* The table, a key and a value */
+	if (!lua_checkstack(L, 3))
+		return luaL_error(L, "%s: unable to grow Lua stack", __func__);
+
 	/*
 	 * if limit/data empty this will create an empty array intentionally to
 	 * allow the client code to iterate over it
@@ -1022,6 +1026,10 @@ extern int slurm_lua_job_record_field(lua_State *L, const job_record_t *job_ptr,
 		if ((job_ptr->spank_job_env_size == 0) ||
 		    (job_ptr->spank_job_env == NULL)) {
 			lua_pushnil(L);
+		} else if (!lua_checkstack(L, 3)) {
+			/* The table, a key and a value */
+			return luaL_error(L, "%s: unable to grow Lua stack",
+					  __func__);
 		} else {
 			lua_newtable(L);
 			for (i = 0; i < job_ptr->spank_job_env_size; i++) {
@@ -1410,6 +1418,10 @@ static int _from_data_dict(lua_State *L, const data_t *src)
 
 static int _from_data(lua_State *L, const data_t *src)
 {
+	/* Each list or dictionary keeps its table on the stack */
+	if (!lua_checkstack(L, LUA_MINSTACK))
+		return ENOMEM;
+
 	switch (data_get_type(src)) {
 	case DATA_TYPE_LIST:
 		return _from_data_list(L, src);
@@ -1739,6 +1751,14 @@ static int _lua_to_data(lua_State *L, data_t *dst, const int index,
 		log_flag(SCRIPT, "%s: table depth %d/%d too deep",
 			 label, depth, MAX_DEPTH);
 		rc = ESLURM_LUA_INVALID_CONVERSION_TYPE;
+		goto done;
+	}
+
+	/* Each table level keeps its key and value on the stack */
+	if (!lua_checkstack(L, LUA_MINSTACK)) {
+		log_flag(SCRIPT, "%s: unable to grow Lua stack at depth %d",
+			 label, depth);
+		rc = ENOMEM;
 		goto done;
 	}
 
