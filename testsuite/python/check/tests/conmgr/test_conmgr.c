@@ -988,6 +988,206 @@ START_TEST(test_on_quiesce_not_while_closing)
 END_TEST
 #endif
 
+#if (SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(27, 5, 0)) && defined(__linux__)
+/* Issue 51485: reading no longer stops polling of the connection */
+#include <dlfcn.h>
+#include <errno.h>
+#include <pthread.h>
+#include <sys/epoll.h>
+
+/* conmgr calls the interposers while holding its own locks */
+static pthread_mutex_t syscall_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_once_t syscall_once = PTHREAD_ONCE_INIT;
+static int (*real_epoll_ctl)(int, int, int, struct epoll_event *) = NULL;
+static int epoll_ctl_fd = -1;
+static int epoll_ctl_calls = 0;
+static int epoll_ctl_unpolled = 0;
+
+static void _resolve_syscalls(void)
+{
+	real_epoll_ctl = dlsym(RTLD_NEXT, "epoll_ctl");
+}
+
+/* Interposed for conmgr to count changes to how epoll_ctl_fd is polled */
+extern int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event)
+{
+	pthread_once(&syscall_once, _resolve_syscalls);
+
+	slurm_mutex_lock(&syscall_lock);
+	if (fd == epoll_ctl_fd) {
+		epoll_ctl_calls++;
+		if ((op == EPOLL_CTL_DEL) || !(event->events & EPOLLIN))
+			epoll_ctl_unpolled++;
+	}
+	slurm_mutex_unlock(&syscall_lock);
+
+	return real_epoll_ctl(epfd, op, fd, event);
+}
+
+START_TEST(test_read_keeps_polling)
+{
+	static const conmgr_events_t events = {
+		.on_connection = _return_arg_on_connection,
+		.on_data = _count_on_data,
+		.on_finish = _record_on_finish,
+	};
+	const int writes = 10;
+	int sv[2] = { -1, -1 }, setup_calls = 0, unpolled = 0;
+
+	_quiesce_test_init(SLURM_SUCCESS, true, NULL, sv);
+	slurm_mutex_lock(&syscall_lock);
+	epoll_ctl_fd = sv[0];
+	slurm_mutex_unlock(&syscall_lock);
+	_start_con(&events, sv);
+
+	ck_assert_int_eq(write(sv[1], "x", 1), 1);
+	ck_assert(_wait_for(&data_calls, 1));
+
+	slurm_mutex_lock(&syscall_lock);
+	setup_calls = epoll_ctl_calls;
+	epoll_ctl_unpolled = 0;
+	slurm_mutex_unlock(&syscall_lock);
+
+	for (int i = 2; i <= (writes + 1); i++) {
+		ck_assert_int_eq(write(sv[1], "x", 1), 1);
+		ck_assert(_wait_for(&data_calls, i));
+	}
+
+	slurm_mutex_lock(&syscall_lock);
+	unpolled = epoll_ctl_unpolled;
+	slurm_mutex_unlock(&syscall_lock);
+
+	_quiesce_test_fini(sv);
+
+	/* Any call proves conmgr polls with epoll through the interposer */
+	ck_assert_int_gt(setup_calls, 0);
+	ck_assert_int_eq(unpolled, 0);
+}
+
+END_TEST
+
+START_TEST(test_refused_input_waits_for_more)
+{
+	static const conmgr_events_t events = {
+		.on_connection = _return_arg_on_connection,
+		.on_data = _count_on_data,
+		.on_finish = _record_on_finish,
+	};
+	const int writes = 5;
+	int sv[2] = { -1, -1 };
+
+	/* on_data() never consumes the input */
+	_quiesce_test_init(SLURM_SUCCESS, false, NULL, sv);
+	_start_con(&events, sv);
+	ck_assert(_wait_for(&connection_calls, 1));
+
+	for (int i = 1; i <= writes; i++) {
+		int calls;
+
+		ck_assert_int_eq(write(sv[1], "x", 1), 1);
+		ck_assert(_wait_for(&data_calls, i));
+
+		/* Leave time for another call on the same input */
+		usleep(50 * 1000);
+
+		slurm_mutex_lock(&quiesce_lock);
+		calls = data_calls;
+		slurm_mutex_unlock(&quiesce_lock);
+
+		ck_assert_msg(calls == i,
+			      "on_data() called %d times for %d bytes of input",
+			      calls, i);
+	}
+
+	_quiesce_test_fini(sv);
+}
+
+END_TEST
+
+/* Bytes sent by a peer that never pauses */
+#define STREAM_BYTES (128 * 1024 * 1024)
+
+static size_t stream_received = 0;
+static size_t stream_max_bytes = 0;
+
+static int _stream_on_data(conmgr_callback_args_t conmgr_args, void *arg)
+{
+	buf_t *in = conmgr_fd_shadow_in_buffer(conmgr_args.con);
+	const size_t bytes = size_buf(in);
+
+	conmgr_fd_mark_consumed_in_buffer(conmgr_args.con, bytes);
+	FREE_NULL_BUFFER(in);
+
+	slurm_mutex_lock(&quiesce_lock);
+	stream_received += bytes;
+	stream_max_bytes = MAX(stream_max_bytes, bytes);
+	slurm_mutex_unlock(&quiesce_lock);
+
+	return SLURM_SUCCESS;
+}
+
+static void *_stream_writer(void *arg)
+{
+	const int fd = *(int *) arg;
+	static char chunk[64 * 1024];
+	size_t sent = 0;
+
+	while (sent < STREAM_BYTES) {
+		ssize_t rc = write(fd, chunk, sizeof(chunk));
+
+		if (rc > 0)
+			sent += rc;
+		else if (errno != EINTR)
+			break;
+	}
+
+	return NULL;
+}
+
+START_TEST(test_read_streaming_runs_on_data)
+{
+	static const conmgr_events_t events = {
+		.on_connection = _return_arg_on_connection,
+		.on_data = _stream_on_data,
+		.on_finish = _record_on_finish,
+	};
+	int sv[2] = { -1, -1 }, sndbuf = 0;
+	socklen_t len = sizeof(sndbuf);
+	size_t received = 0, max_bytes = 0;
+	pthread_t tid;
+
+	_quiesce_test_init(SLURM_SUCCESS, true, NULL, sv);
+	ck_assert(!getsockopt(sv[1], SOL_SOCKET, SO_SNDBUF, &sndbuf, &len));
+	_start_con(&events, sv);
+	ck_assert(_wait_for(&connection_calls, 1));
+
+	ck_assert_int_eq(pthread_create(&tid, NULL, _stream_writer, &sv[1]), 0);
+	ck_assert_int_eq(pthread_join(tid, NULL), 0);
+
+	for (int i = 0; (i < 10000) && (received < STREAM_BYTES); i++) {
+		slurm_mutex_lock(&quiesce_lock);
+		received = stream_received;
+		slurm_mutex_unlock(&quiesce_lock);
+		usleep(1000);
+	}
+
+	slurm_mutex_lock(&quiesce_lock);
+	max_bytes = stream_max_bytes;
+	slurm_mutex_unlock(&quiesce_lock);
+
+	_quiesce_test_fini(sv);
+
+	ck_assert_uint_eq(received, STREAM_BYTES);
+	/* One read() may take a little more than the peer's send buffer */
+	ck_assert_msg(
+		max_bytes <= (2 * (size_t) sndbuf),
+		"on_data() got %zu bytes at once, more than one read() of about %d bytes",
+		max_bytes, sndbuf);
+}
+
+END_TEST
+#endif
+
 #if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(26, 11, 0)
 /*
  * Issue 50743: a stand-in for the TLS plugin, interposed for conmgr. A record
@@ -1021,8 +1221,18 @@ extern void tls_g_destroy_conn(tls_conn_t *conn, bool close_fds)
 	xfree(conn);
 }
 
+/* Bytes of input tls_g_negotiate_conn() reads before it succeeds */
+static int tls_handshake_bytes = 0;
+
 extern int tls_g_negotiate_conn(tls_conn_t *conn)
 {
+	uint8_t byte = 0;
+
+	for (; tls_handshake_bytes > 0; tls_handshake_bytes--)
+		if (conn->callbacks.recv(conn->callbacks.io_context, &byte,
+					 1) != 1)
+			return EWOULDBLOCK;
+
 	return SLURM_SUCCESS;
 }
 
@@ -1156,6 +1366,52 @@ START_TEST(test_tls_input_shift)
 END_TEST
 #endif
 
+#if (SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(27, 5, 0)) && defined(__linux__)
+/* on_finish() never runs for a connection that never negotiated */
+static void _shutdown_after_stall(conmgr_callback_args_t conmgr_args, void *arg)
+{
+	conmgr_request_shutdown();
+}
+
+/* The handshake gets the input read before conmgr reads EOF */
+START_TEST(test_tls_handshake_before_eof)
+{
+	static const conmgr_events_t events = {
+		.on_connection = _return_arg_on_connection,
+		.on_data = _tls_on_data,
+		.on_finish = _tls_on_finish,
+	};
+	/* A handshake byte, then a record, then the peer closes */
+	static const uint8_t input[] = { 'h', 6, 'a', 'b', 'c', 'd', 'e', 'f' };
+	int sv[2] = { -1, -1 };
+
+	tls_received_bytes = 0;
+	tls_handshake_bytes = 1;
+	ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
+	ck_assert_int_eq(write(sv[1], input, sizeof(input)), sizeof(input));
+	ck_assert_int_eq(close(sv[1]), 0);
+
+	workerpool_init(0, 0, NULL);
+	conmgr_init(0);
+	ck_assert_int_eq(conmgr_process_fd(CON_TYPE_RAW,
+					   &conmgr_timeouts_disabled, sv[0],
+					   sv[0], &events, CON_FLAG_TLS_SERVER,
+					   NULL, 0, NULL, NULL),
+			 SLURM_SUCCESS);
+	conmgr_add_work_delayed_fifo(_shutdown_after_stall, NULL, 1, 0);
+	ck_assert_int_eq(conmgr_run(true), SLURM_SUCCESS);
+	conmgr_fini();
+	workerpool_fini();
+
+	ck_assert_msg(!tls_handshake_bytes,
+		      "TLS handshake never got the input read before EOF");
+	ck_assert_uint_eq(tls_received_bytes, strlen(tls_expected));
+	ck_assert(!memcmp(tls_received, tls_expected, strlen(tls_expected)));
+}
+
+END_TEST
+#endif
+
 extern int main(int argc, char **argv)
 {
 	int failures;
@@ -1186,6 +1442,13 @@ extern int main(int argc, char **argv)
 	tcase_add_test(tcase, test_on_quiesce_not_while_closing);
 	/* Issue 50743: memcpy() is never given overlapping buffers */
 	tcase_add_test(tcase, test_tls_input_shift);
+#endif
+#if (SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(27, 5, 0)) && defined(__linux__)
+	/* Issue 51485: reading no longer stops polling of the connection */
+	tcase_add_test(tcase, test_read_keeps_polling);
+	tcase_add_test(tcase, test_read_streaming_runs_on_data);
+	tcase_add_test(tcase, test_refused_input_waits_for_more);
+	tcase_add_test(tcase, test_tls_handshake_before_eof);
 #endif
 
 	Suite *suite = suite_create("conmgr");
