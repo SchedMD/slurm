@@ -325,8 +325,12 @@ static void _stop(const char *desc)
 	workerpool_fini();
 }
 
-/* Peer half closes or closes the socket while conmgr has output queued */
-static void _test_shared_fd(int i)
+/*
+ * Peer half closes or closes the socket while conmgr has output queued
+ * IN i - permutation of close type, input size and reply size
+ * IN shut_rd_late - shutdown(SHUT_RD) once a write of the reply blocked
+ */
+static void _test_shared_fd(int i, bool shut_rd_late)
 {
 	const int in_count = ARRAY_SIZE(in_sizes);
 	const int reply_count = ARRAY_SIZE(reply_sizes);
@@ -344,8 +348,10 @@ static void _test_shared_fd(int i)
 
 	ck_assert_int_lt(close_type, PEER_MAX);
 	snprintf(desc, sizeof(desc),
-		 "%s with %zu bytes of input and %zu bytes of reply",
-		 peer_close_names[close_type], in_bytes, reply_size);
+		 "%s%s with %zu bytes of input and %zu bytes of reply",
+		 peer_close_names[close_type],
+		 (shut_rd_late ? " after a blocked write" : ""), in_bytes,
+		 reply_size);
 
 	_reset(reply_size);
 
@@ -354,8 +360,12 @@ static void _test_shared_fd(int i)
 
 	_start(sv[0], sv[0]);
 
-	if (close_type == PEER_SHUT_RD)
+	if (close_type == PEER_SHUT_RD) {
+		/* Let conmgr hit a full socket first */
+		if (shut_rd_late)
+			usleep(100 * 1000);
 		ck_assert_int_eq(shutdown(sv[1], SHUT_RD), 0);
+	}
 
 	send_rc = _send_data(sv[1], in_bytes, &sent);
 	ck_assert_msg(send_rc != SEND_STALL,
@@ -433,7 +443,7 @@ static void _test_shared_fd(int i)
 
 START_TEST(test_half_close)
 {
-	_test_shared_fd(_i);
+	_test_shared_fd(_i, false);
 }
 
 END_TEST
@@ -443,7 +453,32 @@ START_TEST(test_half_close_poll)
 	/* Each test runs in a new process before conmgr_init() was called */
 	ck_assert_int_eq(conmgr_set_params(CONMGR_PARAM_POLL_ONLY),
 			 SLURM_SUCCESS);
-	_test_shared_fd(_i);
+	_test_shared_fd(_i, false);
+}
+
+END_TEST
+
+/* Permutation of PEER_SHUT_RD with in_sizes[i] and the largest reply */
+static int _shut_rd_big_reply(int i)
+{
+	const int reply_count = ARRAY_SIZE(reply_sizes);
+
+	return ((PEER_SHUT_RD * ARRAY_SIZE(in_sizes) * reply_count) +
+		(i * reply_count) + (reply_count - 1));
+}
+
+START_TEST(test_shut_rd_after_blocked_write)
+{
+	_test_shared_fd(_shut_rd_big_reply(_i), true);
+}
+
+END_TEST
+
+START_TEST(test_shut_rd_after_blocked_write_poll)
+{
+	ck_assert_int_eq(conmgr_set_params(CONMGR_PARAM_POLL_ONLY),
+			 SLURM_SUCCESS);
+	_test_shared_fd(_shut_rd_big_reply(_i), true);
 }
 
 END_TEST
@@ -713,6 +748,10 @@ int main(void)
 	tcase_set_timeout(tc, 5);
 	tcase_add_loop_test(tc, test_half_close, 0, SHARED_FD_TESTS);
 	tcase_add_loop_test(tc, test_half_close_poll, 0, SHARED_FD_TESTS);
+	tcase_add_loop_test(tc, test_shut_rd_after_blocked_write, 0,
+			    ARRAY_SIZE(in_sizes));
+	tcase_add_loop_test(tc, test_shut_rd_after_blocked_write_poll, 0,
+			    ARRAY_SIZE(in_sizes));
 	tcase_add_loop_test(tc, test_half_close_split, 0, SPLIT_FD_TESTS);
 	tcase_add_loop_test(tc, test_half_close_split_poll, 0, SPLIT_FD_TESTS);
 	tcase_add_loop_test(tc, test_closed_pipe, 0, CLOSED_PIPE_TESTS);
