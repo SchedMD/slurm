@@ -480,7 +480,8 @@ int unpacklongdouble(long double *valp, buf_t *buffer)
 	if (rc != SLURM_SUCCESS)
 		return rc;
 
-	if (sscanf(val_str, "%Lf", &nl) != 1)
+	if (!val_str || val_str[size_val_str - 1] ||
+	    (sscanf(val_str, "%Lf", &nl) != 1))
 		return SLURM_ERROR;
 
 	/*

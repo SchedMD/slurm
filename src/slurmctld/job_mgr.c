@@ -453,6 +453,8 @@ static char *_get_mail_user(const char *user_name, job_record_t *job_ptr)
 		/* unqualified sender, append MailDomain if set */
 		if (slurm_conf.mail_domain)
 			xstrfmtcat(mail_user, "@%s", slurm_conf.mail_domain);
+		if (!mail_user_valid(mail_user))
+			xfree(mail_user);
 	} else {
 		mail_user = xstrdup(user_name);
 	}
@@ -7878,6 +7880,9 @@ static int _test_job_desc_fields(job_desc_msg_t * job_desc)
 	    _test_strlen(job_desc->work_dir, "work_dir", PATH_MAX))
 		return ESLURM_PATHNAME_TOO_LONG;
 
+	if (!mail_user_valid(job_desc->mail_user))
+		return ESLURM_INVALID_MAIL_USER;
+
 	return SLURM_SUCCESS;
 }
 
@@ -13640,6 +13645,13 @@ static int _update_job(job_record_t *job_ptr, job_desc_msg_t *job_desc,
 		new_qos_list = NULL;
 		xfree(detail_ptr->qos_req);
 		/*
+		 * The QOS list (and so the priority_array size) may
+		 * have changed. Free the array so the priority
+		 * plugin rebuilds it at the new size.
+		 */
+		if (job_ptr->prio_mult)
+			xfree(job_ptr->prio_mult->priority_array);
+		/*
 		 * Assign the name of the new QoS directly if the user
 		 * provided an empty string
 		 */
@@ -13671,6 +13683,13 @@ static int _update_job(job_record_t *job_ptr, job_desc_msg_t *job_desc,
 		if (job_ptr->state_reason == FAIL_ACCOUNT) {
 			job_ptr->state_reason = WAIT_NO_REASON;
 			xfree(job_ptr->state_desc);
+		}
+
+		/* mcs/account labels must follow the job's account */
+		if (job_ptr->mcs_label &&
+		    !xstrcmp(slurm_conf.mcs_plugin, "mcs/account")) {
+			xfree(job_ptr->mcs_label);
+			job_ptr->mcs_label = xstrdup(job_ptr->account);
 		}
 
 		info("%s: setting account to %s for %pJ",

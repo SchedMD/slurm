@@ -83,7 +83,6 @@
 #include "src/interfaces/task.h"
 #include "src/interfaces/topology.h"
 
-#include "src/slurmd/common/privileges.h"
 #include "src/slurmd/common/set_oomadj.h"
 #include "src/slurmd/common/slurmstepd_init.h"
 #include "src/slurmd/slurmd/slurmd.h"
@@ -583,6 +582,9 @@ extern void stepd_cleanup(slurm_msg_t *msg, slurm_addr_t *cli, int rc,
 	 * there the auth_g_create function is called, and that function uses
 	 * the lock. The lock is needed to ensure that the privileges are not
 	 * dropped from a different thread, like X11 shutdown thread.
+	 * Note: cleanup_container() drops/reclaims privileges using the
+	 * *_locked variants. If auth_context_lock() is ever removed then those
+	 * need to be changed.
 	 */
 	auth_context_lock();
 
@@ -1267,18 +1269,7 @@ static int _step_setup(slurm_addr_t *cli, slurm_msg_t *msg)
 	}
 
 	if (step->container) {
-	        struct priv_state sprivs;
-		int rc;
-
-		if (drop_privileges(step, false, &sprivs, true) < 0) {
-			error("%s: drop_priviledges failed", __func__);
-			return SLURM_ERROR;
-		}
-		rc = setup_container();
-		if (reclaim_privileges(&sprivs) < 0) {
-			error("%s: reclaim_priviledges failed", __func__);
-			return SLURM_ERROR;
-		}
+		int rc = setup_container();
 
 		if (rc == ESLURM_CONTAINER_NOT_CONFIGURED) {
 			debug2("%s: container %s requested but containers are not configured on this node",

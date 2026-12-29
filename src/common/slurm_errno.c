@@ -909,6 +909,10 @@ slurm_errtab_t slurm_errtab[] = {
 		ERRTAB_ENTRY(ESLURM_INVALID_SLUID),
 		"SLUID is invalid",
 	},
+	{
+		ERRTAB_ENTRY(ESLURM_INVALID_MAIL_USER),
+		"Invalid mail user",
+	},
 
 	/* SPANK errors */
 	{
