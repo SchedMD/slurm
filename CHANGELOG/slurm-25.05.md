@@ -1,3 +1,26 @@
+## Changes in 25.05.10
+
+* runtime/oci - Fix commands failing or being mis-parsed by the shell when an argument contains a single quote.
+* Fix slurmctld deadlock when a user who is not an operator runs "scancel --ctld" on another user's job with no accounting storage. CVE-2026-147771.
+* Reject --mail-user values that the mail program could treat as an option, a file, or a command.
+* Make smail pass the mail recipient to the mail program without shell word splitting or file name expansion. CVE-2026-142536.
+* Prevent users who are not operators from renaming themselves. CVE-2026-142539.
+* Fix possible crash on corrupt association or QOS usage data. CVE-2026-137133.
+* Fix possible slurmdbd crash on a malformed persistent connection request. CVE-2026-147770.
+* Fix slurmd accepting a task launch credential from a user other than the user the credential was issued to.
+* Fix any user being able to get another user's job requeued or killed, and its node drained, with a task launch request. CVE-2026-137132.
+* Fix any user being able to clear the slurmctld host and port that a cluster has registered in the database. CVE-2026-147766.
+* Fix slurmdbd unpacking a message from a client that has not sent persist init.
+* Reject a request whose header carries a response list before unpacking it.
+* Fix slurmd forwarding an RPC to other nodes before checking its credential.
+* Fix slurmctld, slurmdbd, slurmd and client commands unpacking a request sent without a credential.
+* slurmdbd - Fix SQL injection through the WCKey name of a job submitted by a user with no default WCKey. CVE-2026-142537.
+* slurmdbd - Fix SQL injection through a WCKey name when it is set as a user's default WCKey, which any user can do for their own. CVE-2026-142538.
+* slurmdbd - Refuse account, user and partition names that contain quotes or backslashes when adding accounts and associations. Existing names with these characters can't be used in new associations. CVE-2026-137134.
+* slurmctld - Fix a possible out-of-bounds write when a job's requested QOS list is changed. CVE-2026-147767.
+* Fix PrivateData job visibility under mcs/account to follow the new account after a pending job account change. CVE-2026-142530.
+* Fix privilege escalation in OCI containers via TOCTOU in creating and cleaning up user directories or via running query commands as root instead of as the job user. Each OCI query, kill, and delete command run during cleanup is now killed after 10 seconds. CVE-2026-137130.
+
 ## Changes in 25.05.9
 
 * Fix potential crash when reconfiguring with auth/slurm.
