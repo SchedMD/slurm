@@ -502,6 +502,7 @@ extern int conmgr_con_get_auth_creds(conmgr_fd_ref_t *con, uid_t *cred_uid,
 
 /*
  * instruct connection manager to process fd (async)
+ * NOTE: Directories are not supported by conmgr
  * IN type connection type for fd
  * IN timeouts - timeouts for connection or NULL for defaults
  * IN input_fd file descriptor to have conmgr take ownership and read from

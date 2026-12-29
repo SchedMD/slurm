@@ -795,6 +795,8 @@ extern int add_connection(conmgr_con_type_t type,
 		if ((rc = _validate_input_fd(input_fd, output_fd, &in_stat,
 					     &in_modes)))
 			return rc;
+
+		xassert(!S_ISDIR(in_stat.st_mode));
 	}
 	if (has_out) {
 		if ((rc = _validate_output_fd(input_fd, output_fd, &out_stat,
