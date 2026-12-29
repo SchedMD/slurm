@@ -305,6 +305,22 @@ static void _setup_acct_cond_limits(slurmdb_account_cond_t *acct_cond,
 	return;
 }
 
+/*
+ * Account names are read back from the database and put in later queries
+ * without escaping, so refuse names that would need escaping.
+ * On such a name, set *err_msg and return ESLURM_INVALID_ACCOUNT.
+ */
+static int _check_acct_name(char *name, char **err_msg)
+{
+	if (!as_mysql_unsafe_name(name))
+		return SLURM_SUCCESS;
+
+	*err_msg = xstrdup_printf(
+		"Can't add account %s, account names can't contain quotes or backslashes.",
+		name);
+	return ESLURM_INVALID_ACCOUNT;
+}
+
 static int _foreach_add_acct(void *x, void *arg)
 {
 	char *name = x;
@@ -314,6 +330,7 @@ static int _foreach_add_acct(void *x, void *arg)
 	char *desc;
 	char *org;
 	char *extra, *tmp_extra;
+	char *err_msg = NULL;
 	MYSQL_RES *result = NULL;
 	int cnt;
 	char *query;
@@ -333,6 +350,16 @@ static int _foreach_add_acct(void *x, void *arg)
 	/* If so, just return */
 	if (cnt)
 		return 0;
+
+	if ((add_acct_cond->rc = _check_acct_name(name, &err_msg))) {
+		if (err_msg) {
+			add_acct_cond->ret_str_err = true;
+			xfree(add_acct_cond->ret_str);
+			add_acct_cond->ret_str = err_msg;
+			error("%s", err_msg);
+		}
+		return -1;
+	}
 
 	/* Else, add it */
 	acct = add_acct_cond->acct_in;
@@ -402,7 +429,7 @@ extern int as_mysql_add_accts(mysql_conn_t *mysql_conn, uint32_t uid,
 	char *cols = NULL, *vals = NULL, *query = NULL, *txn_query = NULL;
 	time_t now = time(NULL);
 	char *user_name = NULL;
-	char *extra = NULL, *tmp_extra = NULL;
+	char *extra = NULL, *tmp_extra = NULL, *err_msg = NULL;
 
 	int affect_rows = 0;
 	list_t *assoc_list;
@@ -451,6 +478,15 @@ extern int as_mysql_add_accts(mysql_conn_t *mysql_conn, uint32_t uid,
 			      "organization to add. %s %s %s",
 			      object->name, object->description,
 			      object->organization);
+			rc = SLURM_ERROR;
+			continue;
+		}
+
+		if (_check_acct_name(object->name, &err_msg)) {
+			if (err_msg) {
+				error("%s", err_msg);
+				xfree(err_msg);
+			}
 			rc = SLURM_ERROR;
 			continue;
 		}

@@ -151,6 +151,8 @@ typedef enum {
 	FLAG_TLS_WAIT_ON_CLOSE = SLURM_BIT(22),
 	/* @see CON_FLAG_RPC_RECV_FORWARD */
 	FLAG_RPC_RECV_FORWARD = CON_FLAG_RPC_RECV_FORWARD,
+	/* connection was opened by conmgr_create_connect_socket() */
+	FLAG_IS_OUTBOUND = SLURM_BIT(24),
 } con_flags_t;
 
 /* Mask over flags that track connection state */

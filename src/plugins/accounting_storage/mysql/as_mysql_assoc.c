@@ -2446,6 +2446,31 @@ static void _post_add_assoc_cond_cluster(add_assoc_cond_t *add_assoc_cond)
 	return;
 }
 
+/*
+ * The names of an association are read back from the database and put in
+ * later queries without escaping, for example in the lineage of every
+ * association added under it, so refuse names that would need escaping.
+ */
+static int _check_assoc_names(add_assoc_cond_t *add_assoc_cond,
+			      slurmdb_assoc_rec_t *assoc)
+{
+	char *user = assoc->user ? assoc->user : "";
+	char *part = (assoc->user && assoc->partition) ? assoc->partition : "";
+
+	if (!as_mysql_unsafe_name(assoc->acct) && !as_mysql_unsafe_name(user) &&
+	    !as_mysql_unsafe_name(part))
+		return SLURM_SUCCESS;
+
+	xfree(add_assoc_cond->ret_str);
+	add_assoc_cond->flags |= ADD_ASSOC_FLAG_STR_ERR;
+	add_assoc_cond->ret_str = xstrdup_printf(
+		"Can't add association C = %s A = %s U = %s P = %s, names can't contain quotes or backslashes.",
+		assoc->cluster, assoc->acct, user, part);
+	error("%s", add_assoc_cond->ret_str);
+
+	return ESLURM_INVALID_ACCOUNT;
+}
+
 static int _add_assoc_internal(add_assoc_cond_t *add_assoc_cond)
 {
 	slurmdb_assoc_rec_t *assoc = add_assoc_cond->alloc_assoc;
@@ -2601,6 +2626,15 @@ static int _add_assoc_internal(add_assoc_cond_t *add_assoc_cond)
 
 	if (add_assoc_cond->extra)
 		xstrcat(extra, add_assoc_cond->extra);
+
+	if ((rc = _check_assoc_names(add_assoc_cond, assoc))) {
+		xfree(cols);
+		xfree(vals);
+		xfree(update);
+		xfree(extra);
+		slurmdb_destroy_assoc_rec(assoc);
+		return rc;
+	}
 
 	assoc_id = 0;
 
