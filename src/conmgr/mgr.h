@@ -260,6 +260,12 @@ struct conmgr_fd_s {
 	/* Flags set for connection */
 	con_flags_t flags;
 
+	/*
+	 * Other side of a relay or NULL.
+	 * Set by conmgr_con_link_relay() and cleared before on_finish().
+	 */
+	struct conmgr_fd_s *relay_peer;
+
 	/* Number of active references of this connection */
 	int refs;
 

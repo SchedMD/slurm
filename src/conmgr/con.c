@@ -604,6 +604,21 @@ extern int conmgr_con_change_mode(conmgr_fd_ref_t *con, conmgr_con_type_t type)
 	return rc;
 }
 
+extern void conmgr_con_link_relay(conmgr_fd_ref_t *con1, conmgr_fd_ref_t *con2)
+{
+	slurm_mutex_lock(&mgr.mutex);
+
+	xassert(con1->magic == MAGIC_CON_MGR_FD_REF);
+	xassert(con2->magic == MAGIC_CON_MGR_FD_REF);
+	xassert(!con1->con->relay_peer);
+	xassert(!con2->con->relay_peer);
+
+	con1->con->relay_peer = con2->con;
+	con2->con->relay_peer = con1->con;
+
+	slurm_mutex_unlock(&mgr.mutex);
+}
+
 static void _check_timeouts(const conmgr_timeouts_t *timeouts)
 {
 	xassert(timeouts);

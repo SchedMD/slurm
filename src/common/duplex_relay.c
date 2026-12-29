@@ -217,6 +217,8 @@ static int _assign(duplex_relay_t *drelay, conmgr_fd_ref_t *con1,
 		fatal_abort("%s: [%s] Failed to set mode to RAW",
 			    __func__, conmgr_con_get_name(con2));
 
+	conmgr_con_link_relay(con1, con2);
+
 	if ((rc = conmgr_unquiesce_con(con1)))
 		fatal_abort("%s: [%s] Failed unquiesce connection",
 			    __func__, conmgr_con_get_name(con1));
