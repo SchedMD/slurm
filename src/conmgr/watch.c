@@ -1218,7 +1218,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 	}
 
 	/* The peer may wait for us to read before it reads our output */
-	if (con_flag(con, FLAG_WRITE_TRIED) &&
+	if (con_flag(con, FLAG_WRITE_TRIED) && !con->on_extract.func &&
 	    (con->polling_input_fd != PCTL_TYPE_UNSUPPORTED) &&
 	    _handle_connection_read(con))
 		return 0;
