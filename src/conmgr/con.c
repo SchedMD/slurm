@@ -98,6 +98,8 @@ static const struct {
 	T(FLAG_IS_SOCKET),
 	T(FLAG_IS_LISTEN),
 	T(FLAG_WAIT_ON_FINISH),
+	T(FLAG_WAIT_ON_READ_HANGUP),
+	T(FLAG_WAIT_ON_WRITE_HANGUP),
 	T(FLAG_READ_EOF),
 	T(FLAG_IS_CONNECTED),
 	T(FLAG_WORK_ACTIVE),
@@ -867,6 +869,8 @@ extern int add_connection(conmgr_con_type_t type,
 	con_assign_flag(con, FLAG_IS_LISTEN, is_listen);
 	con_assign_flag(con, FLAG_READ_EOF, !has_in);
 	con_assign_flag(con, FLAG_WRITE_EOF, !has_out);
+	con_assign_flag(con, FLAG_WAIT_ON_READ_HANGUP, (has_in && !is_listen));
+	con_assign_flag(con, FLAG_WAIT_ON_WRITE_HANGUP, has_out);
 	con_assign_flag(con, FLAG_IS_FIFO, is_fifo);
 	con_assign_flag(con, FLAG_IS_CHR, is_chr);
 

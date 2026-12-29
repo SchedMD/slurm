@@ -269,6 +269,10 @@ static void _on_close_output_fd(conmgr_fd_t *con)
 		close_con(true, con);
 
 	con->output_fd = -1;
+
+	/* Read all pending input once before on_hangup() */
+	if (con->events->on_hangup && !con_flag(con, FLAG_READ_EOF))
+		con_set_can_read(con, true, __func__);
 }
 
 extern void close_con_output(bool locked, conmgr_fd_t *con)
@@ -503,6 +507,75 @@ extern void queue_on_quiesce(conmgr_fd_t *con)
 
 	log_flag(CONMGR, "%s: [%s] Queuing on_quiesce() callback.",
 		 __func__, con->name);
+}
+
+static void _wrap_on_hangup(conmgr_callback_args_t conmgr_args, void *arg)
+{
+	conmgr_fd_t *con = conmgr_args.con;
+	const conmgr_hangup_t hangup = (uint64_t) arg;
+	STRUCT_FIELD_TYPEOF(conmgr_events_t, on_hangup) callback = NULL;
+	void *con_arg = NULL;
+	int rc = EINVAL;
+
+	slurm_mutex_lock(&mgr.mutex);
+	/* Connection may have changed since this work was queued */
+	if (!con_flag(con, FLAG_CLOSE_REQUESTED)) {
+		callback = con->events->on_hangup;
+		con_arg = con->arg;
+	}
+	slurm_mutex_unlock(&mgr.mutex);
+
+	if (!callback || !(rc = callback(conmgr_args, hangup, con_arg)))
+		return;
+
+	log_flag(CONMGR, "%s: [%s] closing due to on_hangup() failure: %s",
+		 __func__, con->name, slurm_strerror(rc));
+
+	slurm_mutex_lock(&mgr.mutex);
+	con_set_status_code(con, rc);
+	close_con(true, con);
+	slurm_mutex_unlock(&mgr.mutex);
+}
+
+/*
+ * Queue on_hangup() if input or output reached EOF since last call
+ * NOTE: caller must hold mgr->mutex lock
+ * RET true if on_hangup() was queued
+ */
+static bool _handle_connection_hangup(conmgr_fd_t *con)
+{
+	const bool read_hangup = (con_flag(con, FLAG_WAIT_ON_READ_HANGUP) &&
+				  con_flag(con, FLAG_READ_EOF));
+	const bool write_hangup = (con_flag(con, FLAG_WAIT_ON_WRITE_HANGUP) &&
+				   con_flag(con, FLAG_WRITE_EOF));
+	conmgr_hangup_t hangup = CONMGR_HANGUP_BOTH;
+
+	if (!read_hangup && !write_hangup)
+		return false;
+
+	/* Keep waiting until on_connection() is done */
+	if (!con->arg)
+		return false;
+
+	if (read_hangup)
+		con_unset_flag(con, FLAG_WAIT_ON_READ_HANGUP);
+	if (write_hangup)
+		con_unset_flag(con, FLAG_WAIT_ON_WRITE_HANGUP);
+
+	/* Any error or local close already requested the close */
+	if (!con->events->on_hangup || con_flag(con, FLAG_CLOSE_REQUESTED))
+		return false;
+
+	if (!con_flag(con, FLAG_READ_EOF))
+		hangup = CONMGR_HANGUP_OUTPUT;
+	else if (!con_flag(con, FLAG_WRITE_EOF))
+		hangup = CONMGR_HANGUP_INPUT;
+
+	log_flag(CONMGR, "%s: [%s] queuing up on_hangup()",
+		 __func__, con->name);
+	add_work_con_fifo(true, con, _wrap_on_hangup,
+			  ((void *) (uint64_t) hangup));
+	return true;
 }
 
 /*
@@ -1277,6 +1350,9 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		return 0;
 	}
 
+	if (_handle_connection_hangup(con))
+		return 0;
+
 	if (!con_flag(con, FLAG_READ_EOF) || con->on_extract.func) {
 		xassert(con->input_fd != -1);
 
@@ -1369,6 +1445,9 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 			 __func__, con->name);
 
 		con_set_flag(con, FLAG_WAIT_ON_FINISH);
+		/* on_hangup() must not follow on_finish() */
+		con_unset_flag(con, (FLAG_WAIT_ON_READ_HANGUP |
+				     FLAG_WAIT_ON_WRITE_HANGUP));
 
 		/* notify caller of closing */
 		add_work_con_fifo(true, con, _on_finish_wrapper, con->arg);

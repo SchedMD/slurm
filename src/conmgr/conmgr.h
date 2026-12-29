@@ -157,6 +157,14 @@ extern const conmgr_timeouts_t conmgr_timeouts_disabled;
 
 typedef struct conmgr_callback_args_s conmgr_callback_args_t;
 
+typedef enum {
+	CONMGR_HANGUP_INVALID = 0,
+	CONMGR_HANGUP_INPUT, /* only input is at EOF */
+	CONMGR_HANGUP_OUTPUT, /* only output is at EOF */
+	CONMGR_HANGUP_BOTH, /* neither input nor output is open */
+	CONMGR_HANGUP_INVALID_MAX /* place holder */
+} conmgr_hangup_t;
+
 /*
  * Struct of call backs to call on events
  * of a given connection.
@@ -288,6 +296,30 @@ typedef struct {
 	 *	kill connection
 	 */
 	int (*on_quiesce)(conmgr_callback_args_t conmgr_args, void *arg);
+
+	/*
+	 * Call back when peer hung up the input or the output
+	 * Called at most once for each, always after on_connection() and before
+	 * on_finish().
+	 * Called after all pending input was given to on_data() or on_msg() and
+	 * all pending output was written, or dropped if the output hung up.
+	 * Never called for an error or once the connection is closing.
+	 * NOTE: An output hangup is only noticed while output is pending. A
+	 *	failed write is only a hangup for a pipe. For a socket, it is an
+	 *	error that closes the connection.
+	 * NOTE: A TLS close_notify closes the connection without this call when
+	 *	there is no input left to process.
+	 *
+	 * If on_hangup=NULL, the connection is left to complete.
+	 *
+	 * IN conmgr_args - Args relaying conmgr callback state
+	 * IN hangup - Directions of the connection that are at EOF
+	 * IN arg ptr to be handed return of on_connection() callback.
+	 * RET SLURM_SUCCESS to wait for connection to complete or error to
+	 *	kill connection
+	 */
+	int (*on_hangup)(conmgr_callback_args_t conmgr_args,
+			 conmgr_hangup_t hangup, void *arg);
 } conmgr_events_t;
 
 typedef enum {

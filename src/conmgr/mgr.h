@@ -85,6 +85,10 @@ typedef enum {
 	FLAG_IS_LISTEN = SLURM_BIT(2),
 	/* connection is waiting for on_finish() to complete */
 	FLAG_WAIT_ON_FINISH = SLURM_BIT(3),
+	/* on_hangup() is not yet queued for FLAG_READ_EOF */
+	FLAG_WAIT_ON_READ_HANGUP = SLURM_BIT(4),
+	/* on_hangup() is not yet queued for FLAG_WRITE_EOF */
+	FLAG_WAIT_ON_WRITE_HANGUP = SLURM_BIT(5),
 	/* connection received read EOF for input_fd */
 	FLAG_READ_EOF = SLURM_BIT(6),
 	/* is connection established and enqueued on_connection() */
@@ -160,7 +164,8 @@ typedef enum {
 	 FLAG_IS_CONNECTED | FLAG_WORK_ACTIVE | FLAG_IS_FIFO | FLAG_IS_CHR | \
 	 FLAG_IS_TLS_SHUTTING_DOWN | FLAG_INITIATE_TLS_SHUTDOWN | \
 	 FLAG_CLOSE_REQUESTED | FLAG_WAIT_ON_QUIESCE | \
-	 FLAG_ON_QUIESCE_COMPLETE | FLAG_WRITE_TRIED)
+	 FLAG_ON_QUIESCE_COMPLETE | FLAG_WRITE_TRIED | \
+	 FLAG_WAIT_ON_READ_HANGUP | FLAG_WAIT_ON_WRITE_HANGUP)
 
 /* con_flags_t macro helpers to test, set, and unset flags */
 #define con_flag(con, flag) ((con)->flags & (flag))
