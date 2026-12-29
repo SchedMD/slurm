@@ -209,7 +209,8 @@ static void _close_output_fd(conmgr_callback_args_t conmgr_args, void *arg)
 	 * > fd is bound to a special file (e.g., a pipe, FIFO, or socket) which
 	 * > does not support synchronization.
 	 */
-	if (!con_flag(con, FLAG_IS_SOCKET) && !con_flag(con, FLAG_IS_FIFO) &&
+	if (!con_flag(con, FLAG_IS_SOCKET) &&
+	    !con_flag(con, (FLAG_IS_INPUT_FIFO | FLAG_IS_OUTPUT_FIFO)) &&
 	    !con_flag(con, FLAG_IS_CHR) && (output_fd >= 0)) {
 		do {
 			if (fsync(output_fd)) {

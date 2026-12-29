@@ -119,8 +119,7 @@ typedef enum {
 	FLAG_QUIESCE = CON_FLAG_QUIESCE,
 	/* True if writev() did not write all of the pending output */
 	FLAG_WRITE_TRIED = SLURM_BIT(11),
-	/* connection is a pipe() */
-	FLAG_IS_FIFO = SLURM_BIT(12),
+	/* SLURM_BIT(12) empty */
 	/* connection is a character special device */
 	FLAG_IS_CHR = SLURM_BIT(13),
 	/* @see CON_FLAG_TCP_NODELAY */
@@ -155,16 +154,20 @@ typedef enum {
 	FLAG_ON_QUIESCE_COMPLETE = SLURM_BIT(28),
 	/* connection was opened by conmgr_create_connect_socket() */
 	FLAG_IS_OUTBOUND = SLURM_BIT(29),
+	/* input_fd is a pipe() */
+	FLAG_IS_INPUT_FIFO = SLURM_BIT(30),
+	/* output_fd is a pipe() */
+	FLAG_IS_OUTPUT_FIFO = SLURM_BIT(31),
 } con_flags_t;
 
 /* Mask over flags that track connection state */
 #define FLAGS_MASK_STATE \
 	(FLAG_ON_DATA_TRIED | FLAG_IS_SOCKET | FLAG_IS_LISTEN | \
 	 FLAG_WAIT_ON_FINISH | FLAG_READ_EOF | FLAG_WRITE_EOF | \
-	 FLAG_IS_CONNECTED | FLAG_WORK_ACTIVE | FLAG_IS_FIFO | FLAG_IS_CHR | \
-	 FLAG_IS_TLS_SHUTTING_DOWN | FLAG_INITIATE_TLS_SHUTDOWN | \
-	 FLAG_CLOSE_REQUESTED | FLAG_WAIT_ON_QUIESCE | \
-	 FLAG_ON_QUIESCE_COMPLETE | FLAG_WRITE_TRIED | \
+	 FLAG_IS_CONNECTED | FLAG_WORK_ACTIVE | FLAG_IS_INPUT_FIFO | \
+	 FLAG_IS_OUTPUT_FIFO | FLAG_IS_CHR | FLAG_IS_TLS_SHUTTING_DOWN | \
+	 FLAG_INITIATE_TLS_SHUTDOWN | FLAG_CLOSE_REQUESTED | \
+	 FLAG_WAIT_ON_QUIESCE | FLAG_ON_QUIESCE_COMPLETE | FLAG_WRITE_TRIED | \
 	 FLAG_WAIT_ON_READ_HANGUP | FLAG_WAIT_ON_WRITE_HANGUP)
 
 /* con_flags_t macro helpers to test, set, and unset flags */
