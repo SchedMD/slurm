@@ -200,6 +200,12 @@ extern int pollctl_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
 	return _get_funcs()->unlink_fd(con, fd, con_name, caller);
 }
 
+extern void pollctl_clear_events(const char *caller)
+{
+	if (_get_funcs()->clear_events)
+		_get_funcs()->clear_events(caller);
+}
+
 extern probe_status_t pollctl_probe(probe_log_t *log, void *arg)
 {
 	return _get_funcs()->probe(log);

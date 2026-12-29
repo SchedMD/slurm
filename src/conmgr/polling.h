@@ -155,6 +155,9 @@ extern int pollctl_relink_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 extern int pollctl_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
 			     const char *caller);
 
+/* Poll again for events cleared from polled_input */
+extern void pollctl_clear_events(const char *caller);
+
 /*
  * Probe active polling controller
  * NOTE: Caller must not hold mgr.mutex lock.
@@ -185,6 +188,8 @@ typedef struct {
 			 const char *con_name, const char *caller);
 	int (*unlink_fd)(conmgr_fd_t *con, int fd, const char *con_name,
 			 const char *caller);
+	/* NULL when polling reports new events without being asked again */
+	void (*clear_events)(const char *caller);
 	/* Caller must not hold mgr.mutex */
 	probe_status_t (*probe)(probe_log_t *log);
 } poll_funcs_t;

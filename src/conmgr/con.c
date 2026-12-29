@@ -2157,6 +2157,9 @@ extern void con_set_can_read(conmgr_fd_t *con, bool set, const char *caller)
 	else
 		con->polled_input &= ~POLL_IN_FLAGS;
 
+	if (!set)
+		pollctl_clear_events(caller);
+
 	/* Force a wake up of polling */
 	con_set_polling(con, PCTL_TYPE_NONE, caller);
 

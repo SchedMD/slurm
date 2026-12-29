@@ -893,5 +893,6 @@ const poll_funcs_t poll_funcs = {
 	.link_fd = _lock_link_fd,
 	.relink_fd = _relink_fd,
 	.unlink_fd = _lock_unlink_fd,
+	.clear_events = _interrupt,
 	.probe = _probe,
 };
