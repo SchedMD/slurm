@@ -52,10 +52,9 @@
  * If get_list is false make sure ps->gid_list is initialized before
  * hand to prevent xfree.
  */
-extern int drop_privileges(stepd_step_rec_t *step, bool do_setuid,
-			   struct priv_state *ps, bool get_list)
+static int _drop_privileges(stepd_step_rec_t *step, bool do_setuid,
+			    struct priv_state *ps, bool get_list)
 {
-	auth_setuid_lock();
 	ps->saved_uid = getuid();
 	ps->saved_gid = getgid();
 
@@ -97,7 +96,20 @@ extern int drop_privileges(stepd_step_rec_t *step, bool do_setuid,
 	return SLURM_SUCCESS;
 }
 
-extern int reclaim_privileges(struct priv_state *ps)
+extern int drop_privileges(stepd_step_rec_t *step, bool do_setuid,
+			   struct priv_state *ps, bool get_list)
+{
+	auth_setuid_lock();
+	return _drop_privileges(step, do_setuid, ps, get_list);
+}
+
+extern int drop_privileges_locked(stepd_step_rec_t *step, bool do_setuid,
+				  struct priv_state *ps, bool get_list)
+{
+	return _drop_privileges(step, do_setuid, ps, get_list);
+}
+
+static int _reclaim_privileges(struct priv_state *ps)
 {
 	int rc = SLURM_SUCCESS;
 
@@ -119,8 +131,19 @@ extern int reclaim_privileges(struct priv_state *ps)
 	}
 
 done:
-	auth_setuid_unlock();
 	xfree(ps->gid_list);
+	return rc;
+}
+
+extern int reclaim_privileges(struct priv_state *ps)
+{
+	int rc = _reclaim_privileges(ps);
+	auth_setuid_unlock();
 
 	return rc;
+}
+
+extern int reclaim_privileges_locked(struct priv_state *ps)
+{
+	return _reclaim_privileges(ps);
 }

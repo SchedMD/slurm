@@ -33,6 +33,8 @@
  *  51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA.
 \*****************************************************************************/
 
+#define _GNU_SOURCE
+
 #include "config.h"
 
 #include <fcntl.h>
@@ -49,6 +51,7 @@
 #include "src/common/xstring.h"
 #include "src/interfaces/serializer.h"
 
+#include "src/slurmd/common/privileges.h"
 #include "src/slurmd/slurmstepd/container.h"
 #include "src/slurmd/slurmstepd/slurmstepd.h"
 
@@ -69,6 +72,9 @@
 #define SLURM_CONTAINER_EXTERN_STEP_PATTERN "oci-job%j-extern"
 #define SLURM_CONTAINER_STEP_PATTERN "oci-job%j-%s"
 #define SLURM_CONTAINER_TASK_PATTERN "task-%t"
+
+/* Bound cleanup commands, which the job user could otherwise stall */
+#define CLEANUP_MAX_WAIT_MSEC (10 * MSEC_IN_SEC)
 
 oci_conf_t *oci_conf = NULL;
 
@@ -215,66 +221,138 @@ static char *_generate_pattern(const char *pattern, int task_id,
 	return buffer;
 }
 
-static int _mkdir(const char *pathname, mode_t mode, uid_t uid, gid_t gid)
+/*
+ * True if a user other than root may add, remove or rename entries in the
+ * directory open as fd.
+ */
+static bool _dir_is_untrusted(int fd)
 {
-	int rc;
+	struct stat st;
 
-	if ((rc = mkdir(pathname, mode)))
+	if (fstat(fd, &st))
+		return true;
+
+	return (st.st_uid || (st.st_mode & (S_IWGRP | S_IWOTH)));
+}
+
+/*
+ * Open the directory name below parentfd, creating it if it does not exist.
+ * Set the owner and mode of a new directory through its fd, never by path, so
+ * nobody can redirect them with a symlink.
+ * IN parentfd - directory holding name
+ * IN name - one path component
+ * IN follow - follow name if it is an existing symlink
+ * IN mode - mode for a new directory
+ * IN uid - owner for a new directory
+ * IN gid - group for a new directory
+ * IN path - full path for log messages
+ * RET fd of the directory, or -1 with errno set
+ */
+static int _mkdirat(int parentfd, const char *name, bool follow, mode_t mode,
+		    uid_t uid, gid_t gid, const char *path)
+{
+	int fd, rc;
+	int flags = (O_DIRECTORY | O_CLOEXEC | O_PATH);
+
+	if (!follow)
+		flags |= O_NOFOLLOW;
+
+	if ((fd = openat(parentfd, name, flags)) >= 0)
+		return fd;
+
+	if (errno != ENOENT) {
 		rc = errno;
-	else {
-		/*
-		 * Directory was successfully created so it needs user:group set
-		 */
-		if (chown(pathname, uid, gid) < 0) {
-			error("%s: chown(%s): %m", __func__, pathname);
-			return errno;
-		}
-
-		if (chmod(pathname, mode) < 0) {
-			error("%s: chmod(%s, 750): %m", __func__, pathname);
-			return errno;
-		}
-
-		debug("%s: created %s for %u:%u mode %o",
-		      __func__, pathname, uid, gid, mode);
-
-		return SLURM_SUCCESS;
+		error("%s: unable to open %s: %m", __func__, path);
+		errno = rc;
+		return -1;
 	}
 
-	if (rc == EEXIST)
-		return SLURM_SUCCESS;
+	if (mkdirat(parentfd, name, mode)) {
+		rc = errno;
 
-	error("%s: unable to mkdir(%s): %s",
-	      __func__, pathname, slurm_strerror(rc));
+		/* Lost a race with another task creating it */
+		if ((rc == EEXIST) &&
+		    ((fd = openat(parentfd, name, flags)) >= 0))
+			return fd;
 
-	return rc;
+		error("%s: unable to mkdir(%s): %s",
+		      __func__, path, slurm_strerror(rc));
+		errno = rc;
+		return -1;
+	}
+
+	/* Never follow whatever replaced the directory just created */
+	if ((fd = openat(parentfd, name,
+			 (O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW))) < 0) {
+		rc = errno;
+		error("%s: unable to open %s: %m", __func__, path);
+		errno = rc;
+		return -1;
+	}
+
+	/* Directory was successfully created so it needs user:group set */
+	if (fchown(fd, uid, gid) < 0) {
+		rc = errno;
+		error("%s: fchown(%s): %m", __func__, path);
+		goto fail;
+	}
+
+	if (fchmod(fd, mode) < 0) {
+		rc = errno;
+		error("%s: fchmod(%s, %o): %m", __func__, path, mode);
+		goto fail;
+	}
+
+	debug("%s: created %s for %u:%u mode %o",
+	      __func__, path, uid, gid, mode);
+
+	return fd;
+
+fail:
+	fd_close(&fd);
+	errno = rc;
+	return -1;
 }
 
 /*
  * Create entire directory path while setting uid:gid for every newly created
- * directory.
+ * directory. Below the first directory that a user other than root can modify,
+ * do not follow symlinks.
  */
 static int _mkpath(const char *pathname, uid_t uid, gid_t gid)
 {
 	static const mode_t mode = S_IRWXU | S_IRWXG;
-	int rc;
-	char *p, *dst;
+	int rc = SLURM_SUCCESS, fd;
+	bool follow = true;
+	char *dst = xstrdup(pathname), *save_ptr = NULL, *tok;
 
-	p = dst = xstrdup(pathname);
-
-	while ((p = xstrchr(p + 1, '/'))) {
-		*p = '\0';
-
-		if ((rc = _mkdir(dst, mode, uid, gid)))
-			goto cleanup;
-
-		*p = '/';
+	if ((fd = open(((dst[0] == '/') ? "/" : "."),
+		       (O_DIRECTORY | O_CLOEXEC | O_PATH))) < 0) {
+		rc = errno;
+		error("%s: unable to open %s: %m", __func__, pathname);
+		goto cleanup;
 	}
 
-	/* final directory */
-	rc = _mkdir(dst, mode, uid, gid);
+	for (tok = strtok_r(dst, "/", &save_ptr); tok;
+	     tok = strtok_r(NULL, "/", &save_ptr)) {
+		int next;
+
+		if (follow && _dir_is_untrusted(fd))
+			follow = false;
+
+		next = _mkdirat(fd, tok, follow, mode, uid, gid, pathname);
+		fd_close(&fd);
+
+		if (next < 0) {
+			rc = errno;
+			break;
+		}
+
+		fd = next;
+	}
 
 cleanup:
+	fd_close(&fd);
 	xfree(dst);
 	return rc;
 }
@@ -570,10 +648,6 @@ static int _generate_container_paths(void)
 	if (!c->spool_dir)
 		c->spool_dir = _generate_spooldir(NULL);
 
-	if ((rc = _mkpath(c->spool_dir, step->uid, step->gid)))
-		fatal("%s: unable to create spool directory %s: %s",
-		      __func__, c->spool_dir, slurm_strerror(rc));
-
 	return rc;
 }
 
@@ -769,7 +843,7 @@ static int _merge_step_config_env(void)
 	return SLURM_SUCCESS;
 }
 
-extern int setup_container(void)
+static int _load_oci_conf(void)
 {
 	step_container_t *c = step->container;
 	int rc;
@@ -790,6 +864,16 @@ extern int setup_container(void)
 
 	serializer_required(MIME_TYPE_JSON);
 
+	return SLURM_SUCCESS;
+}
+
+/* Must be called with the job user's credentials */
+static int _setup_container(void)
+{
+	int rc;
+
+	xassert(step->container->magic == STEP_CONTAINER_MAGIC);
+
 	if (!oci_conf->ignore_config_json) {
 		if ((rc = _load_config()))
 			goto error;
@@ -809,13 +893,46 @@ error:
 	return rc;
 }
 
-static data_t *_get_container_state()
+extern int setup_container(void)
+{
+	struct priv_state sprivs = { 0 };
+	int rc;
+
+	/* oci.conf may not be readable by the job user */
+	if ((rc = _load_oci_conf()))
+		return rc;
+
+	if (drop_privileges(step, true, &sprivs, true) < 0) {
+		error("%s: drop_privileges failed", __func__);
+		return SLURM_ERROR;
+	}
+	rc = _setup_container();
+	if (reclaim_privileges(&sprivs) < 0) {
+		error("%s: reclaim_privileges failed", __func__);
+		return SLURM_ERROR;
+	}
+
+	/*
+	 * The job user cannot create directories in SlurmdSpoolDir, so create
+	 * the step spool directory as root. _mkpath() gives each new directory
+	 * to the job user without following symlinks.
+	 */
+	if (!rc && (rc = _mkpath(step->container->spool_dir, step->uid,
+				 step->gid)))
+		fatal("%s: unable to create spool directory %s: %s",
+		      __func__, step->container->spool_dir,
+		      slurm_strerror(rc));
+
+	return rc;
+}
+
+static data_t *_get_container_state(int max_wait)
 {
 	int rc = SLURM_ERROR;
 	data_t *state = NULL;
 	char *out;
 	run_command_args_t run_command_args = {
-		.max_wait = -1,
+		.max_wait = max_wait,
 		.script_argv = query_argv,
 		.script_path = query_argv[0],
 		.script_type = "RunTimeQuery",
@@ -845,10 +962,10 @@ static data_t *_get_container_state()
 	return state;
 }
 
-static char *_get_container_status()
+static char *_get_container_status(int max_wait)
 {
 	char *state = NULL;
-	data_t *dstate = _get_container_state();
+	data_t *dstate = _get_container_state(max_wait);
 
 	if (!dstate)
 		return NULL;
@@ -859,16 +976,16 @@ static char *_get_container_status()
 	return state;
 }
 
-static void _kill_container()
+static void _kill_container(int max_wait)
 {
 	int stime = 2500;
 	char *status = NULL;
 	run_command_args_t run_command_args = {
-		.max_wait = -1,
+		.max_wait = max_wait,
 	};
 
 	if (!oci_conf->ignore_config_json &&
-	    !(status = _get_container_status())) {
+	    !(status = _get_container_status(max_wait))) {
 		debug("container already dead");
 	} else if (!xstrcasecmp(status, "running")) {
 		run_command_args.script_argv = kill_argv;
@@ -881,7 +998,7 @@ static void _kill_container()
 			run_command_args.status = &kill_status;
 
 			xfree(status);
-			status = _get_container_status();
+			status = _get_container_status(max_wait);
 
 			if (!oci_conf->ignore_config_json &&
 			    (!status || !xstrcasecmp(status, "stopped")))
@@ -960,7 +1077,7 @@ static void _create_start(stepd_step_task_info_t *task)
 
 	/* have to wait here until state finds the container or fail out */
 	for (int t = 0; t <= 10; t++) {
-		char *status = _get_container_status();
+		char *status = _get_container_status(-1);
 
 		if (!status) {
 			if (t == 10)
@@ -1006,7 +1123,7 @@ static void _create_start(stepd_step_task_info_t *task)
 
 	stime = 2500;
 	while (true) {
-		char *status = _get_container_status();
+		char *status = _get_container_status(-1);
 
 		if (!status || xstrcasecmp(status, "running")) {
 			debug("container no longer running: %s", status);
@@ -1029,7 +1146,7 @@ static void _create_start(stepd_step_task_info_t *task)
 	 * since the parent process has exited, kill off the container to kill
 	 * any orphan processes
 	 */
-	_kill_container();
+	_kill_container(-1);
 
 	_exit(rc);
 }
@@ -1276,36 +1393,28 @@ static int _open_subdir(int basefd, char *rel, const char *stop)
 	return fd;
 }
 
-extern void cleanup_container(void)
+/*
+ * Remove the step spool directory. Must be called with the job user's
+ * credentials.
+ * OUT stepname_ptr - name of the step spool directory in the returned fd
+ * RET fd of the parent directory if the step spool directory still needs to be
+ *     removed as root, or -1. Caller must close the fd and xfree() stepname.
+ */
+static int _remove_step_spooldir(char **stepname_ptr)
 {
 	step_container_t *c = step->container;
 	char *parent = NULL, *stepdir = NULL, *stepname = NULL;
 	int basefd = -1, stepfd = -1;
-
-	xassert(c->magic == STEP_CONTAINER_MAGIC);
-
-	if (!oci_conf) {
-		debug("%s: OCI Container not configured. Ignoring %pS requested container: %s",
-		      __func__, step, c->bundle);
-		return;
-	}
-
-	/* cleanup may be called without ever setting up container */
-
-	_generate_patterns(NULL);
-	_kill_container();
-
-	if (oci_conf->disable_cleanup)
-		goto done;
 
 	if (!c->spool_dir)
 		c->spool_dir = _generate_spooldir(NULL);
 
 	/*
 	 * The job user owns the step spool directory and can replace any
-	 * component below it with a symlink, so never resolve these paths as
-	 * root. Descend with O_NOFOLLOW and remove relative to the directory
-	 * handles instead.
+	 * component below it with a symlink. Descend with O_NOFOLLOW and
+	 * remove relative to the directory handles. The fd of the parent is
+	 * resolved with the job user's credentials, so root never resolves a
+	 * path when it removes the step spool directory.
 	 */
 	/*
 	 * ContainerPath may hold a taskid pattern, in which case the step
@@ -1319,7 +1428,7 @@ extern void cleanup_container(void)
 	parent = xdirname(stepdir);
 	stepname = xbasename(stepdir);
 
-	if ((basefd = open(parent, O_DIRECTORY)) < 0) {
+	if ((basefd = open(parent, (O_DIRECTORY | O_CLOEXEC | O_PATH))) < 0) {
 		if (errno != ENOENT)
 			error("open(%s): %m", parent);
 		goto cleanup_fds;
@@ -1402,15 +1511,64 @@ extern void cleanup_container(void)
 		xfree(c->task_spool_dir);
 	}
 
-	if (unlinkat(basefd, stepname, AT_REMOVEDIR) && (errno != ENOENT))
-		error("unlinkat(%s): %m", c->spool_dir);
+	*stepname_ptr = xstrdup(stepname);
+	fd_close(&stepfd);
+	xfree(parent);
+	xfree(stepdir);
+	return basefd;
 
 cleanup_fds:
 	fd_close(&stepfd);
 	fd_close(&basefd);
 	xfree(parent);
 	xfree(stepdir);
+	return -1;
+}
+
+extern void cleanup_container(void)
+{
+	step_container_t *c = step->container;
+	struct priv_state sprivs = { 0 };
+	char *stepname = NULL;
+	int basefd = -1;
+
+	xassert(c->magic == STEP_CONTAINER_MAGIC);
+
+	if (!oci_conf) {
+		debug("%s: OCI Container not configured. Ignoring %pS requested container: %s",
+		      __func__, step, c->bundle);
+		return;
+	}
+
+	/*
+	 * Use the *_locked variants since this is called from stepd_cleanup()
+	 * which calls auth_context_lock().
+	 */
+	if (drop_privileges_locked(step, true, &sprivs, true)) {
+		error("%s: drop_privileges_locked failed for %pS",
+		      __func__, step);
+		goto done;
+	}
+
+	/* cleanup may be called without ever setting up container */
+	_generate_patterns(NULL);
+	_kill_container(CLEANUP_MAX_WAIT_MSEC);
+
+	if (!oci_conf->disable_cleanup)
+		basefd = _remove_step_spooldir(&stepname);
+
+	if (reclaim_privileges_locked(&sprivs)) {
+		error("%s: reclaim_privileges_locked failed for %pS",
+		      __func__, step);
+		goto done;
+	}
+
+	/* Only remove the now empty step spool directory as root */
+	if ((basefd >= 0) && unlinkat(basefd, stepname, AT_REMOVEDIR))
+		error("%s: unlinkat(%s): %m", __func__, c->spool_dir);
 
 done:
+	fd_close(&basefd);
+	xfree(stepname);
 	FREE_NULL_OCI_CONF(oci_conf);
 }

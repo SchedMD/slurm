@@ -5756,6 +5756,9 @@ static bool _validate_user_access(slurmctld_resv_t *resv_ptr,
 						user_assoc_list);
 	}
 
+	if (!resv_ptr->user_cnt)
+		return false;
+
 	return _check_uid_access(resv_ptr, uid);
 }
 

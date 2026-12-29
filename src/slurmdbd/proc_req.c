@@ -307,6 +307,18 @@ static int _unpack_persist_init(slurmdbd_conn_t *slurmdbd_conn,
 	persist_init_req_msg_t *req_msg = smsg->data;
 	char *comment = NULL;
 
+	/* Outer type is unauthenticated; inner type is not. */
+	if (smsg->msg_type != REQUEST_PERSIST_INIT) {
+		comment = "Invalid REQUEST_PERSIST_INIT";
+		error("CONN:%d %s",
+		      conn_g_get_fd(slurmdbd_conn->pcon->conn), comment);
+		rc = ESLURM_ACCESS_DENIED;
+		*out_buffer = slurm_persist_make_rc_msg(slurmdbd_conn->pcon, rc,
+							comment,
+							REQUEST_PERSIST_INIT);
+		return rc;
+	}
+
 	req_msg->uid = auth_g_get_uid(slurmdbd_conn->pcon->auth_cred);
 
 	rc = _handle_init_msg(slurmdbd_conn, req_msg);
@@ -825,7 +837,7 @@ static int _cluster_tres(slurmdbd_conn_t *slurmdbd_conn, persist_msg_t *msg,
 		comment = _internal_rc_to_str(rc, slurmdbd_conn, false);
 		rc = SLURM_ERROR;
 	}
-end_it:
+
 	if (rc == SLURM_SUCCESS) {
 		xfree(slurmdbd_conn->tres_str);
 		slurmdbd_conn->tres_str = cluster_tres_msg->tres_str;
@@ -841,6 +853,7 @@ end_it:
 		_add_registered_cluster(slurmdbd_conn);
 	}
 
+end_it:
 	*out_buffer = slurm_persist_make_rc_msg(slurmdbd_conn->pcon,
 						rc, comment, DBD_CLUSTER_TRES);
 	return rc;
@@ -2019,10 +2032,13 @@ is_same_user:
 	/* same_user can only alter the default account, default wckey
 	 * nothing else */
 	if (same_user) {
+		char *name = list_peek(user_cond->assoc_cond->user_list);
+
 		/* If we add anything else here for the user we will
 		 * need to document it
 		 */
-		if ((user_rec->admin_level != SLURMDB_ADMIN_NOTSET)) {
+		if ((user_rec->admin_level != SLURMDB_ADMIN_NOTSET) ||
+		    (user_rec->name && xstrcmp(user_rec->name, name))) {
 			comment = "You can only change your own default account, default wckey nothing else";
 			error("CONN:%d %s", fd, comment);
 			*out_buffer = slurm_persist_make_rc_msg(

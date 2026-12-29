@@ -313,6 +313,8 @@ static int _process_service_connection(persist_conn_t *persist_conn, int fd,
 						fini = true;
 				}
 			}
+			if (first && !persist_conn->auth_ids_set)
+				fini = true;
 			first = false;
 		} else {
 			buffer = slurm_persist_make_rc_msg(
@@ -850,6 +852,26 @@ extern int slurm_persist_conn_process_msg(persist_conn_t *persist_conn,
 	/* puts msg_char into buffer struct */
 	recv_buffer = create_buf(msg_char, msg_size);
 
+	if (first) {
+		uint16_t msg_type = 0;
+
+		/* Only REQUEST_PERSIST_INIT may be unpacked before init */
+		if (unpack16(&msg_type, recv_buffer) ||
+		    (msg_type != REQUEST_PERSIST_INIT)) {
+			xfer_buf_data(recv_buffer);
+			comment = "Initial RPC not REQUEST_PERSIST_INIT";
+			error("CONN:%u %s type (%hu)",
+			      conn_g_get_fd(persist_conn->conn), comment,
+			      msg_type);
+			rc = EINVAL;
+			*out_buffer = slurm_persist_make_rc_msg(
+				persist_conn, rc, comment,
+				REQUEST_PERSIST_INIT);
+			return rc;
+		}
+		set_buf_offset(recv_buffer, 0);
+	}
+
 	memset(persist_msg, 0, sizeof(persist_msg_t));
 	rc = slurm_persist_msg_unpack(persist_conn, persist_msg, recv_buffer);
 	xfer_buf_data(recv_buffer); /* delete in_buffer struct
@@ -873,16 +895,7 @@ extern int slurm_persist_conn_process_msg(persist_conn_t *persist_conn,
 	if (persist_msg->msg_type == REQUEST_PERSIST_INIT)
 		init_msg = true;
 
-	if (first && !init_msg) {
-		comment = "Initial RPC not REQUEST_PERSIST_INIT";
-		error("CONN:%u %s type (%d)",
-		      conn_g_get_fd(persist_conn->conn), comment,
-		      persist_msg->msg_type);
-		rc = EINVAL;
-		*out_buffer = slurm_persist_make_rc_msg(
-			persist_conn, rc, comment,
-			REQUEST_PERSIST_INIT);
-	} else if (!first && init_msg) {
+	if (!first && init_msg) {
 		comment = "REQUEST_PERSIST_INIT sent after connection established";
 		error("CONN:%u %s",
 		      conn_g_get_fd(persist_conn->conn),

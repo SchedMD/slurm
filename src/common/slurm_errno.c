@@ -950,6 +950,10 @@ slurm_errtab_t slurm_errtab[] = {
 		ERRTAB_ENTRY(ESLURM_FILE_UNREADABLE),
 		"Unable to load file for reading",
 	},
+	{
+		ERRTAB_ENTRY(ESLURM_INVALID_MAIL_USER),
+		"Invalid mail user",
+	},
 
 	/* Topology eval_nodes rejection reasons */
 	{

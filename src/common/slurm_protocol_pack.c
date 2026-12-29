@@ -188,7 +188,7 @@ void pack_header(header_t *header, buf_t *buffer)
  *			automatically updated
  * RET 0 or error code
  */
-int unpack_header(header_t *header, buf_t *buffer)
+int unpack_header(header_t *header, buf_t *buffer, bool allow_ret_list)
 {
 	memset(header, 0, sizeof(header_t));
 
@@ -224,7 +224,9 @@ int unpack_header(header_t *header, buf_t *buffer)
 		}
 
 		safe_unpack16(&header->ret_cnt, buffer);
-		if (header->ret_cnt > 0) {
+		if (header->ret_cnt && !allow_ret_list) {
+			goto unpack_error;
+		} else if (header->ret_cnt > 0) {
 			if (_unpack_ret_list(&(header->ret_list),
 					     header->ret_cnt, buffer,
 					     header->version))

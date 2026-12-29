@@ -207,10 +207,12 @@ extern int slurm_init_msg_engine(slurm_addr_t *slurm_address, bool permissive);
  * OUT msg - a slurm_msg struct to be filled in by the function
  * IN  fd - file descriptor the message came from
  * IN  buffer - Buf we will fill in the message with
+ * IN  require_auth - reject a message without a credential
  * RET int	- returns 0 on success, -1 on failure and sets errno
  */
 
-extern int slurm_unpack_received_msg(slurm_msg_t *msg, int fd, buf_t *buffer);
+extern int slurm_unpack_received_msg(slurm_msg_t *msg, int fd, buf_t *buffer,
+				     bool require_auth);
 
 /*
  *  Receive a slurm message on the open slurm descriptor "fd" waiting
@@ -224,9 +226,11 @@ extern int slurm_unpack_received_msg(slurm_msg_t *msg, int fd, buf_t *buffer);
  * IN conn
  * OUT msg	- a slurm_msg struct to be filled in by the function
  * IN timeout	- how long to wait in milliseconds
+ * IN require_auth - reject a message sent without a credential
  * RET int	- returns 0 on success, -1 on failure and sets errno
  */
-extern int slurm_receive_msg(conn_t *conn, slurm_msg_t *msg, int timeout);
+extern int slurm_receive_msg(conn_t *conn, slurm_msg_t *msg, int timeout,
+			     bool require_auth);
 
 /*
  *  Receive a slurm message on the open slurm descriptor "fd" waiting

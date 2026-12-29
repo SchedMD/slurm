@@ -790,6 +790,14 @@ extern int forward_msg(forward_struct_t *forward_struct, header_t *header)
 		return SLURM_ERROR;
 	}
 
+	/* The new timeout is scaled by the received tree depth */
+	if (!header->forward.tree_depth) {
+		error("%s: invalid forward tree depth of zero", __func__);
+		forward_struct->fwd_cnt = 0;
+		hostlist_destroy(hl);
+		return SLURM_ERROR;
+	}
+
 	if (header->flags & SLURM_PACK_ADDRS) {
 		forward_struct->alias_addrs = extract_net_cred(
 			header->forward.alias_addrs.net_cred, header->version);
@@ -814,7 +822,6 @@ extern int forward_msg(forward_struct_t *forward_struct, header_t *header)
 	}
 
 	/* Calculate the new timeout based on the original timeout */
-	xassert(header->forward.tree_depth);
 	header->forward.timeout = (header->forward.timeout * depth) /
 		header->forward.tree_depth;
 	header->forward.tree_depth = depth;
