@@ -1021,6 +1021,10 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 
 	_check_on_quiesce_flags(con);
 
+	/* A closed pipe is polled as an error but only write() can fail */
+	if ((con->polled_output & POLL_FLAG_ERR) && con_is_output_pipe(con))
+		con->polled_output = POLL_FLAG_HUP;
+
 	if ((con->polled_input | con->polled_output) & POLL_FLAG_ERR) {
 		const int input_fd = con->input_fd, output_fd = con->output_fd;
 		const bool input_err = (con->polled_input & POLL_FLAG_ERR);
