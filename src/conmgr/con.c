@@ -2149,6 +2149,12 @@ extern bool con_can_write(conmgr_fd_t *con)
 		_is_shared_hangup(con));
 }
 
+extern bool con_is_output_pipe(conmgr_fd_t *con)
+{
+	return (con_flag(con, FLAG_IS_OUTPUT_FIFO) && (con->output_fd >= 0) &&
+		(con->output_fd != con->input_fd));
+}
+
 extern void con_set_can_read(conmgr_fd_t *con, bool set, const char *caller)
 {
 	if (set)

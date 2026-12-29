@@ -492,6 +492,12 @@ extern bool con_can_read(conmgr_fd_t *con);
 extern bool con_can_write(conmgr_fd_t *con);
 
 /*
+ * Get if output_fd is a pipe that is not shared with input_fd
+ * NOTE: Caller must hold mgr.mutex lock.
+ */
+extern bool con_is_output_pipe(conmgr_fd_t *con);
+
+/*
  * Set or clear if poll has indicated input_fd can be read
  * NOTE: Stops polling until handle_connection() sets it again.
  * NOTE: Caller must hold mgr.mutex lock.
