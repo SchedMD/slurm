@@ -579,6 +579,34 @@ static bool _handle_connection_hangup(conmgr_fd_t *con)
 	return true;
 }
 
+static bool _is_decrypt_pending(conmgr_fd_t *con, const bool is_tls)
+{
+	return (is_tls && !con_flag(con, FLAG_ON_DATA_TRIED) &&
+		!con_flag(con, FLAG_TLS_WAIT_ON_CLOSE) &&
+		con_flag(con, FLAG_IS_TLS_CONNECTED) && con->tls_in &&
+		get_buf_offset(con->tls_in));
+}
+
+static bool _is_negotiate_pending(conmgr_fd_t *con, const bool is_tls)
+{
+	return (is_tls && !con_flag(con, FLAG_IS_TLS_CONNECTED) &&
+		!con_flag(con, FLAG_ON_DATA_TRIED) &&
+		!con_flag(con, FLAG_READ_EOF) &&
+		!con_flag(con, FLAG_WRITE_EOF));
+}
+
+/*
+ * con->in may hold raw TLS records if an EOF flag was set before
+ * tls_create() moved them to con->tls_in. Never pass those to on_data().
+ */
+static bool _is_on_data_pending(conmgr_fd_t *con, const bool is_tls)
+{
+	return (get_buf_offset(con->in) && !con_flag(con, FLAG_ON_DATA_TRIED) &&
+		(!is_tls || con_flag(con, FLAG_IS_TLS_CONNECTED)) &&
+		!con_flag(con, FLAG_IS_TLS_SHUTTING_DOWN) &&
+		!con_flag(con, FLAG_INITIATE_TLS_SHUTDOWN));
+}
+
 /*
  * Queue read of input_fd if it is ready to be read.
  * RET true if read was queued
@@ -1270,19 +1298,14 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 	if (_handle_connection_read(con))
 		return 0;
 
-	if (is_tls && !con_flag(con, FLAG_ON_DATA_TRIED) &&
-	    !con_flag(con, FLAG_TLS_WAIT_ON_CLOSE) &&
-	    con_flag(con, FLAG_IS_TLS_CONNECTED) && con->tls_in &&
-	    get_buf_offset(con->tls_in)) {
+	if (_is_decrypt_pending(con, is_tls)) {
 		log_flag(CONMGR, "%s: [%s] queuing TLS decrypt of %u bytes",
 			 __func__, con->name, get_buf_offset(con->tls_in));
 		add_work_con_fifo(true, con, tls_handle_decrypt, con);
 		return 0;
 	}
 
-	if (is_tls && !con_flag(con, FLAG_IS_TLS_CONNECTED) &&
-	    !con_flag(con, FLAG_ON_DATA_TRIED) &&
-	    !con_flag(con, FLAG_READ_EOF) && !con_flag(con, FLAG_WRITE_EOF)) {
+	if (_is_negotiate_pending(con, is_tls)) {
 		xassert(!con_flag(con, FLAG_TLS_FINGERPRINT));
 		xassert(!con_flag(con, FLAG_IS_TLS_SHUTTING_DOWN));
 
@@ -1331,17 +1354,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		return 0;
 	}
 
-	/*
-	 * Handle already read data.
-	 *
-	 * con->in may hold raw TLS records if an EOF flag was set before
-	 * tls_create() moved them to con->tls_in. Never pass those to
-	 * on_data().
-	 */
-	if (get_buf_offset(con->in) && !con_flag(con, FLAG_ON_DATA_TRIED) &&
-	    (!is_tls || con_flag(con, FLAG_IS_TLS_CONNECTED)) &&
-	    !con_flag(con, FLAG_IS_TLS_SHUTTING_DOWN) &&
-	    !con_flag(con, FLAG_INITIATE_TLS_SHUTDOWN)) {
+	if (_is_on_data_pending(con, is_tls)) {
 		if (con_flag(con, FLAG_TLS_FINGERPRINT)) {
 			log_flag(CONMGR, "%s: [%s] checking for fingerprint in %u bytes",
 				 __func__, con->name, get_buf_offset(con->in));
