@@ -311,6 +311,7 @@ typedef enum {
 	ESLURM_GRES_UUID_NOT_FOUND,
 	ESLURM_GRES_SELECTOR_MISMATCH,
 	ESLURM_GRES_ABSENT_RESUME,
+	ESLURM_INVALID_MAIL_USER = 2213,
 	/* End of reserved slurmctld error range. Not a real error code. */
 	ESLURM_CTLD_ERROR_END = 2999,
 

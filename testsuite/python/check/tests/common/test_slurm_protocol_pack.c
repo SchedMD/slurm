@@ -43,13 +43,28 @@
 #include "src/common/log.h"
 #include "src/common/macros.h"
 #include "src/common/persist_conn.h"
+#include "src/common/read_config.h"
 #include "src/common/slurm_protocol_api.h"
 #include "src/common/slurm_protocol_pack.h"
 #include "src/common/slurmdbd_pack.h"
+#include "src/common/xstring.h"
+#include "src/interfaces/auth.h"
 
 /* Older libraries have no RPC nesting limit. */
 #ifndef MAX_UNPACK_MSG_DEPTH
 #define MAX_UNPACK_MSG_DEPTH 4U
+#endif
+
+#if (SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(26, 11, 1)) || \
+	((SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(26, 5, 7)) && \
+	 (SLURM_VERSION_NUMBER < SLURM_VERSION_NUM(26, 11, 0))) || \
+	((SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(25, 11, 10)) && \
+	 (SLURM_VERSION_NUMBER < SLURM_VERSION_NUM(26, 5, 0))) || \
+	((SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(25, 5, 10)) && \
+	 (SLURM_VERSION_NUMBER < SLURM_VERSION_NUM(25, 11, 0)))
+#define UNPACK_HEADER(header, buffer) unpack_header(header, buffer, true)
+#else
+#define UNPACK_HEADER(header, buffer) unpack_header(header, buffer)
 #endif
 
 static const uint16_t protocol_versions[] = {
@@ -64,6 +79,22 @@ static const uint16_t sibling_types[] = {
 	REQUEST_SIB_JOB_LOCK,
 	REQUEST_SIB_JOB_UNLOCK,
 };
+
+/* Load auth/none so relay fixtures reach body decoding. */
+static void _setup(void)
+{
+	slurm_conf.plugindir = xstrdup(default_plugin_path);
+	slurm_conf.authtype = xstrdup("auth/none");
+	ck_assert_int_eq(auth_g_init(), SLURM_SUCCESS);
+}
+
+/* Release the test authentication context. */
+static void _teardown(void)
+{
+	auth_g_fini();
+	xfree(slurm_conf.authtype);
+	xfree(slurm_conf.plugindir);
+}
 
 /*
  * Pack a sibling envelope with its body following in the buffer.
@@ -172,12 +203,15 @@ static void _pack_relays(buf_t *buffer, uint16_t protocol_version, int levels,
 	uint32_t body_length_offsets[256] = { 0 };
 	uint32_t body_offsets[256] = { 0 };
 	uint32_t end_offset = 0;
+	void *auth_cred = NULL;
 
 	ck_assert_int_le(levels, ARRAY_SIZE(body_offsets));
+	auth_cred = auth_g_create(AUTH_DEFAULT_INDEX, NULL, SLURM_AUTH_UID_ANY,
+				  NULL, 0);
+	ck_assert_ptr_nonnull(auth_cred);
 	for (int level = 0; level < levels; level++) {
 		header_t header = {
 			.version = protocol_version,
-			.flags = SLURM_NO_AUTH_CRED,
 			.msg_type = (level + 1 == levels) ? RESPONSE_SLURM_RC :
 							    REQUEST_DBD_RELAY,
 		};
@@ -194,6 +228,9 @@ static void _pack_relays(buf_t *buffer, uint16_t protocol_version, int levels,
 		body_length_offsets[level] =
 			get_buf_offset(buffer) + 3 * sizeof(uint16_t);
 		pack_header(&header, buffer);
+		ck_assert_int_eq(auth_g_pack(auth_cred, buffer,
+					     protocol_version),
+				 SLURM_SUCCESS);
 		body_offsets[level] = get_buf_offset(buffer);
 	}
 	pack32(123, buffer);
@@ -206,6 +243,7 @@ static void _pack_relays(buf_t *buffer, uint16_t protocol_version, int levels,
 		pack32(end_offset - body_offsets[level], buffer);
 	}
 	set_buf_offset(buffer, end_offset);
+	FREE_NULL_AUTH(auth_cred);
 }
 
 START_TEST(test_sibling_nesting)
@@ -254,7 +292,7 @@ START_TEST(test_return_list_nesting)
 		slurm_pack_addr(&address, buffer);
 		_rewind_buffer(buffer);
 
-		ck_assert_int_eq(unpack_header(&header, buffer),
+		ck_assert_int_eq(UNPACK_HEADER(&header, buffer),
 				 SLURM_COMMUNICATIONS_RECEIVE_ERROR);
 		ck_assert_ptr_null(header.ret_list);
 		destroy_forward(&header.forward);
@@ -305,7 +343,7 @@ START_TEST(test_return_list_payload)
 	slurm_pack_addr(&address, buffer);
 	_rewind_buffer(buffer);
 
-	ck_assert_int_eq(unpack_header(&header, buffer), SLURM_SUCCESS);
+	ck_assert_int_eq(UNPACK_HEADER(&header, buffer), SLURM_SUCCESS);
 	ck_assert_int_eq(list_count(header.ret_list), 2);
 	ck_assert_uint_eq(remaining_buf(buffer), 0);
 	FREE_NULL_LIST(header.ret_list);
@@ -346,7 +384,7 @@ START_TEST(test_indirect_nesting)
 
 		if (return_list) {
 			ck_assert_int_eq(
-				unpack_header(&header, buffer),
+				UNPACK_HEADER(&header, buffer),
 				(levels[i] > max_levels) ?
 					SLURM_COMMUNICATIONS_RECEIVE_ERROR :
 					SLURM_SUCCESS);
@@ -459,6 +497,7 @@ int main(void)
 
 	log_options.stderr_level = LOG_LEVEL_FATAL;
 	log_init("test_slurm_protocol_pack", log_options, 0, NULL);
+	tcase_add_checked_fixture(test_case, _setup, _teardown);
 	tcase_add_loop_test(test_case, test_sibling_nesting, 0,
 			    ARRAY_SIZE(protocol_versions) *
 				    ARRAY_SIZE(sibling_types) *

@@ -68,10 +68,10 @@ extern void pack_header(header_t *header, buf_t *buffer);
  * OUT header - the header structure to unpack
  * IN/OUT buffer - source of the unpack data, contains pointers that are
  *			automatically updated
+ * IN allow_ret_list - accept a header that carries a list of responses
  * RET 0 or error code
  */
-extern int unpack_header(header_t *header, buf_t *buffer);
-
+extern int unpack_header(header_t *header, buf_t *buffer, bool allow_ret_list);
 
 /**************************************************************************/
 /* generic case statement Pack / Unpack methods for slurm protocol bodies */

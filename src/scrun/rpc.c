@@ -107,7 +107,7 @@ extern int send_rpc(slurm_msg_t *msg, slurm_msg_t **ptr_resp, const char *id,
 
 	wait_fd(fd, slurm_conf.msg_timeout, POLLIN);
 
-	if ((rc = slurm_receive_msg(conn, resp_msg, INFINITE))) {
+	if ((rc = slurm_receive_msg(conn, resp_msg, INFINITE, false))) {
 		/* capture real error */
 		rc = errno;
 

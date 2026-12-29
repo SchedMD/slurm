@@ -60,6 +60,9 @@ implementation.</p>
 All commands are called by Slurm as the user with no special
 permissions.</li>
 
+<li>During step cleanup, the OCI query, kill, and delete commands run as the
+job user and are killed after 10 seconds each.</li>
+
 <li>Custom container networks are not supported. All containers should work
 with the <a href="https://docs.docker.com/engine/network/drivers/host/">"host"
 network</a>.</li>
@@ -249,58 +252,6 @@ RunTimeKill="kill -s SIGTERM %p"
 RunTimeDelete="kill -s SIGKILL %p"
 </pre>
 </p>
-
-<h3 id="singularity_oci">oci.conf example for
-<a href="https://docs.sylabs.io/guides/4.0/admin-guide/installation.html">
-Singularity v4.0.2</a> in OCI mode:
-<a class="slurm_link" href="#singularity_oci"></a></h3>
-<p><b>NOTE</b>: SingularityCE is end of life. See the
-<a href="#singularity_native">note above</a> for details.</p>
-<p>
-Singularity v4.x requires setuid mode for OCI support.
-<pre>
-EnvExclude="^(SLURM_CONF|SLURM_CONF_SERVER)="
-RunTimeEnvExclude="^(SLURM_CONF|SLURM_CONF_SERVER)="
-RunTimeQuery="sudo singularity oci state %n.%u.%j.%s.%t"
-RunTimeRun="sudo singularity oci run --bundle %b %n.%u.%j.%s.%t"
-RunTimeKill="sudo singularity oci kill %n.%u.%j.%s.%t"
-RunTimeDelete="sudo singularity oci delete %n.%u.%j.%s.%t"
-</pre>
-</p>
-
-<p><b>WARNING</b>: Singularity (v4.0.2) requires <i>sudo</i> or setuid binaries
-for OCI support, which is a security risk since the user is able to modify
-these calls. This example is only provided for testing purposes.</p>
-<p><b>WARNING</b>:
-<a href="https://groups.google.com/a/lbl.gov/g/singularity/c/vUMUkMlrpQc/m/gIsEiiP7AwAJ">
-Upstream singularity development</a> of the OCI interface appears to have
-ceased and sites should use the <a href="#singularity_native">user
-namespace support</a> instead.</p>
-
-<h3 id="singularity_hpcng">oci.conf example for hpcng Singularity v3.8.0:
-<a class="slurm_link" href="#singularity_hpcng"></a></h3>
-<p><b>NOTE</b>: hpcng Singularity is end of life and no longer maintained.
-This example is only provided for reference.</p>
-<p>
-<pre>
-EnvExclude="^(SLURM_CONF|SLURM_CONF_SERVER)="
-RunTimeEnvExclude="^(SLURM_CONF|SLURM_CONF_SERVER)="
-RunTimeQuery="sudo singularity oci state %n.%u.%j.%s.%t"
-RunTimeCreate="sudo singularity oci create --bundle %b %n.%u.%j.%s.%t"
-RunTimeStart="sudo singularity oci start %n.%u.%j.%s.%t"
-RunTimeKill="sudo singularity oci kill %n.%u.%j.%s.%t"
-RunTimeDelete="sudo singularity oci delete %n.%u.%j.%s.%t
-</pre>
-</p>
-
-<p><b>WARNING</b>: Singularity (v3.8.0) requires <i>sudo</i> or setuid binaries
-for OCI support, which is a security risk since the user is able to modify
-these calls. This example is only provided for testing purposes.</p>
-<p><b>WARNING</b>:
-<a href="https://groups.google.com/a/lbl.gov/g/singularity/c/vUMUkMlrpQc/m/gIsEiiP7AwAJ">
-Upstream singularity development</a> of the OCI interface appears to have
-ceased and sites should use the <a href="#singularity_native">user
-namespace support</a> instead.</p>
 
 <h3 id="charliecloud">oci.conf example for
 <a href="https://github.com/hpc/charliecloud">Charliecloud</a> (v0.30)
@@ -927,19 +878,6 @@ cd ~/oci_images/
 skopeo copy docker://alpine:latest oci:alpine:latest
 umoci unpack --rootless --image alpine ~/oci_images/alpine
 srun --container="$HOME/oci_images/alpine" uptime</pre>
-    </li>
-
-    <li>
-    Use <a href="https://docs.sylabs.io/guides/4.1/user-guide/oci_runtime.html">
-    singularity</a> to generate a full image:
-    <pre>
-mkdir -p ~/oci_images/alpine/
-cd ~/oci_images/alpine/
-singularity pull alpine
-sudo singularity oci mount ~/oci_images/alpine/alpine_latest.sif ~/oci_images/alpine
-mv config.json singularity_config.json
-runc spec --rootless
-srun --container="$HOME/oci_images/alpine/" uptime</pre>
     </li>
 </ul>
 

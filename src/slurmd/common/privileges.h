@@ -47,6 +47,17 @@ struct priv_state {
 
 extern int drop_privileges(stepd_step_rec_t *step, bool do_setuid,
 			   struct priv_state *ps, bool get_list);
+/*
+ * Same as drop_privileges(), but the caller must already hold the auth
+ * context lock (auth_context_lock() or auth_setuid_lock()).
+ */
+extern int drop_privileges_locked(stepd_step_rec_t *step, bool do_setuid,
+				  struct priv_state *ps, bool get_list);
 extern int reclaim_privileges(struct priv_state *ps);
+/*
+ * Same as reclaim_privileges(), but leaves the auth context lock held for
+ * the caller to release.
+ */
+extern int reclaim_privileges_locked(struct priv_state *ps);
 
 #endif

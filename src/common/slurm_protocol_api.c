@@ -851,7 +851,8 @@ fini:
 	return conn;
 }
 
-extern int slurm_unpack_received_msg(slurm_msg_t *msg, int fd, buf_t *buffer)
+extern int slurm_unpack_received_msg(slurm_msg_t *msg, int fd, buf_t *buffer,
+				     bool require_auth)
 {
 	header_t header;
 	int rc;
@@ -866,8 +867,17 @@ extern int slurm_unpack_received_msg(slurm_msg_t *msg, int fd, buf_t *buffer)
 		peer = fd_resolve_peer(fd);
 	}
 
-	if ((rc = unpack_header(&header, buffer)))
+	if ((rc = unpack_header(&header, buffer, false))) {
+		if (header.ret_cnt) {
+			/* peer may have not been resolved already */
+			if (!peer)
+				peer = fd_resolve_peer(fd);
+
+			error("%s: [%s] rejecting message with %hu responses in header",
+			      __func__, peer, header.ret_cnt);
+		}
 		goto total_return;
+	}
 
 	log_flag(NET_RAW, "%s: [%s] header version=0x%hx flags=0x%hx msg_type=%s(0x%hx) body_length=%ub ret_cnt=%hx forward.cnt=%hu forward.init=0x%hx forward.nodelist=%s forward.timeout=%u forward.tree_width=%hu orig_addr=%pA",
 		 __func__, peer, header.version, (uint16_t) header.flags,
@@ -876,18 +886,6 @@ extern int slurm_unpack_received_msg(slurm_msg_t *msg, int fd, buf_t *buffer)
 		 header.forward.init, header.forward.nodelist,
 		 header.forward.timeout, header.forward.tree_width,
 		 &header.orig_addr);
-
-	if (header.ret_cnt > 0) {
-		/* peer may have not been resolved already */
-		if (!peer)
-			peer = fd_resolve_peer(fd);
-
-		error("%s: [%s] we received more than one message back use slurm_receive_msgs instead",
-		      __func__, peer);
-		header.ret_cnt = 0;
-		FREE_NULL_LIST(header.ret_list);
-		header.ret_list = NULL;
-	}
 
 	/* Forward message to other nodes */
 	if (header.forward.cnt > 0) {
@@ -906,8 +904,20 @@ extern int slurm_unpack_received_msg(slurm_msg_t *msg, int fd, buf_t *buffer)
 	msg->msg_type = header.msg_type;
 	msg->flags = header.flags;
 
-	if (header.flags & SLURM_NO_AUTH_CRED)
-		goto skip_auth;
+	if (header.flags & SLURM_NO_AUTH_CRED) {
+		if (!require_auth)
+			goto skip_auth;
+
+		/* peer may have not been resolved already */
+		if (!peer)
+			peer = fd_resolve_peer(fd);
+
+		error("%s: [%s] rejecting %s(%u) without a credential",
+		      __func__, peer, rpc_num2string(header.msg_type),
+		      header.msg_type);
+		rc = SLURM_PROTOCOL_AUTHENTICATION_ERROR;
+		goto total_return;
+	}
 
 	if (!(auth_cred = auth_g_unpack(buffer, header.version))) {
 		int rc2 = errno;
@@ -991,7 +1001,8 @@ total_return:
  * IN timeout	- how long to wait in milliseconds
  * RET int	- returns 0 on success, -1 on failure and sets errno
  */
-extern int slurm_receive_msg(conn_t *conn, slurm_msg_t *msg, int timeout)
+extern int slurm_receive_msg(conn_t *conn, slurm_msg_t *msg, int timeout,
+			     bool require_auth)
 {
 	int fd = -1;
 	char *buf = NULL;
@@ -1073,7 +1084,7 @@ extern int slurm_receive_msg(conn_t *conn, slurm_msg_t *msg, int timeout)
 	log_flag_hex(NET_RAW, buf, buflen, "%s: read", __func__);
 	buffer = create_buf(buf, buflen);
 
-	rc = slurm_unpack_received_msg(msg, fd, buffer);
+	rc = slurm_unpack_received_msg(msg, fd, buffer, require_auth);
 
 	if (keep_buffer)
 		msg->buffer = buffer;
@@ -1171,7 +1182,7 @@ extern list_t *slurm_receive_msgs(conn_t *conn, int steps, int timeout)
 	log_flag_hex(NET_RAW, buf, buflen, "%s: [%s] read", __func__, peer);
 	buffer = create_buf(buf, buflen);
 
-	if ((rc = unpack_header(&header, buffer))) {
+	if ((rc = unpack_header(&header, buffer, true))) {
 		FREE_NULL_BUFFER(buffer);
 		goto total_return;
 	}
@@ -1355,7 +1366,7 @@ extern list_t *slurm_receive_resp_msgs(conn_t *conn, int steps, int timeout)
 	log_flag_hex(NET_RAW, buf, buflen, "%s: [%s] read", __func__, peer);
 	buffer = create_buf(buf, buflen);
 
-	if ((rc = unpack_header(&header, buffer))) {
+	if ((rc = unpack_header(&header, buffer, true))) {
 		FREE_NULL_BUFFER(buffer);
 		goto total_return;
 	}
@@ -1454,6 +1465,7 @@ extern int slurm_unpack_msg_and_forward(slurm_msg_t *msg,
 {
 	header_t header;
 	int rc;
+	uint32_t forward_offset = 0;
 	void *auth_cred = NULL;
 	char *peer = NULL;
 
@@ -1478,26 +1490,23 @@ extern int slurm_unpack_msg_and_forward(slurm_msg_t *msg,
 
 	msg->ret_list = list_create(destroy_data_info);
 
-	if ((rc = unpack_header(&header, buffer)))
+	if ((rc = unpack_header(&header, buffer, false))) {
+		if (header.ret_cnt) {
+			/* peer may have not been resolved already */
+			if (!peer)
+				peer = fd_resolve_peer(fd);
+
+			error("%s: [%s] rejecting request with %hu responses in header",
+			      __func__, peer, header.ret_cnt);
+		}
 		goto total_return;
+	}
 
 	/*
 	 * Set before authenticating, so that a reply to a request that fails
 	 * authentication is packed at the version of the sender.
 	 */
 	msg->protocol_version = header.version;
-
-	if (header.ret_cnt > 0) {
-		/* peer may have not been resolved already */
-		if (!peer)
-			peer = fd_resolve_peer(fd);
-
-		error("%s: [%s] we received more than one message back use slurm_receive_msgs instead",
-		      __func__, peer);
-		header.ret_cnt = 0;
-		FREE_NULL_LIST(header.ret_list);
-		header.ret_list = NULL;
-	}
 
 	/*
 	 * Update orig_addr to where the connection originated from before
@@ -1510,35 +1519,20 @@ extern int slurm_unpack_msg_and_forward(slurm_msg_t *msg,
 		memcpy(&header.orig_addr, orig_addr, sizeof(slurm_addr_t));
 	}
 
-	/* Forward message to other nodes */
-	if (header.forward.cnt > 0) {
-		log_flag(NET, "%s: [%s] forwarding to %u nodes",
-			 __func__, peer, header.forward.cnt);
-		msg->forward_struct = xmalloc(sizeof(forward_struct_t));
-		slurm_mutex_init(&msg->forward_struct->forward_mutex);
-		slurm_cond_init(&msg->forward_struct->notify, NULL);
+	if (header.flags & SLURM_NO_AUTH_CRED) {
+		/* peer may have not been resolved already */
+		if (!peer)
+			peer = fd_resolve_peer(fd);
 
-		msg->forward_struct->buf_len = remaining_buf(buffer);
-		msg->forward_struct->buf =
-			xmalloc(msg->forward_struct->buf_len);
-		memcpy(msg->forward_struct->buf,
-		       &buffer->head[buffer->processed],
-		       msg->forward_struct->buf_len);
-
-		msg->forward_struct->ret_list = msg->ret_list;
-
-		if (forward_msg(msg->forward_struct, &header) == SLURM_ERROR) {
-			/* peer may have not been resolved already */
-			if (!peer)
-				peer = fd_resolve_peer(fd);
-
-			error("%s: [%s] problem with forward msg",
-			      __func__, peer);
-		}
+		error("%s: [%s] rejecting %s(%u) without a credential",
+		      __func__, peer, rpc_num2string(header.msg_type),
+		      header.msg_type);
+		rc = SLURM_PROTOCOL_AUTHENTICATION_ERROR;
+		goto total_return;
 	}
 
-	if (header.flags & SLURM_NO_AUTH_CRED)
-		goto skip_auth;
+	/* Preserve the credential as well as the body for downstream nodes. */
+	forward_offset = get_buf_offset(buffer);
 
 	if (!(auth_cred = auth_g_unpack(buffer, header.version))) {
 		/* peer may have not been resolved already */
@@ -1571,7 +1565,33 @@ extern int slurm_unpack_msg_and_forward(slurm_msg_t *msg,
 
 	auth_g_get_ids(auth_cred, &msg->auth);
 
-skip_auth:
+	/* Forward message to other nodes once the sender is authenticated */
+	if (header.forward.cnt > 0) {
+		log_flag(NET, "%s: [%s] forwarding to %u nodes",
+			 __func__, peer, header.forward.cnt);
+		msg->forward_struct = xmalloc(sizeof(forward_struct_t));
+		slurm_mutex_init(&msg->forward_struct->forward_mutex);
+		slurm_cond_init(&msg->forward_struct->notify, NULL);
+
+		msg->forward_struct->buf_len =
+			size_buf(buffer) - forward_offset;
+		msg->forward_struct->buf =
+			xmalloc(msg->forward_struct->buf_len);
+		memcpy(msg->forward_struct->buf, &buffer->head[forward_offset],
+		       msg->forward_struct->buf_len);
+
+		msg->forward_struct->ret_list = msg->ret_list;
+
+		if (forward_msg(msg->forward_struct, &header) == SLURM_ERROR) {
+			/* peer may have not been resolved already */
+			if (!peer)
+				peer = fd_resolve_peer(fd);
+
+			error("%s: [%s] problem with forward msg",
+			      __func__, peer);
+		}
+	}
+
 	/* Unpack message body */
 	msg->msg_type = header.msg_type;
 	msg->flags = header.flags;
@@ -2246,7 +2266,7 @@ extern int slurm_send_recv_msg(conn_t *conn, slurm_msg_t *req,
 	 * expecting anything other than one message. The default timeout will
 	 * be used if it is set to 0.
 	 */
-	if (slurm_receive_msg(conn, resp, timeout))
+	if (slurm_receive_msg(conn, resp, timeout, false))
 		return -1;
 
 	return 0;

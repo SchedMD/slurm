@@ -194,7 +194,8 @@ static bool _send_step_alloc(slurm_msg_t *msg, uid_t r_uid)
 		log_flag(NET, "%s: [%pA] could not check the srun waiting for %ps: %m",
 			 __func__, &msg->address, &resp->step_id);
 	} else if (slurm_receive_msg(conn, &resp_msg,
-				     (slurm_conf.msg_timeout * MSEC_IN_SEC))) {
+				     (slurm_conf.msg_timeout * MSEC_IN_SEC),
+				     true)) {
 		log_flag(NET, "%s: [%pA] no answer from the srun waiting for %ps: %m",
 			 __func__, &msg->address, &resp->step_id);
 	} else if ((resp_msg.msg_type != RESPONSE_SLURM_RC) || !resp_msg.data ||
@@ -206,9 +207,6 @@ static bool _send_step_alloc(slurm_msg_t *msg, uid_t r_uid)
 		 */
 		log_flag(NET, "%s: [%pA] refused the push check for %ps: not the srun waiting on it",
 			 __func__, &msg->address, &resp->step_id);
-	} else if (!resp_msg.auth.ids_set) {
-		error("Security violation, [%pA] holding the srun listener for %ps accepted the push check without authenticating",
-		      &msg->address, &resp->step_id);
 	} else if (resp_msg.auth.uid != r_uid) {
 		error("Security violation, [%pA] holding the srun listener for %ps answered as uid %u, expected uid %u",
 		      &msg->address, &resp->step_id, resp_msg.auth.uid, r_uid);
@@ -1102,6 +1100,9 @@ extern void stepd_cleanup(slurm_msg_t *msg, slurm_addr_t *cli, int rc,
 	 * there the auth_g_create function is called, and that function uses
 	 * the lock. The lock is needed to ensure that the privileges are not
 	 * dropped from a different thread, like X11 shutdown thread.
+	 * Note: The runtime/oci plugin drops/reclaims privileges in
+	 * runtime_p_cleanup() using the *_locked variants. If
+	 * auth_context_lock() is ever removed then those need to be changed.
 	 */
 	auth_context_lock();
 
