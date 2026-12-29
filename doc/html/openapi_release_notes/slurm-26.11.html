@@ -1,3 +1,113 @@
+<h2 id="26112">Slurm 26.11.2<a class="slurm_link" href="#26112"></a></h2>
+<h3>data_parser/v0.0.46</h3>
+<h4>Modified Fields</h4>
+<table class="tchange">
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_desc_msg"].properties.rlimits.properties.as.description = "Address space limit, in bytes (Address space limit, in bytes.) (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_desc_msg"].properties.rlimits.properties.memlock.description = "Locked-in-memory address space, in bytes (Locked-in-memory address space, in bytes.) (64 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_desc_msg"].properties.temporary_disk_per_node.description = "Minimum tmp disk space in mebibytes required per node";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_job_info"].properties.minimum_tmp_disk_per_node.description = "Minimum tmp disk space in mebibytes required per node (32 bit integer number with flags)";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_kill_jobs_msg"].properties.flags.description = "Signaling flags. No flag set by default, which is equivalent to the behavior of scancel without --batch or --full.";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.46_node_resource_layout"].properties.mem_alloc.description = "Allocated memory in mebibytes";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info.version = "Slurm-26.11.2";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].release = "26.11.2";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].version.micro = "2";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.paths["/slurm/v0.0.46/job/{job_id}"]["delete"].parameters[1].description = "Signal to send to Job. For signals other than SIGKILL, set flags to FULL_STEPS_ONLY to match plain scancel --signal behavior.";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.paths["/slurm/v0.0.46/job/{job_id}"]["delete"].parameters[2].description = "Signaling flags. Defaults to FULL_JOB if omitted, which is equivalent to scancel's --full option.";</td>
+</tr>
+</table>
+<h3>data_parser/v0.0.45</h3>
+<h4>Modified Fields</h4>
+<table class="tchange">
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info.version = "Slurm-26.11.2";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].release = "26.11.2";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].version.micro = "2";</td>
+</tr>
+</table>
+<h3>data_parser/v0.0.44</h3>
+<h4>Modified Fields</h4>
+<table class="tchange">
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info.version = "Slurm-26.11.2";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].release = "26.11.2";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].version.micro = "2";</td>
+</tr>
+</table>
+<h3>data_parser/v0.0.43</h3>
+<h4>Modified Fields</h4>
+<table class="tchange">
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.components.schemas["v0.0.43_kill_jobs_msg"].properties.flags.description = "Signaling flags. No flag set by default, which is equivalent to the behavior of scancel without --batch or --full.";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info.version = "Slurm-26.11.2";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].release = "26.11.2";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.info["x-slurm"].version.micro = "2";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.paths["/slurm/v0.0.43/job/{job_id}"]["delete"].parameters[1].description = "Signal to send to Job. For signals other than SIGKILL, set flags to FULL_STEPS_ONLY to match plain scancel --signal behavior.";</td>
+</tr>
+<tr class="trchange">
+	<td class="tdfield">Replaced</td>
+	<td class="tdchange">.paths["/slurm/v0.0.43/job/{job_id}"]["delete"].parameters[2].description = "Signaling flags. Defaults to FULL_JOB if omitted, which is equivalent to scancel's --full option.";</td>
+</tr>
+</table>
+
 <h2 id="26111">Slurm 26.11.1<a class="slurm_link" href="#26111"></a></h2>
 <h3>data_parser/v0.0.46</h3>
 <h4>Modified Fields</h4>

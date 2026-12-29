@@ -3,7 +3,7 @@
     <div class="app-desc">API to access and control Slurm</div>
     <div class="app-desc">More information: <a href="https://www.schedmd.com/">https://www.schedmd.com/</a></div>
     <div class="app-desc">Contact Info: <a href="sales@schedmd.com">sales@schedmd.com</a></div>
-    <div class="app-desc">Version: Slurm-26.11.1</div>
+    <div class="app-desc">Version: Slurm-26.11.2</div>
     <div class="app-desc">BasePath:</div>
     <div class="license-info">Apache 2.0</div>
     <div class="license-url">https://www.apache.org/licenses/LICENSE-2.0.html</div>
@@ -124,9 +124,9 @@
     <div class="field-items">
       <div class="param">signal (optional)</div>
 
-      <div class="param-desc"><span class="param-type">Query Parameter</span> — Signal to send to Job default: null </div><div class="param">flags (optional)</div>
+      <div class="param-desc"><span class="param-type">Query Parameter</span> — Signal to send to Job. For signals other than SIGKILL, set flags to FULL_STEPS_ONLY to match plain scancel --signal behavior. default: null </div><div class="param">flags (optional)</div>
 
-      <div class="param-desc"><span class="param-type">Query Parameter</span> — Signalling flags default: null </div>
+      <div class="param-desc"><span class="param-type">Query Parameter</span> — Signaling flags. Defaults to FULL_JOB if omitted, which is equivalent to scancel's --full option. default: null </div>
     </div>  <!-- field-items -->
 
 
@@ -20067,7 +20067,7 @@
 <div class="param">minimum_cpus_per_node (optional)</div><div class="param-desc"><span class="param-type"><a href="#integer">Integer</a></span> Minimum number of CPUs per node format: int32</div>
 <div class="param">memory_per_cpu (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint64_no_val_struct">v0.0.46_uint64_no_val_struct</a></span>  </div>
 <div class="param">memory_per_node (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint64_no_val_struct">v0.0.46_uint64_no_val_struct</a></span>  </div>
-<div class="param">temporary_disk_per_node (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Minimum tmp disk space required per node format: int64</div>
+<div class="param">temporary_disk_per_node (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Minimum tmp disk space in mebibytes required per node format: int64</div>
 <div class="param">selinux_context (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> SELinux context </div>
 <div class="param">required_switches (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint32_no_val_struct">v0.0.46_uint32_no_val_struct</a></span>  </div>
 <div class="param">segment_size (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint16_no_val_struct">v0.0.46_uint16_no_val_struct</a></span>  </div>
@@ -20309,7 +20309,7 @@
     <div class="model-description"></div>
     <div class="field-items">
       <div class="param">account (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Filter jobs to a specific account </div>
-<div class="param">flags (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">array[String]</a></span> Filter jobs according to flags </div>
+<div class="param">flags (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">array[String]</a></span> Signaling flags. No flag set by default, which is equivalent to the behavior of scancel without --batch or --full. </div>
         <div class="param-enum-header">Enum:</div>
 
 <div class="param">job_name (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Filter jobs to a specific name </div>
@@ -20460,7 +20460,7 @@
       <div class="param">node </div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Node name </div>
 <div class="param">sockets_per_node (optional)</div><div class="param-desc"><span class="param-type"><a href="#integer">Integer</a></span> Sockets per node format: int32</div>
 <div class="param">cores_per_socket (optional)</div><div class="param-desc"><span class="param-type"><a href="#integer">Integer</a></span> Cores per socket format: int32</div>
-<div class="param">mem_alloc (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Allocated memory format: int64</div>
+<div class="param">mem_alloc (optional)</div><div class="param-desc"><span class="param-type"><a href="#long">Long</a></span> Allocated memory in mebibytes format: int64</div>
 <div class="param">core_bitmap (optional)</div><div class="param-desc"><span class="param-type"><a href="#string">String</a></span> Abstract core bitmap </div>
 <div class="param">channel (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_uint32_no_val_struct">v0.0.46_uint32_no_val_struct</a></span>  </div>
 <div class="param">gres (optional)</div><div class="param-desc"><span class="param-type"><a href="#v0.0.46_node_gres_layout">array[v0.0.46_node_gres_layout]</a></span>  </div>
