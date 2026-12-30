@@ -329,7 +329,8 @@ static int _handle_close(eio_obj_t *obj, list_t *objs)
 		_wait_for_powersave_scripts();
 		track_script_flush();
 	} else {
-		/* fd has been closed */
+		/* The peer closed its end; close ours so it does not leak */
+		(void) close(slurmctld_readfd);
 		slurmctld_readfd = -1;
 	}
 
@@ -2100,6 +2101,8 @@ extern int slurmscriptd_fini(void)
 	/* Now shutdown communications. */
 	eio_signal_shutdown(msg_handle);
 	slurm_thread_join(slurmctld_listener_tid);
+	eio_handle_destroy(msg_handle);
+	msg_handle = NULL;
 	slurm_mutex_destroy(&script_resp_map_mutex);
 	xhash_clear(script_resp_map);
 	slurm_mutex_lock(&switch_lua_mutex);
@@ -2118,7 +2121,8 @@ extern int slurmscriptd_fini(void)
 	}
 	slurm_mutex_destroy(&write_mutex);
 	(void) close(slurmctld_writefd);
-	(void) close(slurmctld_readfd);
+	if (slurmctld_readfd >= 0)
+		(void) close(slurmctld_readfd);
 
 	debug("%s complete", __func__);
 
