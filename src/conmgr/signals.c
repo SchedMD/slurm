@@ -589,13 +589,14 @@ extern bool signal_mgr_has_incoming(void)
 
 		if (!has_data)
 			has_data =
-				con_flag(signal_con, FLAG_CAN_READ) ||
+				con_can_read(signal_con) ||
 				(signal_con->in &&
 				 get_buf_offset(signal_con->in)) ||
 				(signal_con->work &&
 				 !list_is_empty(signal_con->work)) ||
 				(signal_con->write_complete_work &&
-				 !list_is_empty(signal_con->write_complete_work));
+				 !list_is_empty(signal_con
+							->write_complete_work));
 	}
 
 	slurm_rwlock_unlock(&lock);

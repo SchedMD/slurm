@@ -811,10 +811,6 @@ timed out. Defaults to the value of \fBMessageTimeout\fR.
 \fBconmgr_use_poll\fR
 Use \fIpoll\fR(2) instead of \fIepoll\fR(7) for monitoring file descriptors.
 .TP
-\fBconmgr_wait_write_delay\fR=<\fIseconds\fR>
-When waiting for kernel to flush outgoing buffer, poll kernel for changes every
-<\fIseconds\fR> for changes. Defaults to the value of \fBMessageTimeout\fR.
-.TP
 \fBconmgr_write_timeout\fR=<\fIseconds\fR>
 Wait <\fIseconds\fR> before considering a write from a file descriptor to be
 timed out. Defaults to the value of \fBMessageTimeout\fR.

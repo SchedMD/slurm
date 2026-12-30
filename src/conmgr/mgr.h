@@ -85,10 +85,10 @@ typedef enum {
 	FLAG_IS_LISTEN = SLURM_BIT(2),
 	/* connection is waiting for on_finish() to complete */
 	FLAG_WAIT_ON_FINISH = SLURM_BIT(3),
-	/* poll has indicated write is possible */
-	FLAG_CAN_WRITE = SLURM_BIT(4),
-	/* poll has indicated read is possible */
-	FLAG_CAN_READ = SLURM_BIT(5),
+	/* on_hangup() is not yet queued for FLAG_READ_EOF */
+	FLAG_WAIT_ON_READ_HANGUP = SLURM_BIT(4),
+	/* on_hangup() is not yet queued for FLAG_WRITE_EOF */
+	FLAG_WAIT_ON_WRITE_HANGUP = SLURM_BIT(5),
 	/* connection received read EOF for input_fd */
 	FLAG_READ_EOF = SLURM_BIT(6),
 	/* is connection established and enqueued on_connection() */
@@ -117,10 +117,9 @@ typedef enum {
 	FLAG_RPC_KEEP_BUFFER = CON_FLAG_RPC_KEEP_BUFFER,
 	/* @see CON_FLAG_QUIESCE */
 	FLAG_QUIESCE = CON_FLAG_QUIESCE,
-	/* True if fd_get_buffered_output_bytes() work on output_fd */
-	FLAG_CAN_QUERY_OUTPUT_BUFFER = SLURM_BIT(11),
-	/* connection is a pipe() */
-	FLAG_IS_FIFO = SLURM_BIT(12),
+	/* True if writev() did not write all of the pending output */
+	FLAG_WRITE_TRIED = SLURM_BIT(11),
+	/* SLURM_BIT(12) empty */
 	/* connection is a character special device */
 	FLAG_IS_CHR = SLURM_BIT(13),
 	/* @see CON_FLAG_TCP_NODELAY */
@@ -155,17 +154,21 @@ typedef enum {
 	FLAG_ON_QUIESCE_COMPLETE = SLURM_BIT(28),
 	/* connection was opened by conmgr_create_connect_socket() */
 	FLAG_IS_OUTBOUND = SLURM_BIT(29),
+	/* input_fd is a pipe() */
+	FLAG_IS_INPUT_FIFO = SLURM_BIT(30),
+	/* output_fd is a pipe() */
+	FLAG_IS_OUTPUT_FIFO = SLURM_BIT(31),
 } con_flags_t;
 
 /* Mask over flags that track connection state */
 #define FLAGS_MASK_STATE \
 	(FLAG_ON_DATA_TRIED | FLAG_IS_SOCKET | FLAG_IS_LISTEN | \
-	 FLAG_WAIT_ON_FINISH | FLAG_CAN_WRITE | FLAG_CAN_READ | \
-	 FLAG_READ_EOF | FLAG_WRITE_EOF | FLAG_IS_CONNECTED | \
-	 FLAG_WORK_ACTIVE | FLAG_CAN_QUERY_OUTPUT_BUFFER | FLAG_IS_FIFO | \
-	 FLAG_IS_CHR | FLAG_IS_TLS_SHUTTING_DOWN | \
+	 FLAG_WAIT_ON_FINISH | FLAG_READ_EOF | FLAG_WRITE_EOF | \
+	 FLAG_IS_CONNECTED | FLAG_WORK_ACTIVE | FLAG_IS_INPUT_FIFO | \
+	 FLAG_IS_OUTPUT_FIFO | FLAG_IS_CHR | FLAG_IS_TLS_SHUTTING_DOWN | \
 	 FLAG_INITIATE_TLS_SHUTDOWN | FLAG_CLOSE_REQUESTED | \
-	 FLAG_WAIT_ON_QUIESCE | FLAG_ON_QUIESCE_COMPLETE)
+	 FLAG_WAIT_ON_QUIESCE | FLAG_ON_QUIESCE_COMPLETE | FLAG_WRITE_TRIED | \
+	 FLAG_WAIT_ON_READ_HANGUP | FLAG_WAIT_ON_WRITE_HANGUP)
 
 /* con_flags_t macro helpers to test, set, and unset flags */
 #define con_flag(con, flag) ((con)->flags & (flag))
@@ -240,11 +243,13 @@ struct conmgr_fd_s {
 	} on_extract;
 
 	/*
-	 * Current active polling (if any).
-	 * Only set by con_set_polling()
+	 * Current active polling (if any), only set by con_set_polling(),
+	 * and the events poll() has reported for each file descriptor.
 	 */
 	pollctl_fd_type_t polling_input_fd;
+	poll_flags_t polled_input;
 	pollctl_fd_type_t polling_output_fd;
+	poll_flags_t polled_output;
 	/*
 	 * list of non-IO work pending
 	 * type: work_t*
@@ -315,17 +320,11 @@ typedef struct {
 	timespec_t watch_max_sleep;
 
 	/*
-	 * True if there is a thread for poll queued or running
-	 */
-	bool poll_active;
-	/*
 	 * Is trying to shutdown?
 	 */
 	bool shutdown_requested;
 	/* will inspect connections (not listeners */
 	bool inspecting;
-	/* True if watch() is only waiting on work to complete */
-	bool waiting_on_work;
 
 	/* list of work_t */
 	list_t *delayed_work;
@@ -429,7 +428,7 @@ extern void work_mask_depend(work_t *work, conmgr_work_depend_t depend_mask);
 extern void handle_work(bool locked, work_t *work);
 
 /*
- * Poll all connections and handle any events
+ * Handle any events of all connections
  */
 extern void *watch(void *arg);
 
@@ -462,17 +461,6 @@ extern void close_con_output(bool locked, conmgr_fd_t *con);
 extern void work_close_con(conmgr_callback_args_t conmgr_args, void *arg);
 
 /*
- * Close connection due to poll error
- *
- * Note: Removal of fd from poll() will already be handled before calling this
- * Note: Caller must lock mgr.mutex
- * IN con - connection that owns fd that had error
- * IN fd - file descriptor that had an error (probably from poll)
- * IN rc - error if known
- */
-extern void con_close_on_poll_error(conmgr_fd_t *con, int fd);
-
-/*
  * Update con->status_code following the "latest non-SLURM_ERROR wins"
  * policy. Filters SLURM_SUCCESS, SLURM_ERROR, EAGAIN, EWOULDBLOCK so the
  * stored value retains the most recent specific error. Logs every real
@@ -490,6 +478,41 @@ extern void con_set_status_code(conmgr_fd_t *con, slurm_err_t status_code);
  */
 extern void con_set_polling(conmgr_fd_t *con, pollctl_fd_type_t type,
 			    const char *caller);
+
+/*
+ * Get if poll has indicated input_fd can be read or was hung up
+ * NOTE: Caller must hold mgr.mutex lock.
+ */
+extern bool con_can_read(conmgr_fd_t *con);
+
+/*
+ * Get if poll has indicated output_fd can be written or was hung up
+ * NOTE: Caller must hold mgr.mutex lock.
+ */
+extern bool con_can_write(conmgr_fd_t *con);
+
+/*
+ * Get if output_fd is a pipe that is not shared with input_fd
+ * NOTE: Caller must hold mgr.mutex lock.
+ */
+extern bool con_is_output_pipe(conmgr_fd_t *con);
+
+/*
+ * Set or clear if poll has indicated input_fd can be read
+ * NOTE: Caller must hold mgr.mutex lock.
+ * IN set - true to set or false to clear
+ * IN caller - __func__ from caller
+ */
+extern void con_set_can_read(conmgr_fd_t *con, bool set, const char *caller);
+
+/*
+ * Set or clear if poll has indicated output_fd can be written
+ * NOTE: Stops polling until handle_connection() sets it again.
+ * NOTE: Caller must hold mgr.mutex lock.
+ * IN set - true to set or false to clear
+ * IN caller - __func__ from caller
+ */
+extern void con_set_can_write(conmgr_fd_t *con, bool set, const char *caller);
 
 /*
  * Write out list of buf_t to output_fd
@@ -558,14 +581,6 @@ extern void close_all_connections(void);
 
 extern int on_rpc_connection_data(conmgr_callback_args_t conmgr_args,
 				  void *arg);
-
-/*
- * Find connection by a given file descriptor
- * NOTE: Caller must hold mgr.mutex lock
- * IN fd - file descriptor to use to search
- * RET ptr or NULL if not found
- */
-extern conmgr_fd_t *con_find_by_fd(int fd);
 
 /*
  * Change con->type

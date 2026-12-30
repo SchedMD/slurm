@@ -60,6 +60,18 @@ static const struct {
 
 extern const poll_funcs_t poll_funcs;
 
+#define TF(flag) { flag, XSTRINGIFY(flag) }
+
+static const struct {
+	poll_flags_t flag;
+	const char *string;
+} poll_flags[] = {
+	TF(POLL_FLAG_IN),     TF(POLL_FLAG_OUT), TF(POLL_FLAG_ERR),
+	TF(POLL_FLAG_RD_HUP), TF(POLL_FLAG_HUP),
+};
+
+#undef TF
+
 static poll_mode_t mode = POLL_MODE_INVALID;
 static const poll_funcs_t *polling_funcs[] = {
 #ifdef HAVE_EPOLL
@@ -91,16 +103,37 @@ extern const char *pollctl_type_to_string(pollctl_fd_type_t type)
 	return _get_funcs()->type_to_string(type);
 }
 
-extern bool pollctl_fd_type_is_read(pollctl_fd_type_t type)
+extern char *pollctl_flags_to_string(const poll_flags_t flags, char *str,
+				     size_t bytes)
 {
-	return ((type == PCTL_TYPE_READ_ONLY) ||
-		(type == PCTL_TYPE_READ_WRITE));
-}
+	uint32_t matched = 0;
+	char *ptr = str;
 
-extern bool pollctl_fd_type_is_write(pollctl_fd_type_t type)
-{
-	return ((type == PCTL_TYPE_WRITE_ONLY) ||
-		(type == PCTL_TYPE_READ_WRITE));
+	if (flags == POLL_FLAG_NONE) {
+		(void) snprintf(ptr, bytes, "%s", XSTRINGIFY(POLL_FLAG_NONE));
+		return str;
+	}
+
+	for (int i = 0; (bytes > 0) && (i < ARRAY_SIZE(poll_flags)); i++) {
+		if ((poll_flags[i].flag & flags) == poll_flags[i].flag) {
+			int wrote = snprintf(ptr, bytes, "%s%s",
+					     (matched ? "|" : ""),
+					     poll_flags[i].string);
+			if ((wrote < 0) || (wrote >= bytes))
+				return "INVALID";
+
+			matched |= poll_flags[i].flag;
+			bytes -= wrote;
+			ptr += wrote;
+		}
+	}
+
+	if ((flags ^ matched) && (bytes > 0) &&
+	    (snprintf(ptr, bytes, "%s0x%08" PRIx32, (matched ? "|" : ""),
+		      (flags ^ matched)) >= bytes))
+		return "INVALID";
+
+	return str;
 }
 
 extern void pollctl_init(const int max_connections)
@@ -110,6 +143,21 @@ extern void pollctl_init(const int max_connections)
 	log_flag(CONMGR, "%s: [%s] Initializing with connection count %d",
 		 __func__, _mode_string(mode), max_connections);
 	_get_funcs()->init(max_connections);
+}
+
+extern void pollctl_run(void)
+{
+	_get_funcs()->run();
+}
+
+extern void pollctl_quiesce(void)
+{
+	_get_funcs()->quiesce();
+}
+
+extern void pollctl_unquiesce(void)
+{
+	_get_funcs()->unquiesce();
 }
 
 extern void pollctl_set_mode(poll_mode_t new_mode)
@@ -134,55 +182,31 @@ extern void pollctl_fini(void)
 	_get_funcs()->fini();
 }
 
-extern int pollctl_link_fd(int fd, pollctl_fd_type_t type, const char *con_name,
-			   const char *caller)
+extern int pollctl_link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
+			   const char *con_name, const char *caller)
 {
-	return _get_funcs()->link_fd(fd, type, con_name, caller);
+	return _get_funcs()->link_fd(con, fd, type, con_name, caller);
 }
 
-extern int pollctl_relink_fd(int fd, pollctl_fd_type_t type,
+extern int pollctl_relink_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 			     const char *con_name, const char *caller)
 {
-	return _get_funcs()->relink_fd(fd, type, con_name, caller);
+	return _get_funcs()->relink_fd(con, fd, type, con_name, caller);
 }
 
-extern int pollctl_unlink_fd(int fd, const char *con_name, const char *caller)
+extern int pollctl_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
+			     const char *caller)
 {
-	return _get_funcs()->unlink_fd(fd, con_name, caller);
+	return _get_funcs()->unlink_fd(con, fd, con_name, caller);
 }
 
-extern int pollctl_poll(const char *caller)
+extern void pollctl_clear_events(const char *caller)
 {
-	return _get_funcs()->poll(caller);
+	if (_get_funcs()->clear_events)
+		_get_funcs()->clear_events(caller);
 }
 
-extern int pollctl_for_each_event(pollctl_event_func_t func, void *arg,
-				  const char *func_name, const char *caller)
+extern probe_status_t pollctl_probe(probe_log_t *log, void *arg)
 {
-	return _get_funcs()->for_each_event(func, arg, func_name, caller);
-}
-
-extern void pollctl_interrupt(const char *caller)
-{
-	_get_funcs()->interrupt(caller);
-}
-
-extern bool pollctl_events_can_read(pollctl_events_t events)
-{
-	return _get_funcs()->events_can_read(events);
-}
-
-extern bool pollctl_events_can_write(pollctl_events_t events)
-{
-	return _get_funcs()->events_can_write(events);
-}
-
-extern bool pollctl_events_has_error(pollctl_events_t events)
-{
-	return _get_funcs()->events_has_error(events);
-}
-
-extern bool pollctl_events_has_hangup(pollctl_events_t events)
-{
-	return _get_funcs()->events_has_hangup(events);
+	return _get_funcs()->probe(log);
 }

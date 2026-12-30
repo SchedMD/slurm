@@ -151,13 +151,19 @@ typedef struct {
 	timespec_t connect;
 	/* Time delay required to trigger a quiesce timeout */
 	timespec_t quiesce;
-	/* Time delay for recheck of output_fd for write_complete work */
-	timespec_t write_complete;
 } conmgr_timeouts_t;
 
 extern const conmgr_timeouts_t conmgr_timeouts_disabled;
 
 typedef struct conmgr_callback_args_s conmgr_callback_args_t;
+
+typedef enum {
+	CONMGR_HANGUP_INVALID = 0,
+	CONMGR_HANGUP_INPUT, /* only input is at EOF */
+	CONMGR_HANGUP_OUTPUT, /* only output is at EOF */
+	CONMGR_HANGUP_BOTH, /* neither input nor output is open */
+	CONMGR_HANGUP_INVALID_MAX /* place holder */
+} conmgr_hangup_t;
 
 /*
  * Struct of call backs to call on events
@@ -290,6 +296,30 @@ typedef struct {
 	 *	kill connection
 	 */
 	int (*on_quiesce)(conmgr_callback_args_t conmgr_args, void *arg);
+
+	/*
+	 * Call back when peer hung up the input or the output
+	 * Called at most once for each, always after on_connection() and before
+	 * on_finish().
+	 * Called after all pending input was given to on_data() or on_msg() and
+	 * all pending output was written, or dropped if the output hung up.
+	 * Never called for an error or once the connection is closing.
+	 * NOTE: An output hangup is only noticed while output is pending. A
+	 *	failed write is only a hangup for a pipe. For a socket, it is an
+	 *	error that closes the connection.
+	 * NOTE: A TLS close_notify closes the connection without this call when
+	 *	there is no input left to process.
+	 *
+	 * If on_hangup=NULL, the connection is left to complete.
+	 *
+	 * IN conmgr_args - Args relaying conmgr callback state
+	 * IN hangup - Directions of the connection that are at EOF
+	 * IN arg ptr to be handed return of on_connection() callback.
+	 * RET SLURM_SUCCESS to wait for connection to complete or error to
+	 *	kill connection
+	 */
+	int (*on_hangup)(conmgr_callback_args_t conmgr_args,
+			 conmgr_hangup_t hangup, void *arg);
 } conmgr_events_t;
 
 typedef enum {
@@ -472,6 +502,7 @@ extern int conmgr_con_get_auth_creds(conmgr_fd_ref_t *con, uid_t *cred_uid,
 
 /*
  * instruct connection manager to process fd (async)
+ * NOTE: Directories are not supported by conmgr
  * IN type connection type for fd
  * IN timeouts - timeouts for connection or NULL for defaults
  * IN input_fd file descriptor to have conmgr take ownership and read from
@@ -1137,7 +1168,6 @@ extern int conmgr_queue_extract_con_fd(conmgr_fd_t *con,
 #define CONMGR_PARAM_POLL_ONLY "CONMGR_USE_POLL"
 #define CONMGR_PARAM_THREADS "CONMGR_THREADS="
 #define CONMGR_PARAM_MAX_CONN "CONMGR_MAX_CONNECTIONS="
-#define CONMGR_PARAM_WAIT_WRITE_DELAY "CONMGR_WAIT_WRITE_DELAY="
 #define CONMGR_PARAM_READ_TIMEOUT "CONMGR_READ_TIMEOUT="
 #define CONMGR_PARAM_WRITE_TIMEOUT "CONMGR_WRITE_TIMEOUT="
 #define CONMGR_PARAM_CONNECT_TIMEOUT "CONMGR_CONNECT_TIMEOUT="
@@ -1192,6 +1222,7 @@ extern bool conmgr_con_is_quiesced(conmgr_fd_ref_t *con);
 
 /*
  * Block until conmgr is quiesced
+ * No file descriptor is polled until conmgr_unquiesce() is called.
  * IN caller - __func__ from caller for logging
  */
 extern void conmgr_quiesce(const char *caller);

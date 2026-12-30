@@ -98,15 +98,14 @@ static const struct {
 	T(FLAG_IS_SOCKET),
 	T(FLAG_IS_LISTEN),
 	T(FLAG_WAIT_ON_FINISH),
-	T(FLAG_CAN_WRITE),
-	T(FLAG_CAN_READ),
+	T(FLAG_WAIT_ON_READ_HANGUP),
+	T(FLAG_WAIT_ON_WRITE_HANGUP),
 	T(FLAG_READ_EOF),
 	T(FLAG_IS_CONNECTED),
 	T(FLAG_WORK_ACTIVE),
 	T(FLAG_RPC_KEEP_BUFFER),
 	T(FLAG_QUIESCE),
-	T(FLAG_CAN_QUERY_OUTPUT_BUFFER),
-	T(FLAG_IS_FIFO),
+	T(FLAG_WRITE_TRIED),
 	T(FLAG_IS_CHR),
 	T(FLAG_TCP_NODELAY),
 	T(FLAG_WRITE_EOF),
@@ -124,6 +123,8 @@ static const struct {
 	T(FLAG_WAIT_ON_QUIESCE),
 	T(FLAG_ON_QUIESCE_COMPLETE),
 	T(FLAG_IS_OUTBOUND),
+	T(FLAG_IS_INPUT_FIFO),
+	T(FLAG_IS_OUTPUT_FIFO),
 };
 #undef T
 
@@ -159,6 +160,14 @@ typedef struct {
 	int index;
 	probe_log_t *log;
 } log_con_work_args_t;
+
+#define MAGIC_LIST_BUFFER_STATS 0x4aa19f2f
+
+typedef struct {
+	int magic; /* MAGIC_LIST_BUFFER_STATS */
+	int size; /* total number of bytes in list of buffers */
+	int offset; /* total of offsets in each buffer */
+} list_buffer_stats_t;
 
 static void _validate_pctl_type(pollctl_fd_type_t type)
 {
@@ -242,7 +251,6 @@ static int _close_con_for_each(void *x, void *arg)
 	if (con_flag(con, FLAG_IS_LISTEN) && con_flag(con, FLAG_WORK_ACTIVE)) {
 		con_set_flag(con, FLAG_CLOSE_REQUESTED);
 		con_set_flag(con, FLAG_READ_EOF);
-		con_unset_flag(con, FLAG_CAN_READ);
 		log_flag(CONMGR, "%s: [%s] deferring close of listener until its work is complete",
 			 __func__, con->name);
 		return 1;
@@ -258,9 +266,6 @@ extern void close_all_connections(void)
 	/* close all connections */
 	list_for_each(mgr.connections, _close_con_for_each, NULL);
 	list_for_each(mgr.listen_conns, _close_con_for_each, NULL);
-
-	/* Wake up poll() as all the connections should be closed */
-	pollctl_interrupt(__func__);
 }
 
 extern void work_close_con(conmgr_callback_args_t conmgr_args, void *arg)
@@ -321,8 +326,10 @@ extern void close_con(bool locked, conmgr_fd_t *con)
 	if (con->input_fd < 0) {
 		xassert(con_flag(con, FLAG_READ_EOF) ||
 			con_flag(con, FLAG_IS_LISTEN));
-		xassert(!con_flag(con, FLAG_CAN_READ) ||
-			con_flag(con, FLAG_IS_LISTEN));
+
+		/* input is closed so any input event or hangup is stale */
+		con->polled_input &=
+			~(POLL_FLAG_IN | POLL_FLAG_HUP | POLL_FLAG_RD_HUP);
 
 		if (!locked)
 			slurm_mutex_unlock(&mgr.mutex);
@@ -359,7 +366,9 @@ extern void close_con(bool locked, conmgr_fd_t *con)
 
 	/* mark it as EOF even if it hasn't */
 	con_set_flag(con, FLAG_READ_EOF);
-	con_unset_flag(con, FLAG_CAN_READ);
+
+	/* input is closed so any input event or hangup is stale */
+	con->polled_input &= ~(POLL_FLAG_IN | POLL_FLAG_HUP | POLL_FLAG_RD_HUP);
 
 	/*
 	 * Drop any unprocessed input buffer. While wrap_on_data() has con->in
@@ -374,6 +383,10 @@ extern void close_con(bool locked, conmgr_fd_t *con)
 	is_same_fd = (con->input_fd == con->output_fd);
 	is_socket = con_flag(con, FLAG_IS_SOCKET);
 	is_listen = con_flag(con, FLAG_IS_LISTEN);
+
+	/* The output still uses the shared fd that had the error */
+	if (is_same_fd && (con->polled_input & POLL_FLAG_ERR))
+		con->polled_output |= POLL_FLAG_ERR;
 
 	input_fd = con->input_fd;
 	con->input_fd = -1;
@@ -612,7 +625,6 @@ static void _check_timeouts(const conmgr_timeouts_t *timeouts)
 	xassert(!timespec_is_zero(timeouts->write));
 	xassert(!timespec_is_zero(timeouts->connect));
 	xassert(!timespec_is_zero(timeouts->quiesce));
-	xassert(!timespec_is_zero(timeouts->write_complete));
 }
 
 static int _validate_socket_fd(int input_fd, int output_fd, const bool has_in,
@@ -742,7 +754,7 @@ extern int add_connection(conmgr_con_type_t type,
 	int in_modes = 0, out_modes = 0;
 	struct stat out_stat = { 0 };
 	conmgr_fd_t *con = NULL;
-	bool set_keep_alive, is_socket, is_fifo, is_chr;
+	bool set_keep_alive, is_socket, is_chr;
 	const bool has_in = (input_fd >= 0);
 	const bool has_out = (output_fd >= 0);
 	const bool is_same = (input_fd == output_fd);
@@ -783,6 +795,8 @@ extern int add_connection(conmgr_con_type_t type,
 		if ((rc = _validate_input_fd(input_fd, output_fd, &in_stat,
 					     &in_modes)))
 			return rc;
+
+		xassert(!S_ISDIR(in_stat.st_mode));
 	}
 	if (has_out) {
 		if ((rc = _validate_output_fd(input_fd, output_fd, &out_stat,
@@ -806,8 +820,6 @@ extern int add_connection(conmgr_con_type_t type,
 
 	is_socket = (has_in && S_ISSOCK(in_stat.st_mode)) ||
 		    (has_out && S_ISSOCK(out_stat.st_mode));
-	is_fifo = (has_in && S_ISFIFO(in_stat.st_mode)) ||
-		    (has_out && S_ISFIFO(out_stat.st_mode));
 	is_chr = (has_in && S_ISCHR(in_stat.st_mode)) ||
 		    (has_out && S_ISCHR(out_stat.st_mode));
 	set_keep_alive = !unix_socket_path && is_socket && !is_listen;
@@ -858,7 +870,12 @@ extern int add_connection(conmgr_con_type_t type,
 	con_assign_flag(con, FLAG_IS_LISTEN, is_listen);
 	con_assign_flag(con, FLAG_READ_EOF, !has_in);
 	con_assign_flag(con, FLAG_WRITE_EOF, !has_out);
-	con_assign_flag(con, FLAG_IS_FIFO, is_fifo);
+	con_assign_flag(con, FLAG_WAIT_ON_READ_HANGUP, (has_in && !is_listen));
+	con_assign_flag(con, FLAG_WAIT_ON_WRITE_HANGUP, has_out);
+	con_assign_flag(con, FLAG_IS_INPUT_FIFO,
+			(has_in && S_ISFIFO(in_stat.st_mode)));
+	con_assign_flag(con, FLAG_IS_OUTPUT_FIFO,
+			(has_out && S_ISFIFO(out_stat.st_mode)));
 	con_assign_flag(con, FLAG_IS_CHR, is_chr);
 
 	/*
@@ -927,19 +944,11 @@ extern int add_connection(conmgr_con_type_t type,
 	    !con_flag(con, FLAG_TLS_SERVER) && !con_flag(con, FLAG_TLS_CLIENT))
 		con_set_flag(con, FLAG_TLS_FINGERPRINT);
 
-	if (has_out) {
-		int bytes = -1;
-
-		if (!fd_get_buffered_output_bytes(con->output_fd, &bytes,
-						  con->name)) {
-			xassert(bytes >= 0);
-			con_set_flag(con, FLAG_CAN_QUERY_OUTPUT_BUFFER);
-		}
-	}
-
 	_set_connection_name(con, &in_stat, &out_stat);
 
+	slurm_mutex_lock(&mgr.mutex);
 	fd_change_mode(con, type);
+	slurm_mutex_unlock(&mgr.mutex);
 
 	/* Always set last_read for connect timeout */
 	con->last_read = timespec_now();
@@ -968,11 +977,7 @@ extern int add_connection(conmgr_con_type_t type,
 	/* Attempt to handle connection state immediately */
 	handle_connection(true, con);
 
-	/*
-	 * interrupt poll () and wake up watch() to eventually re-examine new
-	 * connection.
-	 */
-	pollctl_interrupt(__func__);
+	/* wake up watch() to eventually re-examine new connection. */
 	EVENT_SIGNAL(&mgr.watch_sleep);
 
 	slurm_mutex_unlock(&mgr.mutex);
@@ -1844,74 +1849,7 @@ extern int conmgr_con_fstat_input(conmgr_fd_ref_t *ref, struct stat *stat_ptr)
 	return rc;
 }
 
-/*
- * Find by matching fd to connection
- */
-static int _find_by_fd(void *x, void *key)
-{
-	conmgr_fd_t *con = x;
-	int fd = *(int *)key;
-	return (con->input_fd == fd) || (con->output_fd == fd);
-}
-
-extern conmgr_fd_t *con_find_by_fd(int fd)
-{
-	conmgr_fd_t *con;
-
-	if ((con = list_find_first(mgr.connections, _find_by_fd, &fd)))
-		return con;
-
-	if ((con = list_find_first(mgr.listen_conns, _find_by_fd, &fd)))
-		return con;
-
-	/* mgr.complete_conns don't have input_fd or output_fd */
-
-	return NULL;
-}
-
-extern void con_close_on_poll_error(conmgr_fd_t *con, int fd)
-{
-	if (con_flag(con, FLAG_IS_SOCKET)) {
-		/* Ask kernel for socket error */
-		int rc = SLURM_ERROR, err = SLURM_ERROR;
-
-		if ((rc = fd_get_socket_error(fd, &err))) {
-			error("%s: [%s] error while getting socket error: %s",
-			      __func__, con->name, slurm_strerror(rc));
-		} else if (err == EPIPE) {
-			/*
-			 * EPIPE here is not separately actionable. It is
-			 * usually a delayed error: a prior write() already
-			 * returned success and the kernel is only reporting
-			 * afterwards that the peer had closed. An RST that
-			 * arrives after the peer's FIN can also set EPIPE
-			 * without any local write. The connection is being
-			 * closed either way and the status code below carries
-			 * the condition to the callbacks, so this does not
-			 * warrant error(). A write that actually fails, and
-			 * therefore drops queued output, is still reported by
-			 * write_output().
-			 */
-			err = SLURM_COMMUNICATIONS_DELAYED_ERROR;
-			log_flag(CONMGR, "%s: [%s] socket error encountered while polling: %s",
-				 __func__, con->name, slurm_strerror(err));
-		} else if (err) {
-			error("%s: [%s] socket error encountered while polling: %s",
-			      __func__, con->name, slurm_strerror(err));
-		}
-
-		con_set_status_code(con, (rc ? rc : err));
-	}
-
-	/*
-	 * Socket must not continue to be considered valid to avoid a
-	 * infinite calls to poll() which will immediately fail. Close
-	 * the relevant file descriptor and remove from connection.
-	 */
-	close_con(true, con);
-}
-
-static int _set_fd_polling(int fd, pollctl_fd_type_t *old,
+static int _set_fd_polling(conmgr_fd_t *con, int fd, pollctl_fd_type_t *old,
 			   pollctl_fd_type_t new, const char *con_name,
 			   const char *caller)
 {
@@ -1925,7 +1863,7 @@ static int _set_fd_polling(int fd, pollctl_fd_type_t *old,
 		int rc = SLURM_SUCCESS;
 
 		if ((*old != PCTL_TYPE_NONE) &&
-		    !(rc = pollctl_unlink_fd(fd, con_name, caller)))
+		    !(rc = pollctl_unlink_fd(con, fd, con_name, caller)))
 			*old = new;
 
 		return rc;
@@ -1934,12 +1872,12 @@ static int _set_fd_polling(int fd, pollctl_fd_type_t *old,
 	if (*old != PCTL_TYPE_NONE) {
 		int rc;
 
-		if (!(rc = pollctl_relink_fd(fd, new, con_name, caller)))
+		if (!(rc = pollctl_relink_fd(con, fd, new, con_name, caller)))
 			*old = new;
 
 		return rc;
 	} else {
-		int rc = pollctl_link_fd(fd, new, con_name, caller);
+		int rc = pollctl_link_fd(con, fd, new, con_name, caller);
 
 		if (!rc)
 			*old = new;
@@ -2009,15 +1947,13 @@ static void _on_change_polling_fail(conmgr_fd_t *con, int rc,
 		if (con->input_fd == fd) {
 			con->input_fd = -1;
 			con->polling_input_fd = PCTL_TYPE_UNSUPPORTED;
-			con_unset_flag(con, FLAG_CAN_READ);
 			con_set_flag(con, FLAG_READ_EOF);
 		}
 
 		if (con->output_fd == fd) {
 			con->output_fd = -1;
 			con->polling_output_fd = PCTL_TYPE_UNSUPPORTED;
-			con_unset_flag(con, FLAG_CAN_WRITE);
-			con_unset_flag(con, FLAG_CAN_QUERY_OUTPUT_BUFFER);
+			con->polled_output &= ~(POLL_FLAG_OUT | POLL_FLAG_HUP);
 			con_set_flag(con, FLAG_WRITE_EOF);
 		}
 	} else {
@@ -2039,27 +1975,10 @@ static void _on_change_polling_rc(conmgr_fd_t *con, int rc,
 	pollctl_fd_type_t *dst =
 		(input ? &con->polling_input_fd : &con->polling_output_fd);
 
+	/* conmgr never links the same file descriptor twice */
+	xassert(rc != EEXIST);
+
 	switch (rc) {
-	case EEXIST:
-		/*
-		 * poll() is already monitoring this file descriptor but conmgr
-		 * didn't ask for this poll()ing. conmgr has no idea what mode
-		 * poll() is already monitoring, so instead change to relink to
-		 * to set the correct mode.
-		 */
-
-		log_flag(CONMGR, "%s->%s: [%s] forcing changed polling %s->%s for %s=%d",
-			 caller, __func__, con->name,
-			 pollctl_type_to_string(old_type),
-			 pollctl_type_to_string(new_type), fd_name, fd);
-
-		if ((rc = pollctl_relink_fd(fd, new_type, con->name, __func__)))
-			_on_change_polling_fail(con, rc, old_type, new_type,
-						fd_name, fd, dst, caller);
-		else
-			*dst = new_type;
-
-		break;
 	case ENOENT:
 		log_flag(CONMGR, "%s->%s: [%s] ignoring request to change polling %s->%s for %s=%d",
 			 caller, __func__, con->name,
@@ -2074,7 +1993,16 @@ static void _on_change_polling_rc(conmgr_fd_t *con, int rc,
 			 pollctl_type_to_string(old_type),
 			 pollctl_type_to_string(new_type), fd_name, fd);
 
-		*dst = PCTL_TYPE_UNSUPPORTED;
+		/* Neither direction of a shared fd can be polled */
+		if (con->input_fd == con->output_fd) {
+			con->polling_input_fd = PCTL_TYPE_UNSUPPORTED;
+			con->polling_output_fd = PCTL_TYPE_UNSUPPORTED;
+		} else {
+			*dst = PCTL_TYPE_UNSUPPORTED;
+		}
+
+		/* No event will follow: watch() must check the connection again */
+		EVENT_SIGNAL(&mgr.watch_sleep);
 		break;
 	default:
 		_on_change_polling_fail(con, rc, old_type, new_type, fd_name,
@@ -2089,7 +2017,6 @@ extern void con_set_polling(conmgr_fd_t *con, pollctl_fd_type_t type,
 	int has_in, has_out, in, out, is_same;
 	int rc_in = SLURM_SUCCESS, rc_out = SLURM_SUCCESS;
 	pollctl_fd_type_t in_type = PCTL_TYPE_NONE, out_type = PCTL_TYPE_NONE;
-	pollctl_fd_type_t old_in = PCTL_TYPE_NONE, old_out = PCTL_TYPE_NONE;
 
 	_validate_pctl_type(type);
 	_validate_pctl_type(con->polling_input_fd);
@@ -2104,8 +2031,10 @@ extern void con_set_polling(conmgr_fd_t *con, pollctl_fd_type_t type,
 	if (!has_in && !has_out) {
 		char flags_str[CON_FLAGS_STR_BYTES];
 
-		xassert(con->polling_input_fd == PCTL_TYPE_NONE);
-		xassert(con->polling_output_fd == PCTL_TYPE_NONE);
+		xassert((con->polling_input_fd == PCTL_TYPE_NONE) ||
+			(con->polling_input_fd == PCTL_TYPE_UNSUPPORTED));
+		xassert((con->polling_output_fd == PCTL_TYPE_NONE) ||
+			(con->polling_output_fd == PCTL_TYPE_UNSUPPORTED));
 		xassert(type == PCTL_TYPE_NONE);
 
 		log_flag(CONMGR, "%s: skipping connection flags=%s",
@@ -2167,22 +2096,20 @@ extern void con_set_polling(conmgr_fd_t *con, pollctl_fd_type_t type,
 
 	_log_set_polling(con, has_in, has_out, type, in_type, out_type, caller);
 
-	old_in = con->polling_input_fd;
-	old_out = con->polling_output_fd;
-
 	if (is_same) {
 		/* same never link output_fd */
 		xassert((con->polling_output_fd == PCTL_TYPE_NONE) ||
 			(con->polling_output_fd == PCTL_TYPE_UNSUPPORTED));
 
-		rc_in = _set_fd_polling(in, &con->polling_input_fd, in_type,
-					con->name, caller);
+		rc_in = _set_fd_polling(con, in, &con->polling_input_fd,
+					in_type, con->name, caller);
 	} else {
 		if (has_in)
-			rc_in = _set_fd_polling(in, &con->polling_input_fd,
+			rc_in = _set_fd_polling(con, in, &con->polling_input_fd,
 						in_type, con->name, caller);
 		if (has_out)
-			rc_out = _set_fd_polling(out, &con->polling_output_fd,
+			rc_out = _set_fd_polling(con, out,
+						 &con->polling_output_fd,
 						 out_type, con->name, caller);
 	}
 
@@ -2193,28 +2120,68 @@ extern void con_set_polling(conmgr_fd_t *con, pollctl_fd_type_t type,
 	if (rc_out)
 		_on_change_polling_rc(con, rc_out, con->polling_output_fd,
 				      out_type, false, caller);
+}
 
-	/*
-	 * Because EPOLLET is used, POLLIN/POLLOUT events may have already been
-	 * triggered and consumed when a previous poll setting was used.
-	 *
-	 * Set FLAG_CAN_* optimistically on the not-monitored -> monitored
-	 * transition. If FLAG_CAN_READ/FLAG_CAN_WRITE is wrong, the connection
-	 * will hit a single EWOULDBLOCK/EAGAIN from read()/writev(), then wait
-	 * for another event on the fd.
-	 */
-	if (!con_flag(con, FLAG_IS_CONNECTED))
-		return;
+/* Hangups are advisory: read() or writev() verifies the EOF */
+#define POLL_IN_FLAGS (POLL_FLAG_IN | POLL_FLAG_RD_HUP | POLL_FLAG_HUP)
+#define POLL_OUT_FLAGS (POLL_FLAG_OUT | POLL_FLAG_HUP)
 
-	if (!pollctl_fd_type_is_read(old_in) &&
-	    pollctl_fd_type_is_read(con->polling_input_fd))
-		con_set_flag(con, FLAG_CAN_READ);
-	if (!pollctl_fd_type_is_write(old_in) &&
-	    pollctl_fd_type_is_write(con->polling_input_fd))
-		con_set_flag(con, FLAG_CAN_WRITE);
-	if (!pollctl_fd_type_is_write(old_out) &&
-	    pollctl_fd_type_is_write(con->polling_output_fd))
-		con_set_flag(con, FLAG_CAN_WRITE);
+extern bool con_can_read(conmgr_fd_t *con)
+{
+	return (con->polled_input & POLL_IN_FLAGS);
+}
+
+/* A shared fd hangup in polled_input must also trigger writev() */
+static bool _is_shared_hangup(conmgr_fd_t *con)
+{
+	return ((con->input_fd == con->output_fd) &&
+		(con->polled_input & POLL_FLAG_HUP));
+}
+
+extern bool con_can_write(conmgr_fd_t *con)
+{
+	return ((con->polled_output & POLL_OUT_FLAGS) ||
+		_is_shared_hangup(con));
+}
+
+extern bool con_is_output_pipe(conmgr_fd_t *con)
+{
+	return (con_flag(con, FLAG_IS_OUTPUT_FIFO) && (con->output_fd >= 0) &&
+		(con->output_fd != con->input_fd));
+}
+
+extern void con_set_can_read(conmgr_fd_t *con, bool set, const char *caller)
+{
+	/* Keep a hangup as epoll reports it only once */
+	if (set)
+		con->polled_input |= POLL_FLAG_IN;
+	else
+		con->polled_input &= ~(POLL_FLAG_IN | POLL_FLAG_RD_HUP);
+
+	if (!set)
+		pollctl_clear_events(caller);
+
+	EVENT_SIGNAL(&mgr.watch_sleep);
+}
+
+extern void con_set_can_write(conmgr_fd_t *con, bool set, const char *caller)
+{
+	if (set) {
+		con->polled_output |= POLL_FLAG_OUT;
+	} else {
+		con->polled_output &= ~POLL_OUT_FLAGS;
+
+		/* Keep a shared hangup only to trigger read() of input_fd */
+		if (_is_shared_hangup(con)) {
+			con->polled_input &= ~POLL_FLAG_HUP;
+			con->polled_input |= POLL_FLAG_RD_HUP;
+		}
+	}
+
+	/* Force a wake up of polling */
+	con_set_polling(con, PCTL_TYPE_NONE, caller);
+
+	EVENT_SIGNAL(&mgr.watch_sleep);
 }
 
 extern void on_extract(conmgr_callback_args_t conmgr_args, void *arg)
@@ -2318,8 +2285,7 @@ extern void on_extract(conmgr_callback_args_t conmgr_args, void *arg)
 	/* clear all polling states */
 	con_set_flag(con, FLAG_READ_EOF);
 	con_set_flag(con, FLAG_WRITE_EOF);
-	con_unset_flag(con, FLAG_CAN_READ);
-	con_unset_flag(con, FLAG_CAN_WRITE);
+	con_set_can_write(con, false, __func__);
 	con_unset_flag(con, FLAG_ON_DATA_TRIED);
 
 	/* Remove extraction state from connection */
@@ -2780,14 +2746,6 @@ extern int conmgr_con_set_events(conmgr_fd_ref_t *ref,
 	return SLURM_SUCCESS;
 }
 
-#define MAGIC_LIST_BUFFER_STATS 0x4aa19f2f
-
-typedef struct {
-	int magic; /* MAGIC_LIST_BUFFER_STATS */
-	int size; /* total number of bytes in list of buffers */
-	int offset; /* total of offsets in each buffer */
-} list_buffer_stats_t;
-
 static int _foreach_count_buffer(void *x, void *arg)
 {
 	buf_t *buf = x;
@@ -2949,13 +2907,12 @@ extern int conmgr_con_set_timeouts(conmgr_fd_ref_t *ref,
 	if (timeouts) {
 		_check_timeouts(timeouts);
 
-		log_flag(CONMGR, "%s->%s: [%s] changing connection timeouts read=%s write=%s connect=%s quiesce=%s write_complete=%s",
+		log_flag(CONMGR, "%s->%s: [%s] changing connection timeouts read=%s write=%s connect=%s quiesce=%s",
 			 caller, __func__, con->name,
 			 TIMESPEC_STR(timeouts->read, false),
 			 TIMESPEC_STR(timeouts->write, false),
 			 TIMESPEC_STR(timeouts->connect, false),
-			 TIMESPEC_STR(timeouts->quiesce, false),
-			 TIMESPEC_STR(timeouts->write_complete, false));
+			 TIMESPEC_STR(timeouts->quiesce, false));
 
 		con->timeouts = timeouts;
 	} else {

@@ -36,11 +36,19 @@
 #ifndef _CONMGR_POLLING_H
 #define _CONMGR_POLLING_H
 
-#include <stdbool.h>
-#include <stdint.h>
+#include "src/common/probes.h"
 
-/* typedef for the type of events returned by epoll */
-typedef uint32_t pollctl_events_t;
+#include "src/conmgr/conmgr.h"
+
+/* Events that poll() has reported for a single file descriptor */
+typedef enum {
+	POLL_FLAG_NONE = 0,
+	POLL_FLAG_IN = SLURM_BIT(0),
+	POLL_FLAG_OUT = SLURM_BIT(1),
+	POLL_FLAG_ERR = SLURM_BIT(2),
+	POLL_FLAG_RD_HUP = SLURM_BIT(3),
+	POLL_FLAG_HUP = SLURM_BIT(4),
+} poll_flags_t;
 
 typedef enum {
 	POLL_MODE_INVALID = 0,
@@ -49,20 +57,42 @@ typedef enum {
 	POLL_MODE_INVALID_MAX,
 } poll_mode_t;
 
-/* If events indicate connection is ready for READ operation */
-extern bool pollctl_events_can_read(pollctl_events_t events);
-/* If events indicate connection is ready for WRITE operation */
-extern bool pollctl_events_can_write(pollctl_events_t events);
-/* If events indicate connection has active ERROR state */
-extern bool pollctl_events_has_error(pollctl_events_t events);
-/* If events indicate connection has received HANGUP notification */
-extern bool pollctl_events_has_hangup(pollctl_events_t events);
+/* Bytes needed for pollctl_flags_to_string() to print every flag */
+#define POLL_FLAGS_STR_BYTES 128
+
+/*
+ * Convert poll flags to string
+ * IN flags - poll flags to convert
+ * IN str - buffer to populate with string
+ * IN bytes - size of str buffer
+ * RET pointer to str or "INVALID" if buffer was too small
+ */
+extern char *pollctl_flags_to_string(const poll_flags_t flags, char *str,
+				     size_t bytes);
 
 /*
  * Create new polling controller.
  * IN max_connections - Max connections same as mgr.max_connections
  */
 extern void pollctl_init(const int max_connections);
+
+/*
+ * Start polling
+ * NOTE: Caller must call workerpool_init() first.
+ */
+extern void pollctl_run(void);
+
+/*
+ * Stop polling and wait until poller has returned
+ * pollctl_run() will not start polling again until pollctl_unquiesce().
+ * NOTE: Caller must not hold mgr.mutex lock.
+ */
+extern void pollctl_quiesce(void);
+
+/*
+ * Start polling again after pollctl_quiesce()
+ */
+extern void pollctl_unquiesce(void);
 
 /*
  * Release memory and resources of polling controller
@@ -88,92 +118,54 @@ typedef enum {
 extern const char *pollctl_type_to_string(pollctl_fd_type_t type);
 
 /*
- * Whether a polling type monitors the fd for read readiness.
- * IN type - polling type to inspect
- * RET true if poll() will deliver readable events for this type
- */
-extern bool pollctl_fd_type_is_read(pollctl_fd_type_t type);
-
-/*
- * Whether a polling type monitors the fd for write readiness.
- * IN type - polling type to inspect
- * RET true if poll() will deliver writeable events for this type
- */
-extern bool pollctl_fd_type_is_write(pollctl_fd_type_t type);
-
-/*
  * Add new connection to monitor via poll()
+ * NOTE: Caller must hold mgr.mutex lock.
+ * IN con - connection that owns fd (or NULL)
  * IN fd - file descriptor to start polling
  * IN type - type of file descriptor
  * IN con_name - connection name for logging
  * IN caller - __func__ from caller
  * RET SLURM_SUCCESS or error
  */
-extern int pollctl_link_fd(int fd, pollctl_fd_type_t type, const char *con_name,
-			   const char *caller);
+extern int pollctl_link_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
+			   const char *con_name, const char *caller);
 
 /*
  * Update existing connection type of monitoring via poll()
+ * NOTE: Caller must hold mgr.mutex lock.
+ * IN con - connection that owns fd (or NULL)
  * IN fd - file descriptor to start polling
  * IN type - type of file descriptor
  * IN con_name - connection name for logging
  * IN caller - __func__ from caller
  * RET SLURM_SUCCESS or error
  */
-extern int pollctl_relink_fd(int fd, pollctl_fd_type_t type,
+extern int pollctl_relink_fd(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
 			     const char *con_name, const char *caller);
 
 /*
  * Remove connection from monitoring via poll()
+ * NOTE: Caller must hold mgr.mutex lock.
+ * IN con - connection that owns fd (or NULL)
  * IN fd - file descriptor to stop polling
  * IN con_name - connection name for logging
  * IN caller - __func__ from caller
  * RET SLURM_SUCCESS or error
  */
-extern int pollctl_unlink_fd(int fd, const char *con_name, const char *caller);
+extern int pollctl_unlink_fd(conmgr_fd_t *con, int fd, const char *con_name,
+			     const char *caller);
+
+/* Poll again for events cleared from polled_input */
+extern void pollctl_clear_events(const char *caller);
 
 /*
- * Run poll() against array of file descriptors
- * WARNING: will lock and unlock mgr.mutex during execution
- * IN caller - __func__ from caller
- * RET SLURM_SUCCESS or error
+ * Probe active polling controller
+ * NOTE: Caller must not hold mgr.mutex lock.
+ * IN log - probe log for verbose status or NULL
+ * IN arg - ignored
+ * RET status of polling controller
  */
-extern int pollctl_poll(const char *caller);
-
-/*
- * Callback function prototype for walking all events
- * IN fd - file descriptor that had events
- * IN events - EPOLL* events from epoll_wait()
- * IN arg - arbitrary pointer handed to pollctl_for_each_event
- * RET SLURM_SUCCESS or error to stop for each loop
- */
-typedef int (*pollctl_event_func_t)(int fd, pollctl_events_t events, void *arg);
-
-/*
- * Walk every event and call func(arg)
- * Designed to be called after pollctl_poll() with locks active as this function
- * will not block for a lock
- *
- * Warning: Must be called after pollctl_poll() before next call of
- *	pollctl_poll()
- *
- * IN func - function to call
- * IN arg - arbitrary pointer handed to func
- * IN func_name - XSTRINGIFY(func) for logging
- * IN caller - __func__ from caller
- * RET SLURM_SUCCESS or error (could be propagated from func)
- */
-extern int pollctl_for_each_event(pollctl_event_func_t func, void *arg,
-				  const char *func_name, const char *caller);
-
-/*
- * Send interrupt (via pipe()) to poll()
- * Note: Ignored if poll() is not running
- * WARNING: This is called while holding mgr.mutex. Do not wait in this
- * function.
- * IN caller - __func__ from caller
- */
-extern void pollctl_interrupt(const char *caller);
+extern probe_status_t pollctl_probe(probe_log_t *log, void *arg);
 
 /*
  * Change active polling mode
@@ -184,23 +176,22 @@ extern void pollctl_set_mode(poll_mode_t mode);
 
 typedef struct {
 	poll_mode_t mode;
-	bool (*events_can_read)(pollctl_events_t events);
-	bool (*events_can_write)(pollctl_events_t events);
-	bool (*events_has_error)(pollctl_events_t events);
-	bool (*events_has_hangup)(pollctl_events_t events);
 	void (*init)(const int max_connections);
-	void (*modify_max_connections)(const int max_connections);
+	void (*run)(void);
+	void (*quiesce)(void);
+	void (*unquiesce)(void);
 	void (*fini)(void);
 	const char *(*type_to_string)(pollctl_fd_type_t type);
-	int (*link_fd)(int fd, pollctl_fd_type_t type, const char *con_name,
-		       const char *caller);
-	int (*relink_fd)(int fd, pollctl_fd_type_t type, const char *con_name,
+	int (*link_fd)(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
+		       const char *con_name, const char *caller);
+	int (*relink_fd)(conmgr_fd_t *con, int fd, pollctl_fd_type_t type,
+			 const char *con_name, const char *caller);
+	int (*unlink_fd)(conmgr_fd_t *con, int fd, const char *con_name,
 			 const char *caller);
-	int (*unlink_fd)(int fd, const char *con_name, const char *caller);
-	int (*poll)(const char *caller);
-	int (*for_each_event)(pollctl_event_func_t func, void *arg,
-			      const char *func_name, const char *caller);
-	void (*interrupt)(const char *caller);
+	/* NULL when polling reports new events without being asked again */
+	void (*clear_events)(const char *caller);
+	/* Caller must not hold mgr.mutex */
+	probe_status_t (*probe)(probe_log_t *log);
 } poll_funcs_t;
 
 #endif /* _CONMGR_POLLING_H */

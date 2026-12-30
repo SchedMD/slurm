@@ -134,8 +134,8 @@ extern void read_input(conmgr_fd_t *con, buf_t *buf, const char *what)
 		return;
 	}
 
-	/* Reset poll()ed status on the input */
-	con_unset_flag(con, FLAG_CAN_READ);
+	/* Clear before read() so input arriving during read() is polled */
+	con_set_can_read(con, false, __func__);
 
 	input_fd = con->input_fd;
 	mss = con->mss;
@@ -181,6 +181,9 @@ extern void read_input(conmgr_fd_t *con, buf_t *buf, const char *what)
 	/* Always update read timestamp on read() success */
 	con->last_read = timespec_now();
 
+	/* Only new input or EOF can change what on_data() returns */
+	con_unset_flag(con, FLAG_ON_DATA_TRIED);
+
 	if (read_c == 0) {
 		log_flag(NET, "%s: [%s] read EOF with %u bytes to process already in %s",
 			 __func__, con->name, get_buf_offset(buf), what);
@@ -196,6 +199,9 @@ extern void read_input(conmgr_fd_t *con, buf_t *buf, const char *what)
 			     read_c, "%s: [%s] read", __func__, con->name);
 
 		set_buf_offset(buf, (get_buf_offset(buf) + read_c));
+
+		/* Read again after on_data() until read() would block */
+		con_set_can_read(con, true, __func__);
 	}
 
 	slurm_mutex_unlock(&mgr.mutex);
@@ -304,7 +310,8 @@ extern void write_output(conmgr_fd_t *con, const int out_count, list_t *out)
 			log_flag(NET, "%s: [%s] retry write: %m",
 				 __func__, con->name);
 			slurm_mutex_lock(&mgr.mutex);
-			con_unset_flag(con, FLAG_CAN_WRITE);
+			con_set_can_write(con, false, __func__);
+			con_set_flag(con, FLAG_WRITE_TRIED);
 			slurm_mutex_unlock(&mgr.mutex);
 		} else {
 			int write_errno = errno;
@@ -316,22 +323,32 @@ extern void write_output(conmgr_fd_t *con, const int out_count, list_t *out)
 			list_flush(out);
 			slurm_mutex_lock(&mgr.mutex);
 			con_set_status_code(con, write_errno);
-			close_con(true, con);
+			/* A closed pipe only ends the output */
+			if ((write_errno != EPIPE) || !con_is_output_pipe(con))
+				close_con(true, con);
 			close_con_output(true, con);
 			slurm_mutex_unlock(&mgr.mutex);
 		}
 	} else if (args.wrote == 0) {
 		log_flag(NET, "%s: [%s] wrote 0 bytes", __func__, con->name);
 	} else {
+		int completed = 0;
+
 		log_flag(NET, "%s: [%s] wrote %zd bytes",
 			 __func__, con->name, args.wrote);
 
 		args.index = 0;
-		(void) list_delete_all(out, _foreach_writev_flush_bytes,
-				       &args);
+		completed = list_delete_all(out, _foreach_writev_flush_bytes,
+					    &args);
 		xassert(!args.wrote);
 
 		con->last_write = timespec_now();
+
+		if (completed < out_count) {
+			slurm_mutex_lock(&mgr.mutex);
+			con_set_flag(con, FLAG_WRITE_TRIED);
+			slurm_mutex_unlock(&mgr.mutex);
+		}
 	}
 
 	if (args.iov != iov_stack)
@@ -555,6 +572,15 @@ static buf_t *_buf_clone(const void *buffer, const size_t bytes)
 static int _append_output(conmgr_fd_t *con, buf_t *buf)
 {
 	xassert(con->magic == MAGIC_CON_MGR_FD);
+
+	/* con->out is never sent or freed after the output closed */
+	if (con_flag(con, FLAG_WRITE_EOF)) {
+		log_flag(NET, "%s: [%s] dropping write of %u bytes to closed output",
+			 __func__, con->name, size_buf(buf));
+		FREE_NULL_BUFFER(buf);
+		EVENT_SIGNAL(&mgr.watch_sleep);
+		return SLURM_SUCCESS;
+	}
 
 	log_flag(NET, "%s: [%s] write of %u bytes queued",
 		 __func__, con->name, get_buf_offset(buf));

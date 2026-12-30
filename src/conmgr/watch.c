@@ -48,7 +48,6 @@
 #include "src/common/fd.h"
 #include "src/common/list.h"
 #include "src/common/macros.h"
-#include "src/common/net.h"
 #include "src/common/read_config.h"
 #include "src/common/run_in_daemon.h"
 #include "src/common/slurm_time.h"
@@ -79,6 +78,7 @@ typedef struct {
 } handle_connection_args_t;
 
 static void _listen_accept(conmgr_callback_args_t conmgr_args, void *arg);
+static bool _handle_connection_read(conmgr_fd_t *con);
 
 static handle_connection_args_t *_set_time(handle_connection_args_t *args)
 {
@@ -181,106 +181,6 @@ static void _on_listener_finish_wrapper(conmgr_callback_args_t conmgr_args,
 	slurm_mutex_unlock(&mgr.mutex);
 }
 
-static void _on_write_complete_work(conmgr_callback_args_t conmgr_args,
-				    void *arg)
-{
-	conmgr_fd_t *con = conmgr_args.con;
-
-	slurm_mutex_lock(&mgr.mutex);
-
-	if (list_is_empty(con->write_complete_work)) {
-		slurm_mutex_unlock(&mgr.mutex);
-
-		log_flag(CONMGR, "%s: [%s] skipping with 0 write complete work pending",
-			 __func__, con->name);
-		return;
-	}
-
-	if ((con->polling_output_fd != PCTL_TYPE_UNSUPPORTED) &&
-	    !con_flag(con, FLAG_WRITE_EOF) && !con_flag(con, FLAG_CAN_WRITE)) {
-		slurm_mutex_unlock(&mgr.mutex);
-
-		/*
-		 * if FLAG_CAN_WRITE is not set, then kernel is telling us that
-		 * the outgoing buffer hasn't been flushed yet
-		 */
-		log_flag(CONMGR, "%s: [%s] waiting for FLAG_CAN_WRITE",
-			 __func__, con->name);
-		return;
-	}
-
-	if (!con_flag(con, FLAG_WRITE_EOF) &&
-	    con_flag(con, FLAG_CAN_QUERY_OUTPUT_BUFFER)) {
-		int rc = EINVAL;
-		int bytes = -1;
-		int output_fd = con->output_fd;
-
-		xassert(output_fd >= 0);
-
-		slurm_mutex_unlock(&mgr.mutex);
-
-		rc = fd_get_buffered_output_bytes(output_fd, &bytes, con->name);
-
-		slurm_mutex_lock(&mgr.mutex);
-
-		if (rc) {
-			log_flag(CONMGR, "%s: [%s] unable to query output_fd[%d] outgoing buffer remaining: %s. Queuing pending %u write complete work",
-				 __func__, con->name, output_fd,
-				 slurm_strerror(rc),
-				 list_count(con->write_complete_work));
-
-			con_unset_flag(con, FLAG_CAN_QUERY_OUTPUT_BUFFER);
-		} else if (bytes > 0) {
-			log_flag(CONMGR, "%s: [%s] output_fd[%d] has %d bytes in outgoing buffer remaining. Retrying in %s",
-				 __func__, con->name, output_fd, bytes,
-				 TIMESPEC_STR(con->timeouts->write_complete,
-					      false));
-
-			/* Turn off Nagle while we wait for buffer to flush */
-			if (con_flag(con, FLAG_IS_SOCKET) &&
-			    !con_flag(con, FLAG_TCP_NODELAY)) {
-				slurm_mutex_unlock(&mgr.mutex);
-				(void) net_set_nodelay(output_fd, true,
-						       con->name);
-				slurm_mutex_lock(&mgr.mutex);
-			}
-
-			add_work_con_delayed_fifo(true, con,
-						  _on_write_complete_work, NULL,
-						  con->timeouts->write_complete
-							  .tv_sec,
-						  con->timeouts->write_complete
-							  .tv_nsec);
-			slurm_mutex_unlock(&mgr.mutex);
-			return;
-		} else {
-			xassert(!bytes);
-
-			/* Turn back on Nagle every time in case it got set */
-			if (con_flag(con, FLAG_IS_SOCKET) &&
-			    !con_flag(con, FLAG_TCP_NODELAY)) {
-				slurm_mutex_unlock(&mgr.mutex);
-				(void) net_set_nodelay(output_fd, false,
-						       con->name);
-				slurm_mutex_lock(&mgr.mutex);
-			}
-
-			log_flag(CONMGR, "%s: [%s] output_fd[%d] has 0 bytes in outgoing buffer remaining. Queuing pending %u write complete work",
-				 __func__, con->name, output_fd,
-				 list_count(con->write_complete_work));
-		}
-	} else {
-		log_flag(CONMGR, "%s: [%s] queuing pending %u write complete work",
-			 __func__, con->name,
-			 list_count(con->write_complete_work));
-	}
-
-	list_transfer(con->work, con->write_complete_work);
-
-	EVENT_SIGNAL(&mgr.watch_sleep);
-	slurm_mutex_unlock(&mgr.mutex);
-}
-
 static void _update_mss(conmgr_callback_args_t conmgr_args, void *arg)
 {
 	conmgr_fd_t *con = conmgr_args.con;
@@ -310,7 +210,8 @@ static void _close_output_fd(conmgr_callback_args_t conmgr_args, void *arg)
 	 * > fd is bound to a special file (e.g., a pipe, FIFO, or socket) which
 	 * > does not support synchronization.
 	 */
-	if (!con_flag(con, FLAG_IS_SOCKET) && !con_flag(con, FLAG_IS_FIFO) &&
+	if (!con_flag(con, FLAG_IS_SOCKET) &&
+	    !con_flag(con, (FLAG_IS_INPUT_FIFO | FLAG_IS_OUTPUT_FIFO)) &&
 	    !con_flag(con, FLAG_IS_CHR) && (output_fd >= 0)) {
 		do {
 			if (fsync(output_fd)) {
@@ -358,6 +259,9 @@ static void _on_close_output_fd(conmgr_fd_t *con)
 
 	con_set_flag(con, FLAG_WRITE_EOF);
 
+	/* output is closed so any hangup is stale */
+	con->polled_output &= ~POLL_FLAG_HUP;
+
 	/*
 	 * Shared fd: the queued _close_output_fd() owns the close. Close the
 	 * input half now, while input_fd == output_fd, so close_con() only
@@ -367,6 +271,15 @@ static void _on_close_output_fd(conmgr_fd_t *con)
 		close_con(true, con);
 
 	con->output_fd = -1;
+
+	/* Read all pending input once before on_hangup() */
+	if (con->events->on_hangup && !con_flag(con, FLAG_READ_EOF)) {
+		con_set_can_read(con, true, __func__);
+
+		/* Input after an extract request is for the new owner */
+		if (!con->on_extract.func)
+			(void) _handle_connection_read(con);
+	}
 }
 
 extern void close_con_output(bool locked, conmgr_fd_t *con)
@@ -603,41 +516,181 @@ extern void queue_on_quiesce(conmgr_fd_t *con)
 		 __func__, con->name);
 }
 
-static int _handle_connection_wait_write(conmgr_fd_t *con,
-					 handle_connection_args_t *args,
-					 list_t *out)
+static void _wrap_on_hangup(conmgr_callback_args_t conmgr_args, void *arg)
 {
-	/*
-	 * Only monitor for when connection is ready for writes
-	 * as there is no point reading until the write is
-	 * complete since it will be ignored.
-	 */
-	con_set_polling(con, PCTL_TYPE_WRITE_ONLY, __func__);
+	conmgr_fd_t *con = conmgr_args.con;
+	const conmgr_hangup_t hangup = (uint64_t) arg;
+	STRUCT_FIELD_TYPEOF(conmgr_events_t, on_hangup) callback = NULL;
+	void *con_arg = NULL;
+	int rc = EINVAL;
+
+	slurm_mutex_lock(&mgr.mutex);
+	/* Connection may have changed since this work was queued */
+	if (!con_flag(con, FLAG_CLOSE_REQUESTED)) {
+		callback = con->events->on_hangup;
+		con_arg = con->arg;
+	}
+	slurm_mutex_unlock(&mgr.mutex);
+
+	if (!callback || !(rc = callback(conmgr_args, hangup, con_arg)))
+		return;
+
+	log_flag(CONMGR, "%s: [%s] closing due to on_hangup() failure: %s",
+		 __func__, con->name, slurm_strerror(rc));
+
+	slurm_mutex_lock(&mgr.mutex);
+	con_set_status_code(con, rc);
+	close_con(true, con);
+	slurm_mutex_unlock(&mgr.mutex);
+}
+
+/*
+ * Queue on_hangup() if input or output reached EOF since last call
+ * NOTE: caller must hold mgr->mutex lock
+ * RET true if on_hangup() was queued
+ */
+static bool _handle_connection_hangup(conmgr_fd_t *con)
+{
+	const bool read_hangup = (con_flag(con, FLAG_WAIT_ON_READ_HANGUP) &&
+				  con_flag(con, FLAG_READ_EOF));
+	const bool write_hangup = (con_flag(con, FLAG_WAIT_ON_WRITE_HANGUP) &&
+				   con_flag(con, FLAG_WRITE_EOF));
+	conmgr_hangup_t hangup = CONMGR_HANGUP_BOTH;
+
+	if (!read_hangup && !write_hangup)
+		return false;
+
+	/* Keep waiting until on_connection() is done */
+	if (!con->arg)
+		return false;
+
+	if (read_hangup)
+		con_unset_flag(con, FLAG_WAIT_ON_READ_HANGUP);
+	if (write_hangup)
+		con_unset_flag(con, FLAG_WAIT_ON_WRITE_HANGUP);
+
+	/* Any error or local close already requested the close */
+	if (!con->events->on_hangup || con_flag(con, FLAG_CLOSE_REQUESTED))
+		return false;
+
+	if (!con_flag(con, FLAG_READ_EOF))
+		hangup = CONMGR_HANGUP_OUTPUT;
+	else if (!con_flag(con, FLAG_WRITE_EOF))
+		hangup = CONMGR_HANGUP_INPUT;
+
+	log_flag(CONMGR, "%s: [%s] queuing up on_hangup()",
+		 __func__, con->name);
+	add_work_con_fifo(true, con, _wrap_on_hangup,
+			  ((void *) (uint64_t) hangup));
+	return true;
+}
+
+static bool _is_decrypt_pending(conmgr_fd_t *con, const bool is_tls)
+{
+	return (is_tls && !con_flag(con, FLAG_ON_DATA_TRIED) &&
+		!con_flag(con, FLAG_TLS_WAIT_ON_CLOSE) &&
+		con_flag(con, FLAG_IS_TLS_CONNECTED) && con->tls_in &&
+		get_buf_offset(con->tls_in));
+}
+
+static bool _is_negotiate_pending(conmgr_fd_t *con, const bool is_tls)
+{
+	return (is_tls && !con_flag(con, FLAG_IS_TLS_CONNECTED) &&
+		!con_flag(con, FLAG_ON_DATA_TRIED) &&
+		!con_flag(con, FLAG_READ_EOF) &&
+		!con_flag(con, FLAG_WRITE_EOF));
+}
+
+/*
+ * con->in may hold raw TLS records if an EOF flag was set before
+ * tls_create() moved them to con->tls_in. Never pass those to on_data().
+ */
+static bool _is_on_data_pending(conmgr_fd_t *con, const bool is_tls)
+{
+	return (get_buf_offset(con->in) && !con_flag(con, FLAG_ON_DATA_TRIED) &&
+		(!is_tls || con_flag(con, FLAG_IS_TLS_CONNECTED)) &&
+		!con_flag(con, FLAG_IS_TLS_SHUTTING_DOWN) &&
+		!con_flag(con, FLAG_INITIATE_TLS_SHUTDOWN));
+}
+
+/*
+ * Queue read of input_fd if it is ready to be read.
+ * RET true if read was queued
+ */
+static bool _handle_connection_read(conmgr_fd_t *con)
+{
+	if (con_flag(con, FLAG_READ_EOF) ||
+	    (!con_can_read(con) &&
+	     (con->polling_input_fd != PCTL_TYPE_UNSUPPORTED)))
+		return false;
+
+	if (con->tls_in) {
+		log_flag(CONMGR, "%s: [%s] queuing TLS read", __func__,
+			 con->name);
+		add_work_con_fifo(true, con, tls_handle_read, con);
+	} else {
+		log_flag(CONMGR, "%s: [%s] queuing read", __func__, con->name);
+		add_work_con_fifo(true, con, handle_read, con);
+	}
+
+	return true;
+}
+
+/*
+ * Wait until output_fd is ready for writes or the write timeout expires
+ * RET true if output_fd is not ready or false if the writes can be queued
+ */
+static bool _handle_connection_wait_write(conmgr_fd_t *con,
+					  handle_connection_args_t *args,
+					  list_t *out)
+{
+	if (con_can_write(con) ||
+	    (con->polling_output_fd == PCTL_TYPE_UNSUPPORTED))
+		return false;
+
+	/* The peer may wait for us to read before it reads our output */
+	con_set_polling(con, PCTL_TYPE_READ_WRITE, __func__);
 
 	if (_handle_time_limit(args, con->last_write, con->timeouts->write,
 			       "write", con->name, __func__)) {
 		_on_write_timeout(args, con);
-		return 0;
+		return true;
 	}
 
 	/* must wait until poll allows write of this socket */
 	log_flag(CONMGR, "%s: [%s] waiting for %u writes",
 		 __func__, con->name, list_count(out));
 
-	return 0;
+	return true;
 }
 
-static int _handle_connection_write(conmgr_fd_t *con,
-				    handle_connection_args_t *args)
+/*
+ * Queue write complete work once all pending writes are complete
+ * RET true if work was queued or false if waiting for pending writes
+ */
+static bool _handle_connection_write_complete_work(conmgr_fd_t *con,
+						   const bool is_tls)
 {
-	if (!con_flag(con, FLAG_CAN_WRITE) &&
-	    (con->polling_output_fd != PCTL_TYPE_UNSUPPORTED))
-		return _handle_connection_wait_write(con, args, con->out);
+	const int count = list_count(con->write_complete_work);
 
-	log_flag(CONMGR, "%s: [%s] %u pending writes",
-		 __func__, con->name, list_count(con->out));
-	add_work_con_fifo(true, con, handle_write, con);
-	return 0;
+	xassert(!con_flag(con, FLAG_TLS_FINGERPRINT));
+	xassert(!is_tls || con_flag(con, FLAG_IS_TLS_CONNECTED));
+
+	if (!con_flag(con, FLAG_WRITE_EOF) &&
+	    (!list_is_empty(con->out) ||
+	     (con->tls_out && !list_is_empty(con->tls_out)))) {
+		log_flag(CONMGR, "%s: [%s] deferring %d write_complete work until pending writes are complete",
+			 __func__, con->name, count);
+		return false;
+	}
+
+	log_flag(CONMGR, "%s: [%s] queuing %d write_complete work",
+		 __func__, con->name, count);
+
+	list_transfer(con->work, con->write_complete_work);
+
+	EVENT_SIGNAL(&mgr.watch_sleep);
+	return true;
 }
 
 /* True when ready to queue up on_extract() */
@@ -708,6 +761,17 @@ static int _handle_listener(conmgr_fd_t *con, handle_connection_args_t *args)
 	xassert(con->output_fd == -1);
 	xassert(con_flag(con, FLAG_WRITE_EOF));
 	xassert(list_is_empty(con->write_complete_work));
+
+	/* Listeners never have data to read so handle hangup at once */
+	if (con->polled_input & POLL_FLAG_HUP) {
+		if (!con_flag(con, FLAG_READ_EOF)) {
+			log_flag(CONMGR, "%s: [%s] listener input_fd:%d hangup",
+				 __func__, con->name, con->input_fd);
+			con_set_flag(con, FLAG_READ_EOF);
+		}
+
+		con->polled_input &= ~POLL_FLAG_HUP;
+	}
 
 	/* connection may have a running thread, do nothing */
 	if (con_flag(con, FLAG_WORK_ACTIVE)) {
@@ -785,10 +849,10 @@ static int _handle_listener(conmgr_fd_t *con, handle_connection_args_t *args)
 	}
 
 	/* check if there is new connection waiting */
-	if (!con_flag(con, FLAG_READ_EOF) && con_flag(con, FLAG_CAN_READ)) {
+	if (!con_flag(con, FLAG_READ_EOF) && con_can_read(con)) {
 		/* disable polling until _listen_accept() completes */
-		con_set_polling(con, PCTL_TYPE_CONNECTED, __func__);
-		con_unset_flag(con, FLAG_CAN_READ);
+		con_set_can_read(con, false, __func__);
+		con_set_polling(con, PCTL_TYPE_NONE, __func__);
 
 		if (mgr_is_accept_deferred()) {
 			warning_in_daemon(
@@ -912,6 +976,56 @@ static void _check_on_quiesce_flags(const conmgr_fd_t *con)
 }
 
 /*
+ * Close connection due to poll error
+ *
+ * Note: Removal of fd from poll() will already be handled before calling this
+ * Note: Caller must lock mgr.mutex
+ * IN con - connection that owns fd that had error
+ * IN fd - file descriptor that had an error (probably from poll)
+ */
+static void _close_on_poll_error(conmgr_fd_t *con, int fd)
+{
+	if (con_flag(con, FLAG_IS_SOCKET)) {
+		/* Ask kernel for socket error */
+		int rc = SLURM_ERROR, err = SLURM_ERROR;
+
+		if ((rc = fd_get_socket_error(fd, &err))) {
+			error("%s: [%s] error while getting socket error: %s",
+			      __func__, con->name, slurm_strerror(rc));
+		} else if (err == EPIPE) {
+			/*
+			 * EPIPE here is not separately actionable. It is
+			 * usually a delayed error: a prior write() already
+			 * returned success and the kernel is only reporting
+			 * afterwards that the peer had closed. An RST that
+			 * arrives after the peer's FIN can also set EPIPE
+			 * without any local write. The connection is being
+			 * closed either way and the status code below carries
+			 * the condition to the callbacks, so this does not
+			 * warrant error(). A write that actually fails, and
+			 * therefore drops queued output, is still reported by
+			 * write_output().
+			 */
+			err = SLURM_COMMUNICATIONS_DELAYED_ERROR;
+			log_flag(CONMGR, "%s: [%s] socket error encountered while polling: %s",
+				 __func__, con->name, slurm_strerror(err));
+		} else if (err) {
+			error("%s: [%s] socket error encountered while polling: %s",
+			      __func__, con->name, slurm_strerror(err));
+		}
+
+		con_set_status_code(con, (rc ? rc : err));
+	}
+
+	/*
+	 * Socket must not continue to be considered valid to avoid a
+	 * infinite calls to poll() which will immediately fail. Close
+	 * the relevant file descriptor and remove from connection.
+	 */
+	close_con(true, con);
+}
+
+/*
  * handle connection states and apply actions required.
  * mgr mutex must be locked.
  *
@@ -926,6 +1040,8 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		.magic = MAGIC_HANDLE_CONNECTION,
 	};
 	char flags_str[CON_FLAGS_STR_BYTES];
+	char polled_in_str[POLL_FLAGS_STR_BYTES];
+	char polled_out_str[POLL_FLAGS_STR_BYTES];
 
 	if (!args) {
 		/*
@@ -936,6 +1052,64 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 	}
 
 	_check_on_quiesce_flags(con);
+
+	/* A closed pipe is polled as an error but only write() can fail */
+	if ((con->polled_output & POLL_FLAG_ERR) && con_is_output_pipe(con))
+		con->polled_output = POLL_FLAG_HUP;
+
+	if ((con->polled_input | con->polled_output) & POLL_FLAG_ERR) {
+		const int input_fd = con->input_fd, output_fd = con->output_fd;
+		const bool input_err = (con->polled_input & POLL_FLAG_ERR);
+		const bool output_err = (con->polled_output & POLL_FLAG_ERR);
+		bool closed = false;
+
+		/* Active work may use the fds or buffers without mgr.mutex */
+		if (con_flag(con, FLAG_WORK_ACTIVE)) {
+			log_flag(CONMGR, "%s: [%s] deferring close on poll error until active work is complete",
+				 __func__, con->name);
+			return 0;
+		}
+
+		/* Any other event recorded for an fd with an error is stale */
+		if (input_err || (output_err && (output_fd == input_fd)))
+			con->polled_input = POLL_FLAG_NONE;
+		if (output_err || (input_err && (output_fd == input_fd)))
+			con->polled_output = POLL_FLAG_NONE;
+
+		if (input_err && (input_fd >= 0)) {
+			_close_on_poll_error(con, input_fd);
+			closed = true;
+		}
+
+		/* Avoid handling the same fd twice */
+		if (output_err && (output_fd >= 0) &&
+		    (!input_err || (output_fd != input_fd))) {
+			_close_on_poll_error(con, output_fd);
+			closed = true;
+		}
+
+		/* close_con() only closes input */
+		if ((output_err || (input_err && (output_fd == input_fd))) &&
+		    !con_flag(con, FLAG_WRITE_EOF) && (output_fd >= 0)) {
+			log_flag(CONMGR, "%s: [%s] closing output after poll error of output_fd=%d",
+				 __func__, con->name, output_fd);
+			close_con_output(true, con);
+		}
+
+		if (closed)
+			return 0;
+	}
+
+	/* The read of input_fd confirms a hangup on a shared fd */
+	if ((con->polled_output & POLL_FLAG_HUP) &&
+	    !con_flag(con, FLAG_WORK_ACTIVE) &&
+	    !con_flag(con, FLAG_WRITE_EOF) && (con->output_fd >= 0) &&
+	    (con->output_fd != con->input_fd) && !con_is_output_pipe(con)) {
+		log_flag(CONMGR, "%s: [%s] closing output after hangup of output_fd=%d",
+			 __func__, con->name, con->output_fd);
+		close_con_output(true, con);
+		return 0;
+	}
 
 	if (con_flag(con, FLAG_IS_LISTEN))
 		return _handle_listener(con, args);
@@ -958,9 +1132,8 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 	} else if (con_flag(con, FLAG_IS_CONNECTED) ||
 		   con_flag(con, FLAG_TLS_WAIT_ON_CLOSE)) {
 		/* continue on to follow other checks */
-	} else if (!con_flag(con, FLAG_IS_SOCKET) ||
-		   con_flag(con, FLAG_CAN_READ) ||
-		   con_flag(con, FLAG_CAN_WRITE)) {
+	} else if (!con_flag(con, FLAG_IS_SOCKET) || con_can_read(con) ||
+		   con_can_write(con)) {
 		/*
 		 * Only sockets need special handling to know when they are
 		 * connected. Enqueue on_connect callback if defined.
@@ -995,8 +1168,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 	} else if (!con_flag(con, FLAG_READ_EOF) &&
 		   !con_flag(con, FLAG_WRITE_EOF) &&
 		   !con_flag(con, FLAG_CLOSE_REQUESTED)) {
-		xassert(!con_flag(con, FLAG_CAN_READ) &&
-			!con_flag(con, FLAG_CAN_WRITE));
+		xassert(!con_can_read(con) && !con_can_write(con));
 
 		/*
 		 * Need to wait for connection to establish or fail.
@@ -1071,24 +1243,29 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		 * but only after starting TLS if needed or connection already
 		 * closed
 		 */
+		con_set_polling(con, PCTL_TYPE_NONE, __func__);
 		con_set_flag(con, FLAG_WAIT_ON_EXTRACT);
 		add_work_con_fifo(true, con, on_extract, NULL);
 		return 0;
 	}
 
+	/* The peer may wait for us to read before it reads our output */
+	if (con_flag(con, FLAG_WRITE_TRIED) && !con->on_extract.func &&
+	    (con->polling_input_fd != PCTL_TYPE_UNSUPPORTED) &&
+	    _handle_connection_read(con))
+		return 0;
+
 	/* handle out going data */
 	if (!con_flag(con, FLAG_WRITE_EOF) && con->tls_out &&
 	    !list_is_empty(con->tls_out)) {
-		if (con_flag(con, FLAG_CAN_WRITE) ||
-		    (con->polling_output_fd == PCTL_TYPE_UNSUPPORTED)) {
-			log_flag(CONMGR, "%s: [%s] %u pending TLS writes",
-				 __func__, con->name, list_count(con->tls_out));
-			add_work_con_fifo(true, con, tls_handle_write, con);
+		if (_handle_connection_wait_write(con, args, con->tls_out))
 			return 0;
-		} else {
-			return _handle_connection_wait_write(con, args,
-							     con->tls_out);
-		}
+
+		log_flag(CONMGR, "%s: [%s] %u pending TLS writes",
+			 __func__, con->name, list_count(con->tls_out));
+		con_unset_flag(con, FLAG_WRITE_TRIED);
+		add_work_con_fifo(true, con, tls_handle_write, con);
+		return 0;
 	}
 
 	if (!con_flag(con, FLAG_WRITE_EOF) && !list_is_empty(con->out)) {
@@ -1106,94 +1283,38 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 					 list_count(con->out));
 			}
 		} else {
-			return _handle_connection_write(con, args);
+			if (_handle_connection_wait_write(con, args, con->out))
+				return 0;
+
+			log_flag(CONMGR, "%s: [%s] %u pending writes",
+				 __func__, con->name, list_count(con->out));
+			con_unset_flag(con, FLAG_WRITE_TRIED);
+			add_work_con_fifo(true, con, handle_write, con);
+			return 0;
 		}
 	}
 
-	if ((count = list_count(con->write_complete_work))) {
-		bool queue_work = false;
-
-		xassert(!con_flag(con, FLAG_TLS_FINGERPRINT));
-		xassert(!is_tls || con_flag(con, FLAG_IS_TLS_CONNECTED));
-
-		if (con_flag(con, FLAG_WRITE_EOF)) {
-			/* output_fd is already closed so no more write()s */
-			queue_work = true;
-		} else if (con->polling_output_fd == PCTL_TYPE_UNSUPPORTED) {
-			/* output_fd can't be polled for CAN_WRITE */
-			queue_work = true;
-		} else if ((con->polling_output_fd == PCTL_TYPE_NONE) &&
-			   con_flag(con, FLAG_CAN_WRITE)) {
-			/* poll() already marked connection as CAN_WRITE */
-			queue_work = true;
-		}
-
-		if (queue_work) {
-			log_flag(CONMGR, "%s: [%s] waiting for %u write_complete work",
-				 __func__, con->name, count);
-			add_work_con_fifo(true, con, _on_write_complete_work,
-					  NULL);
-		} else {
-			log_flag(CONMGR, "%s: [%s] waiting for FLAG_CAN_WRITE to queue %u write_complete work",
-				 __func__, con->name, count);
-
-			/*
-			 * Always unset FLAG_CAN_WRITE if we are not queuing up
-			 * _on_write_complete_work() as we want to trigger on
-			 * the next edge activation of FLAG_CAN_WRITE to avoid
-			 * wasting time calling ioctl(TIOCOUTQ) when nothing has
-			 * changed
-			 */
-			con_unset_flag(con, FLAG_CAN_WRITE);
-
-			/*
-			 * Existing polling either did not set FLAG_CAN_WRITE or
-			 * the polling type was not monitoring for
-			 * FLAG_CAN_WRITE. output_fd is still valid and we need
-			 * to change the polling to monitor outbound buffer
-			 * (indirectly) to queue up _on_write_complete_work() on
-			 * when FLAG_CAN_WRITE is set.
-			 */
-			con_set_polling(con, PCTL_TYPE_READ_WRITE, __func__);
-		}
-
+	if (!list_is_empty(con->write_complete_work) &&
+	    _handle_connection_write_complete_work(con, is_tls))
 		return 0;
-	}
 
-	/* read as much data as possible before processing */
-	if (!con_flag(con, FLAG_READ_EOF) &&
-	    (con_flag(con, FLAG_CAN_READ) ||
-	     (con->polling_input_fd == PCTL_TYPE_UNSUPPORTED))) {
-		/*
-		 * reset if data has already been tried if about to read
-		 * data
-		 */
-		con_unset_flag(con, FLAG_ON_DATA_TRIED);
-
-		if (con->tls_in) {
-			log_flag(CONMGR, "%s: [%s] queuing TLS read",
-				 __func__, con->name);
-			add_work_con_fifo(true, con, tls_handle_read, con);
-		} else {
-			log_flag(CONMGR, "%s: [%s] queuing read", __func__, con->name);
-			add_work_con_fifo(true, con, handle_read, con);
-		}
+	/* Process input already read before reading more */
+	if (!_is_decrypt_pending(con, is_tls) &&
+	    !_is_negotiate_pending(con, is_tls) &&
+	    !_is_on_data_pending(con, is_tls) &&
+	    ((con_flag(con, FLAG_WRITE_EOF) &&
+	      _handle_connection_hangup(con)) ||
+	     _handle_connection_read(con)))
 		return 0;
-	}
 
-	if (is_tls && !con_flag(con, FLAG_ON_DATA_TRIED) &&
-	    !con_flag(con, FLAG_TLS_WAIT_ON_CLOSE) &&
-	    con_flag(con, FLAG_IS_TLS_CONNECTED) && con->tls_in &&
-	    get_buf_offset(con->tls_in)) {
+	if (_is_decrypt_pending(con, is_tls)) {
 		log_flag(CONMGR, "%s: [%s] queuing TLS decrypt of %u bytes",
 			 __func__, con->name, get_buf_offset(con->tls_in));
 		add_work_con_fifo(true, con, tls_handle_decrypt, con);
 		return 0;
 	}
 
-	if (is_tls && !con_flag(con, FLAG_IS_TLS_CONNECTED) &&
-	    !con_flag(con, FLAG_ON_DATA_TRIED) &&
-	    !con_flag(con, FLAG_READ_EOF) && !con_flag(con, FLAG_WRITE_EOF)) {
+	if (_is_negotiate_pending(con, is_tls)) {
 		xassert(!con_flag(con, FLAG_TLS_FINGERPRINT));
 		xassert(!con_flag(con, FLAG_IS_TLS_SHUTTING_DOWN));
 
@@ -1242,17 +1363,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		return 0;
 	}
 
-	/*
-	 * Handle already read data.
-	 *
-	 * con->in may hold raw TLS records if an EOF flag was set before
-	 * tls_create() moved them to con->tls_in. Never pass those to
-	 * on_data().
-	 */
-	if (get_buf_offset(con->in) && !con_flag(con, FLAG_ON_DATA_TRIED) &&
-	    (!is_tls || con_flag(con, FLAG_IS_TLS_CONNECTED)) &&
-	    !con_flag(con, FLAG_IS_TLS_SHUTTING_DOWN) &&
-	    !con_flag(con, FLAG_INITIATE_TLS_SHUTDOWN)) {
+	if (_is_on_data_pending(con, is_tls)) {
 		if (con_flag(con, FLAG_TLS_FINGERPRINT)) {
 			log_flag(CONMGR, "%s: [%s] checking for fingerprint in %u bytes",
 				 __func__, con->name, get_buf_offset(con->in));
@@ -1265,6 +1376,9 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		}
 		return 0;
 	}
+
+	if (_handle_connection_hangup(con))
+		return 0;
 
 	if (!con_flag(con, FLAG_READ_EOF) || con->on_extract.func) {
 		xassert(con->input_fd != -1);
@@ -1281,7 +1395,7 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 			return 0;
 		}
 
-		log_flag(CONMGR, "%s: [%s] waiting for events: pending_read=%u pending_writes=%u pending_tls_read=%d pending_tls_writes=%d work=%d write_complete_work=%d extract=%s flags=%s",
+		log_flag(CONMGR, "%s: [%s] waiting for events: pending_read=%u pending_writes=%u pending_tls_read=%d pending_tls_writes=%d work=%d write_complete_work=%d extract=%s polling_input_fd=%s polling_output_fd=%s polled_input=%s polled_output=%s flags=%s",
 			 __func__, con->name, get_buf_offset(con->in),
 			 list_count(con->out),
 			 (con->tls_in ? get_buf_offset(con->tls_in) : -1),
@@ -1289,6 +1403,14 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 			 list_count(con->work),
 			 list_count(con->write_complete_work),
 			 con->on_extract.func_name,
+			 pollctl_type_to_string(con->polling_input_fd),
+			 pollctl_type_to_string(con->polling_output_fd),
+			 pollctl_flags_to_string(con->polled_input,
+						 polled_in_str,
+						 sizeof(polled_in_str)),
+			 pollctl_flags_to_string(con->polled_output,
+						 polled_out_str,
+						 sizeof(polled_out_str)),
 			 con_flags_print(con->flags, flags_str,
 					 sizeof(flags_str)));
 		return 0;
@@ -1350,6 +1472,9 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 			 __func__, con->name);
 
 		con_set_flag(con, FLAG_WAIT_ON_FINISH);
+		/* on_hangup() must not follow on_finish() */
+		con_unset_flag(con, (FLAG_WAIT_ON_READ_HANGUP |
+				     FLAG_WAIT_ON_WRITE_HANGUP));
 
 		/* notify caller of closing */
 		add_work_con_fifo(true, con, _on_finish_wrapper, con->arg);
@@ -1368,6 +1493,12 @@ static int _handle_connection(conmgr_fd_t *con, handle_connection_args_t *args)
 		 */
 		return 0;
 	}
+
+	/* epoll link holds a reference so con->refs would never reach 0 */
+	if ((con->output_fd >= 0) &&
+	    (con->polling_output_fd != PCTL_TYPE_NONE) &&
+	    (con->polling_output_fd != PCTL_TYPE_UNSUPPORTED))
+		con_set_polling(con, PCTL_TYPE_NONE, __func__);
 
 	xassert(con->refs < INT_MAX);
 	xassert(con->refs >= 0);
@@ -1615,145 +1746,6 @@ static void _inspect_connections(const bool shutdown, void *arg)
 	slurm_mutex_unlock(&mgr.mutex);
 }
 
-/* caller (or thread) must hold mgr.mutex lock */
-static int _handle_poll_event(int fd, pollctl_events_t events, void *arg)
-{
-	conmgr_fd_t *con = NULL;
-	con_flags_t old_flags;
-	char flags_str[CON_FLAGS_STR_BYTES];
-
-	xassert(fd >= 0);
-
-	if (!(con = con_find_by_fd(fd))) {
-		/* close_con() was called during poll() was running */
-		log_flag(CONMGR, "%s: Ignoring events for unknown fd:%d",
-			 __func__, fd);
-		return SLURM_SUCCESS;
-	}
-
-	/* record prior flags to know if something changed */
-	old_flags = con->flags;
-
-	con_unset_flag(con, FLAG_CAN_READ);
-	con_unset_flag(con, FLAG_CAN_WRITE);
-
-	if (pollctl_events_has_error(events)) {
-		con_close_on_poll_error(con, fd);
-		/* connection errored but not handling of the connection */
-		return SLURM_SUCCESS;
-	}
-
-	/*
-	 * Avoid poll()ing the connection until we handle the flags via
-	 * _handle_connection() to avoid the kernel thinking we successfully
-	 * received the new edge triggered events.
-	 */
-	con_set_polling(con, PCTL_TYPE_NONE, __func__);
-
-	if (con_flag(con, FLAG_IS_LISTEN)) {
-		/* Special handling for listening sockets */
-		if (pollctl_events_has_hangup(events)) {
-			log_flag(CONMGR, "%s: [%s] listener HANGUP",
-				 __func__, con->name);
-			con_set_flag(con, FLAG_READ_EOF);
-		} else if (pollctl_events_can_read(events)) {
-			con_set_flag(con, FLAG_CAN_READ);
-		} else {
-			fatal_abort("should never happen");
-		}
-
-		log_flag(CONMGR, "%s: [%s] listener fd=%u flags=%s",
-			 __func__, con->name, fd,
-			 con_flags_print(con->flags, flags_str,
-					 sizeof(flags_str)));
-
-		return SLURM_SUCCESS;
-	}
-
-	if (fd == con->input_fd) {
-		con_assign_flag(con, FLAG_CAN_READ,
-				pollctl_events_can_read(events));
-
-		/* Avoid setting FLAG_READ_EOF if FLAG_CAN_READ */
-		if (!con_flag(con, FLAG_CAN_READ) &&
-		    !con_flag(con, FLAG_READ_EOF))
-			con_assign_flag(con, FLAG_READ_EOF,
-					pollctl_events_has_hangup(events));
-	}
-	if (fd == con->output_fd) {
-		con_assign_flag(con, FLAG_CAN_WRITE,
-				pollctl_events_can_write(events));
-
-		/* Avoid setting FLAG_WRITE_EOF if FLAG_CAN_WRITE */
-		if (!con_flag(con, FLAG_CAN_WRITE) &&
-		    !con_flag(con, FLAG_WRITE_EOF) &&
-		    (con->output_fd != con->input_fd))
-			con_assign_flag(con, FLAG_WRITE_EOF,
-					pollctl_events_has_hangup(events));
-	}
-
-	log_flag(CONMGR, "%s: [%s] fd=%d flags=%s",
-		 __func__, con->name, fd,
-		 con_flags_print(con->flags, flags_str, sizeof(flags_str)));
-
-	/* Attempt to changed connection state immediately */
-	if ((con->flags & FLAGS_MASK_STATE) != (old_flags & FLAGS_MASK_STATE))
-		(void) _handle_connection(con, NULL);
-
-	return SLURM_SUCCESS;
-}
-
-/* caller must hold mgr.mutex lock */
-static bool _is_poll_interrupt(void)
-{
-	return (mgr.shutdown_requested ||
-		(mgr.waiting_on_work && mgr.work_count));
-}
-
-/* Poll all connections */
-static void _poll_connections(const bool shutdown, void *arg)
-{
-	int rc;
-
-	xassert(!shutdown);
-
-	slurm_mutex_lock(&mgr.mutex);
-	xassert(mgr.poll_active);
-
-	if (_is_poll_interrupt()) {
-		log_flag(CONMGR, "%s: skipping poll()", __func__);
-		goto done;
-	} else if (list_is_empty(mgr.connections) &&
-		   list_is_empty(mgr.listen_conns)) {
-		log_flag(CONMGR, "%s: skipping poll() with 0 connections",
-			 __func__);
-		goto done;
-	}
-
-	slurm_mutex_unlock(&mgr.mutex);
-
-	if ((rc = pollctl_poll(__func__)))
-		fatal_abort("%s: should never fail: pollctl_poll()=%s",
-			    __func__, slurm_strerror(rc));
-
-	slurm_mutex_lock(&mgr.mutex);
-
-	if ((rc = pollctl_for_each_event(_handle_poll_event, NULL,
-					 XSTRINGIFY(_handle_poll_event),
-					 __func__)))
-		fatal_abort("%s: should never fail: pollctl_for_each_event()=%s",
-			    __func__, slurm_strerror(rc));
-
-done:
-	xassert(mgr.poll_active);
-	mgr.poll_active = false;
-
-	EVENT_SIGNAL(&mgr.watch_sleep);
-	slurm_mutex_unlock(&mgr.mutex);
-
-	log_flag(CONMGR, "%s: poll done", __func__);
-}
-
 extern void wait_for_watch(void)
 {
 	slurm_mutex_lock(&mgr.mutex);
@@ -1828,15 +1820,6 @@ static bool _handle_events(void)
 		mgr.inspecting = true;
 		workerpool_enqueue_normal(_inspect_connections, NULL);
 	}
-
-	/* start poll thread if needed */
-	if (!mgr.poll_active) {
-		/* request a listen thread to run */
-		log_flag(CONMGR, "%s: queuing up poll", __func__);
-		mgr.poll_active = true;
-		workerpool_enqueue_normal(_poll_connections, NULL);
-	} else
-		log_flag(CONMGR, "%s: poll active already", __func__);
 
 	return true;
 }
@@ -1928,9 +1911,6 @@ static void _on_quiesce_timeout(void)
 
 	/* Close all connections but not listeners */
 	list_for_each(mgr.connections, _close_con_for_each, NULL);
-
-	/* Wake up poll() as all the connections should be closed */
-	pollctl_interrupt(__func__);
 }
 
 static void _quiesce_max_sleep(void)
@@ -1986,7 +1966,6 @@ static bool _watch_loop(void)
 		} else if (mgr.work_count) {
 			log_flag(CONMGR, "%s: quiesced state waiting on work:%d",
 				 __func__, mgr.work_count);
-			mgr.waiting_on_work = true;
 			return true;
 		} else {
 			log_flag(CONMGR, "%s: BEGIN: quiesced state", __func__);
@@ -2010,20 +1989,13 @@ static bool _watch_loop(void)
 		/* Need to wait for all work to complete */
 		log_flag(CONMGR, "%s: waiting on work:%d delayed_work:%d",
 			 __func__, mgr.work_count, list_count(mgr.delayed_work));
-		mgr.waiting_on_work = true;
 		return true;
 	}
 
-	/* Avoid watch() ending if polling or inspecting */
+	/* Avoid watch() ending if inspecting */
 	if (mgr.inspecting) {
 		log_flag(CONMGR, "%s: waiting on connection inspections",
 			 __func__);
-		mgr.waiting_on_work = true;
-		return true;
-	}
-	if (mgr.poll_active) {
-		log_flag(CONMGR, "%s: waiting on polling", __func__);
-		mgr.waiting_on_work = true;
 		return true;
 	}
 
@@ -2065,35 +2037,23 @@ extern void *watch(void *arg)
 	while (_watch_loop()) {
 		char timeout_str[CTIME_STR_LEN];
 
-		if (mgr.poll_active && _is_poll_interrupt()) {
-			/*
-			 * poll() hasn't returned yet but we want to
-			 * shutdown. Send interrupt before sleeping or
-			 * watch() may end up sleeping forever.
-			 */
-			pollctl_interrupt(__func__);
-		}
-
 		if (slurm_conf.debug_flags & DEBUG_FLAG_CONMGR)
 			timespec_ctime(mgr.watch_max_sleep, true, timeout_str,
 				       sizeof(timeout_str));
 
-		log_flag(CONMGR, "%s: waiting for new events: work:%d delayed_work:%d connections:%d listeners:%d complete:%d polling:%c inspecting:%c shutdown_requested:%c quiesce_requested:%c waiting_on_work:%c timeout:%s",
+		log_flag(CONMGR, "%s: waiting for new events: work:%d delayed_work:%d connections:%d listeners:%d complete:%d inspecting:%c shutdown_requested:%c quiesce_requested:%c timeout:%s",
 				 __func__, mgr.work_count,
 				 list_count(mgr.delayed_work),
 				 list_count(mgr.connections),
 				 list_count(mgr.listen_conns),
 				 list_count(mgr.complete_conns),
-				 BOOL_CHARIFY(mgr.poll_active),
 				 BOOL_CHARIFY(mgr.inspecting),
 				 BOOL_CHARIFY(mgr.shutdown_requested),
 				 BOOL_CHARIFY(mgr.quiesce.requested),
-				 BOOL_CHARIFY(mgr.waiting_on_work),
 				 timeout_str);
 
 		EVENT_WAIT_TIMED(&mgr.watch_sleep, mgr.watch_max_sleep,
 				 &mgr.mutex);
-		mgr.waiting_on_work = false;
 		_reset_watch_max_sleep();
 	}
 

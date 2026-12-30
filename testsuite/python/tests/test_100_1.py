@@ -71,6 +71,12 @@ if atf.get_version() < (27, 5):
                 "Bug 6997556: RPC nesting protection introduced in Slurm 27.05",
             )
         )
+    skip_tests.append(
+        (
+            "conmgr/test_half_close.c",
+            "Issue 51485: conmgr stops reading on hangups and blocked writes before 27.05",
+        )
+    )
 if (26, 11) <= atf.get_version() < (27, 5):
     xfail_tests.append(
         (

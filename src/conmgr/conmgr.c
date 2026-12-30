@@ -62,6 +62,7 @@
 #include "src/interfaces/url_parser.h"
 
 #define MAX_CONNECTIONS_DEFAULT 150
+#define MAX_CONNECTIONS_MIN 10
 #define CTIME_STR_LEN 72
 
 conmgr_t mgr = CONMGR_DEFAULT;
@@ -74,7 +75,6 @@ const conmgr_timeouts_t conmgr_timeouts_disabled = {
 	.write = TIMESPEC_INFINITE,
 	.connect = TIMESPEC_INFINITE,
 	.quiesce = TIMESPEC_INFINITE,
-	.write_complete = TIMESPEC_INFINITE,
 };
 
 extern const conmgr_timeouts_t *const conmgr_timeouts(void)
@@ -92,8 +92,6 @@ extern void conmgr_timeouts_init_default(conmgr_timeouts_t *timeouts)
 		timeouts->write.tv_sec = slurm_conf.msg_timeout;
 	if (timespec_is_zero(timeouts->connect))
 		timeouts->connect.tv_sec = slurm_conf.msg_timeout;
-	if (timespec_is_zero(timeouts->write_complete))
-		timeouts->write_complete.tv_sec = slurm_conf.msg_timeout;
 	if (timespec_is_zero(timeouts->quiesce))
 		timeouts->quiesce.tv_sec = (2 * slurm_conf.msg_timeout);
 }
@@ -123,9 +121,8 @@ static void _at_exit(void)
 /* Caller must hold mgr.mutex lock */
 static void _probe_verbose(probe_log_t *log)
 {
-	probe_log(log, "config: max_connections:%d delay_write_complete:%s read_timeout:%s write_timeout:%s connect_timeout:%s quiesce_timeout:%s",
+	probe_log(log, "config: max_connections:%d read_timeout:%s write_timeout:%s connect_timeout:%s quiesce_timeout:%s",
 	     mgr.conf_max_connections,
-	     TIMESPEC_STR(mgr.timeouts.write_complete, false),
 	     TIMESPEC_STR(mgr.timeouts.read, false),
 	     TIMESPEC_STR(mgr.timeouts.write, false),
 	     TIMESPEC_STR(mgr.timeouts.connect, false),
@@ -135,10 +132,9 @@ static void _probe_verbose(probe_log_t *log)
 		  BOOL_CHARIFY(mgr.initialized),
 		  BOOL_CHARIFY(mgr.shutdown_requested), mgr.work_count);
 
-	probe_log(log, "watch: max_sleep:%s polling:%c inspecting:%c waiting_on_work:%c",
+	probe_log(log, "watch: max_sleep:%s inspecting:%c",
 		  TIMESPEC_STR(mgr.watch_max_sleep, true),
-		  BOOL_CHARIFY(mgr.poll_active), BOOL_CHARIFY(mgr.inspecting),
-		  BOOL_CHARIFY(mgr.waiting_on_work));
+		  BOOL_CHARIFY(mgr.inspecting));
 
 	probe_log(log, "quiesce: requested:%c%s%s active:%c",
 	     BOOL_CHARIFY(mgr.quiesce.requested),
@@ -219,14 +215,23 @@ extern void conmgr_init(int max_connections)
 			CONMGR_PARAM_QUIESCE_TIMEOUT,
 			TIMESPEC_STR(mgr.timeouts.quiesce, false));
 
+	if (max_connections < MAX_CONNECTIONS_MIN) {
+		warning("%s: raising max connections from %d to minimum of %d",
+			__func__, max_connections, MAX_CONNECTIONS_MIN);
+		max_connections = MAX_CONNECTIONS_MIN;
+	}
+
 	mgr.max_connections = max_connections;
 	mgr.connections = list_create(NULL);
 	mgr.listen_conns = list_create(NULL);
 	mgr.complete_conns = list_create(NULL);
 	init_delayed_work();
+	slurm_mutex_unlock(&mgr.mutex);
 
-	pollctl_init(mgr.max_connections);
+	pollctl_init(max_connections);
 
+	slurm_mutex_lock(&mgr.mutex);
+	xassert(!mgr.initialized);
 	mgr.initialized = true;
 	slurm_mutex_unlock(&mgr.mutex);
 
@@ -237,6 +242,7 @@ extern void conmgr_init(int max_connections)
 
 	probe_register("conmgr", _probe, NULL);
 	probe_register("conmgr->connections", probe_connections, NULL);
+	probe_register("conmgr->polling", pollctl_probe, NULL);
 }
 
 extern void conmgr_fini(void)
@@ -295,8 +301,6 @@ extern void conmgr_fini(void)
 	xassert(!mgr.quiesce.active);
 	xassert(!mgr.quiesce.start.tv_sec);
 
-	pollctl_fini();
-
 	/*
 	 * Do not destroy the mutex or cond so that this function does not
 	 * crash when it tries to lock mgr.mutex if called more than once.
@@ -304,6 +308,8 @@ extern void conmgr_fini(void)
 	/* slurm_mutex_destroy(&mgr.mutex); */
 
 	slurm_mutex_unlock(&mgr.mutex);
+
+	pollctl_fini();
 
 	(void) tls_g_fini();
 	url_parser_g_fini();
@@ -333,6 +339,8 @@ extern int conmgr_run(bool blocking)
 		mgr.watch_thread = pthread_self();
 
 	slurm_mutex_unlock(&mgr.mutex);
+
+	pollctl_run();
 
 	if (blocking) {
 		if (running)
@@ -419,21 +427,6 @@ extern int conmgr_set_params(const char *params)
 		} else if (!xstrcasecmp(tok, CONMGR_PARAM_POLL_ONLY)) {
 			log_flag(CONMGR, "%s: %s activated", __func__, tok);
 			pollctl_set_mode(POLL_MODE_POLL);
-		} else if (
-			!xstrncasecmp(tok, CONMGR_PARAM_WAIT_WRITE_DELAY,
-				      strlen(CONMGR_PARAM_WAIT_WRITE_DELAY))) {
-			const char *value =
-				(tok + strlen(CONMGR_PARAM_WAIT_WRITE_DELAY));
-
-			if ((rc = parse_timespec(value, false,
-						 &mgr.timeouts.write_complete)))
-				error("%s: Ignoring invalid timeout %s: %s; using default",
-				      __func__, tok, slurm_strerror(rc));
-			else
-				log_flag(CONMGR, "%s: %s activated with %s",
-					 __func__, tok,
-					 TIMESPEC_STR(mgr.timeouts.write_complete,
-						      false));
 		} else if (!xstrncasecmp(tok, CONMGR_PARAM_READ_TIMEOUT,
 					 strlen(CONMGR_PARAM_READ_TIMEOUT))) {
 			const char *value =
@@ -509,6 +502,9 @@ extern void conmgr_quiesce(const char *caller)
 	}
 
 	slurm_mutex_unlock(&mgr.mutex);
+
+	/* poller locks mgr.mutex before it returns */
+	pollctl_quiesce();
 }
 
 static int _foreach_clear_on_quiesce_complete(void *x, void *arg)
@@ -529,6 +525,9 @@ static int _foreach_clear_on_quiesce_complete(void *x, void *arg)
 
 extern void conmgr_unquiesce(const char *caller)
 {
+	/* Another conmgr_quiesce() may start once mgr.quiesce is cleared */
+	pollctl_unquiesce();
+
 	slurm_mutex_lock(&mgr.mutex);
 
 	xassert(mgr.quiesce.requested);
