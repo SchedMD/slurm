@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "slurm/slurm_errno.h"
@@ -280,6 +281,35 @@ static const conmgr_events_t events = {
 	.on_finish = _on_finish,
 };
 
+/* Reference to the connection to queue the reply outside of any callback */
+static conmgr_fd_ref_t *data_ref = NULL;
+static bool data_ref_set = false;
+
+static int _on_data_ref(conmgr_callback_args_t conmgr_args, void *arg)
+{
+	bool set;
+
+	slurm_mutex_lock(&lock);
+	set = data_ref_set;
+	slurm_mutex_unlock(&lock);
+
+	if (!set) {
+		conmgr_fd_ref_t *ref = conmgr_fd_new_ref(conmgr_args.con);
+
+		slurm_mutex_lock(&lock);
+		data_ref = ref;
+		data_ref_set = true;
+		slurm_mutex_unlock(&lock);
+	}
+
+	return _on_data(conmgr_args, arg);
+}
+
+static const conmgr_events_t ref_events = {
+	.on_data = _on_data_ref,
+	.on_finish = _on_finish,
+};
+
 static const conmgr_events_t hangup_events = {
 	.on_connection = _on_connection,
 	.on_data = _on_data,
@@ -463,6 +493,8 @@ static void _reset(size_t bytes)
 	write_complete = false;
 	write_complete_calls = 0;
 	write_complete_status = CONMGR_WORK_STATUS_INVALID;
+	data_ref = NULL;
+	data_ref_set = false;
 	queue_extract = false;
 	queue_extract_rc = SLURM_SUCCESS;
 	extracted = false;
@@ -1325,6 +1357,123 @@ START_TEST(test_extract)
 
 END_TEST
 
+/* Wait for conmgr to write the reply to a regular file and check it */
+static void _check_file(int fd, const char *desc)
+{
+	unsigned char *buf = xmalloc(BIG_BYTES);
+	struct stat st = { 0 };
+	ssize_t rc;
+
+	for (int i = 0; i < (STALL_MS / 10); i++) {
+		ck_assert_int_eq(fstat(fd, &st), 0);
+		if (st.st_size >= BIG_BYTES)
+			break;
+		usleep(10 * 1000);
+	}
+
+	ck_assert_msg(st.st_size == BIG_BYTES,
+		      "%s: file has %jd/%d bytes of the reply after %dms", desc,
+		      (intmax_t) st.st_size, BIG_BYTES, STALL_MS);
+	rc = pread(fd, buf, BIG_BYTES, 0);
+	ck_assert_msg(rc == BIG_BYTES, "%s: pread() got %zd/%d bytes: %m", desc,
+		      rc, BIG_BYTES);
+	ck_assert_msg(!memcmp(buf, reply, BIG_BYTES),
+		      "%s: file has bytes that were never written", desc);
+
+	xfree(buf);
+}
+
+/*
+ * epoll can not poll a regular file as a separate output without
+ * on_connection() (_i=0) or as both input and output (_i=1)
+ */
+START_TEST(test_unsupported_polling)
+{
+	const bool shared = _i;
+	char path[] = "/tmp/test_half_close.XXXXXX";
+	int in[2] = { -1, -1 }, fd = -1, check_fd = -1;
+	size_t sent = 0, got = 0;
+	int calls = 0, write_rc = SLURM_ERROR;
+	bool bad = false;
+	conmgr_fd_ref_t *ref = NULL;
+	char desc[128];
+
+	snprintf(desc, sizeof(desc), "regular file as %s",
+		 (shared ? "input and output" :
+			   "output without on_connection()"));
+
+	_reset(BIG_BYTES);
+
+	ck_assert_int_ge((fd = mkstemp(path)), 0);
+	ck_assert_int_ge((check_fd = open(path, O_RDONLY)), 0);
+	ck_assert_int_eq(unlink(path), 0);
+
+	if (shared) {
+		_start(fd, fd, &events);
+		_check_file(check_fd, desc);
+	} else {
+		ck_assert_int_eq(pipe(in), 0);
+		_start(in[0], fd, &ref_events);
+
+		ck_assert_int_eq(_send_data(in[1], PENDING_INPUT_BYTES, &sent),
+				 SEND_OK);
+		ck_assert_msg(_wait_for(&data_ref_set),
+			      "%s: on_data() was not called within %dms", desc,
+			      STALL_MS);
+
+		/* Let conmgr wait for input so that only the reply wakes it */
+		usleep(100 * 1000);
+
+		slurm_mutex_lock(&lock);
+		ref = data_ref;
+		slurm_mutex_unlock(&lock);
+
+		write_rc = conmgr_con_queue_write_data(ref, reply, BIG_BYTES);
+		ck_assert_msg(write_rc == SLURM_SUCCESS,
+			      "%s: conmgr_con_queue_write_data() failed: %s",
+			      desc, slurm_strerror(write_rc));
+		_check_file(check_fd, desc);
+
+		conmgr_fd_free_ref(&ref);
+		ck_assert_int_eq(close(in[1]), 0);
+	}
+
+	/* on_finish() gets the arg returned by on_connection() */
+	if (shared)
+		ck_assert_msg(_wait_for(&finished),
+			      "%s: on_finish() was not called within %dms",
+			      desc, STALL_MS);
+
+	_stop(desc);
+	close(check_fd);
+
+	slurm_mutex_lock(&lock);
+	got = received;
+	bad = bad_data;
+	calls = finish_calls;
+	write_rc = queue_write_rc;
+	slurm_mutex_unlock(&lock);
+	xfree(reply);
+
+	ck_assert_msg(!bad, "%s: on_data() got bytes that were never sent",
+		      desc);
+
+	if (shared) {
+		ck_assert_msg(calls == 1, "%s: on_finish() called %d times",
+			      desc, calls);
+		ck_assert_msg(write_rc == SLURM_SUCCESS,
+			      "%s: conmgr_queue_write_data() failed: %s", desc,
+			      slurm_strerror(write_rc));
+		ck_assert_msg(!got, "%s: on_data() got %zu bytes", desc, got);
+	} else {
+		ck_assert_msg(got == PENDING_INPUT_BYTES,
+			      "%s: on_data() got %zu/%d bytes", desc, got,
+			      PENDING_INPUT_BYTES);
+	}
+}
+
+END_TEST
+
 #endif /* >= 27.05 */
 
 int main(void)
@@ -1358,6 +1507,7 @@ int main(void)
 	tcase_add_loop_test(tc, test_output_hangup, 0, 2);
 	tcase_add_loop_test(tc, test_write_complete, 0, 2);
 	tcase_add_loop_test(tc, test_extract, 0, 2);
+	tcase_add_loop_test(tc, test_unsupported_polling, 0, 2);
 #endif
 	suite_add_tcase(s, tc);
 
