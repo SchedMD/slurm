@@ -24,6 +24,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -105,6 +106,22 @@ static int queue_write_rc = SLURM_SUCCESS;
 static size_t reply_bytes = 0;
 static unsigned char *reply = NULL;
 static int con_arg = 0;
+static bool connected = false;
+
+/* Directions of the connection in a bitmask */
+#define DIR_INPUT SLURM_BIT(0)
+#define DIR_OUTPUT SLURM_BIT(1)
+
+#define MAX_HANGUPS 3
+static int hangup_calls = 0;
+static bool hangup_called = false;
+static conmgr_hangup_t hangups[MAX_HANGUPS];
+/* Bytes given to on_data() before each on_hangup() call */
+static size_t hangup_received[MAX_HANGUPS];
+/* on_hangup() was called before on_connection() or after on_finish() */
+static bool hangup_out_of_order = false;
+static bool data_after_input_hangup = false;
+static int hangup_output_rc = SLURM_SUCCESS;
 
 /* Hash of the whole offset to catch lost, duplicated or reordered blocks */
 static unsigned char _pattern(size_t offset)
@@ -123,9 +140,34 @@ static void *_on_connection(conmgr_callback_args_t conmgr_args, void *arg)
 
 	slurm_mutex_lock(&lock);
 	queue_write_rc = rc;
+	connected = true;
 	slurm_mutex_unlock(&lock);
 
 	return arg;
+}
+
+static uint32_t _hangup_dirs(conmgr_hangup_t hangup)
+{
+	switch (hangup) {
+	case CONMGR_HANGUP_INPUT:
+		return DIR_INPUT;
+	case CONMGR_HANGUP_OUTPUT:
+		return DIR_OUTPUT;
+	case CONMGR_HANGUP_BOTH:
+		return (DIR_INPUT | DIR_OUTPUT);
+	default:
+		return 0;
+	}
+}
+
+/* Input hangup was already given to on_hangup(). Caller must hold lock */
+static bool _is_input_hung_up(void)
+{
+	for (int i = 0; i < MIN(hangup_calls, MAX_HANGUPS); i++)
+		if (_hangup_dirs(hangups[i]) & DIR_INPUT)
+			return true;
+
+	return false;
 }
 
 static int _on_data(conmgr_callback_args_t conmgr_args, void *arg)
@@ -142,6 +184,8 @@ static int _on_data(conmgr_callback_args_t conmgr_args, void *arg)
 
 	received += bytes;
 	bad_data |= bad;
+	if (bytes && _is_input_hung_up())
+		data_after_input_hangup = true;
 	slurm_mutex_unlock(&lock);
 
 	conmgr_fd_mark_consumed_in_buffer(conmgr_args.con, bytes);
@@ -157,6 +201,90 @@ static void _on_finish(conmgr_callback_args_t conmgr_args, void *arg)
 	finish_calls++;
 	finish_status = conmgr_args.status_code;
 	slurm_mutex_unlock(&lock);
+}
+
+static int _on_hangup(conmgr_callback_args_t conmgr_args,
+		      conmgr_hangup_t hangup, void *arg)
+{
+	int rc = SLURM_SUCCESS;
+
+	slurm_mutex_lock(&lock);
+	if (!connected || finished)
+		hangup_out_of_order = true;
+	if (hangup_calls < MAX_HANGUPS) {
+		hangups[hangup_calls] = hangup;
+		hangup_received[hangup_calls] = received;
+	}
+	hangup_calls++;
+	hangup_called = true;
+	if (hangup == CONMGR_HANGUP_OUTPUT)
+		rc = hangup_output_rc;
+	slurm_mutex_unlock(&lock);
+
+	return rc;
+}
+
+static const conmgr_events_t events = {
+	.on_connection = _on_connection,
+	.on_data = _on_data,
+	.on_finish = _on_finish,
+};
+
+static const conmgr_events_t hangup_events = {
+	.on_connection = _on_connection,
+	.on_data = _on_data,
+	.on_finish = _on_finish,
+	.on_hangup = _on_hangup,
+};
+
+/*
+ * Check the on_hangup() calls against the input given to on_data()
+ * IN got - bytes given to on_data() during the whole connection
+ * RET bitmask of directions given to on_hangup()
+ */
+static uint32_t _check_hangups(size_t got, const char *desc)
+{
+	uint32_t reported = 0;
+	conmgr_hangup_t calls_hangup[MAX_HANGUPS];
+	size_t calls_received[MAX_HANGUPS];
+	bool out_of_order, late_data;
+	int calls;
+
+	slurm_mutex_lock(&lock);
+	calls = hangup_calls;
+	out_of_order = hangup_out_of_order;
+	late_data = data_after_input_hangup;
+	memcpy(calls_hangup, hangups, sizeof(hangups));
+	memcpy(calls_received, hangup_received, sizeof(hangup_received));
+	slurm_mutex_unlock(&lock);
+
+	ck_assert_msg(
+		!out_of_order,
+		"%s: on_hangup() was called before on_connection() or after on_finish()",
+		desc);
+	ck_assert_msg(!late_data,
+		      "%s: on_data() got bytes after on_hangup() of the input",
+		      desc);
+	ck_assert_msg(calls <= 2, "%s: on_hangup() called %d times", desc,
+		      calls);
+
+	for (int i = 0; i < calls; i++) {
+		const uint32_t dirs = _hangup_dirs(calls_hangup[i]);
+
+		ck_assert_msg(dirs, "%s: on_hangup() got invalid hangup %d",
+			      desc, calls_hangup[i]);
+		ck_assert_msg(dirs & ~reported,
+			      "%s: on_hangup() call %d repeated hangup %d",
+			      desc, i, calls_hangup[i]);
+		if (dirs & DIR_INPUT)
+			ck_assert_msg(
+				calls_received[i] == got,
+				"%s: on_hangup() of the input after on_data() got %zu/%zu bytes",
+				desc, calls_received[i], got);
+		reported |= dirs;
+	}
+
+	return reported;
 }
 
 /*
@@ -271,6 +399,13 @@ static void _reset(size_t bytes)
 	finish_status = SLURM_SUCCESS;
 	fini_done = false;
 	queue_write_rc = SLURM_SUCCESS;
+	connected = false;
+	hangup_calls = 0;
+	hangup_called = false;
+	memset(hangups, 0, sizeof(hangups));
+	hangup_out_of_order = false;
+	data_after_input_hangup = false;
+	hangup_output_rc = SLURM_SUCCESS;
 	reply_bytes = bytes;
 	reply = (bytes ? xmalloc(bytes) : NULL);
 	for (size_t i = 0; i < bytes; i++)
@@ -278,14 +413,9 @@ static void _reset(size_t bytes)
 }
 
 /* Start conmgr with a connection reading input_fd and writing output_fd */
-static void _start(int input_fd, int output_fd)
+static void _start(int input_fd, int output_fd,
+		   const conmgr_events_t *con_events)
 {
-	static const conmgr_events_t events = {
-		.on_connection = _on_connection,
-		.on_data = _on_data,
-		.on_finish = _on_finish,
-	};
-
 	/* writev() to a closed peer must fail with EPIPE instead of a signal */
 	xsignal_ignore(SIGPIPE);
 
@@ -293,8 +423,8 @@ static void _start(int input_fd, int output_fd)
 	conmgr_init(0);
 	ck_assert_int_eq(conmgr_process_fd(CON_TYPE_RAW,
 					   &conmgr_timeouts_disabled, input_fd,
-					   output_fd, &events, 0, NULL, 0, NULL,
-					   &con_arg),
+					   output_fd, con_events, 0, NULL, 0,
+					   NULL, &con_arg),
 			 SLURM_SUCCESS);
 	ck_assert_int_eq(conmgr_run(false), SLURM_SUCCESS);
 }
@@ -329,8 +459,10 @@ static void _stop(const char *desc)
  * Peer half closes or closes the socket while conmgr has output queued
  * IN i - permutation of close type, input size and reply size
  * IN shut_rd_late - shutdown(SHUT_RD) once a write of the reply blocked
+ * IN con_events - callbacks of the connection
  */
-static void _test_shared_fd(int i, bool shut_rd_late)
+static void _test_shared_fd(int i, bool shut_rd_late,
+			    const conmgr_events_t *con_events)
 {
 	const int in_count = ARRAY_SIZE(in_sizes);
 	const int reply_count = ARRAY_SIZE(reply_sizes);
@@ -348,17 +480,17 @@ static void _test_shared_fd(int i, bool shut_rd_late)
 
 	ck_assert_int_lt(close_type, PEER_MAX);
 	snprintf(desc, sizeof(desc),
-		 "%s%s with %zu bytes of input and %zu bytes of reply",
+		 "%s%s with %zu bytes of input and %zu bytes of reply%s",
 		 peer_close_names[close_type],
 		 (shut_rd_late ? " after a blocked write" : ""), in_bytes,
-		 reply_size);
+		 reply_size, (con_events->on_hangup ? " and on_hangup()" : ""));
 
 	_reset(reply_size);
 
 	ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
 	ck_assert_int_ge(fcntl(sv[1], F_SETFL, O_NONBLOCK), 0);
 
-	_start(sv[0], sv[0]);
+	_start(sv[0], sv[0], con_events);
 
 	if (close_type == PEER_SHUT_RD) {
 		/* Let conmgr hit a full socket first */
@@ -439,11 +571,33 @@ static void _test_shared_fd(int i, bool shut_rd_late)
 			"%s: on_finish() got no error after a failed write or reset",
 			desc);
 	}
+
+	if (con_events->on_hangup) {
+		const uint32_t dirs = _check_hangups(got, desc);
+
+		/* A failed write or a reset is an error instead of a hangup */
+		if (strict)
+			ck_assert_msg(
+				dirs == DIR_INPUT,
+				"%s: on_hangup() got directions 0x%x instead of only the input",
+				desc, dirs);
+		else if (reply_size == BIG_BYTES)
+			ck_assert_msg(!dirs,
+				      "%s: on_hangup() was called for an error",
+				      desc);
+	}
 }
 
 START_TEST(test_half_close)
 {
-	_test_shared_fd(_i, false);
+	_test_shared_fd(_i, false, &events);
+}
+
+END_TEST
+
+START_TEST(test_half_close_hangup)
+{
+	_test_shared_fd(_i, false, &hangup_events);
 }
 
 END_TEST
@@ -453,7 +607,7 @@ START_TEST(test_half_close_poll)
 	/* Each test runs in a new process before conmgr_init() was called */
 	ck_assert_int_eq(conmgr_set_params(CONMGR_PARAM_POLL_ONLY),
 			 SLURM_SUCCESS);
-	_test_shared_fd(_i, false);
+	_test_shared_fd(_i, false, &events);
 }
 
 END_TEST
@@ -469,7 +623,7 @@ static int _shut_rd_big_reply(int i)
 
 START_TEST(test_shut_rd_after_blocked_write)
 {
-	_test_shared_fd(_shut_rd_big_reply(_i), true);
+	_test_shared_fd(_shut_rd_big_reply(_i), true, &events);
 }
 
 END_TEST
@@ -478,7 +632,7 @@ START_TEST(test_shut_rd_after_blocked_write_poll)
 {
 	ck_assert_int_eq(conmgr_set_params(CONMGR_PARAM_POLL_ONLY),
 			 SLURM_SUCCESS);
-	_test_shared_fd(_shut_rd_big_reply(_i), true);
+	_test_shared_fd(_shut_rd_big_reply(_i), true, &events);
 }
 
 END_TEST
@@ -523,8 +677,9 @@ static void _wait_for_reply(int fd, size_t bytes, const char *desc)
 /*
  * Peer closes the input, the output or both
  * IN i - permutation of close type, input size and reply size
+ * IN con_events - callbacks of the connection
  */
-static void _test_split(int i)
+static void _test_split(int i, const conmgr_events_t *con_events)
 {
 	const int in_count = ARRAY_SIZE(in_sizes);
 	const int reply_count = ARRAY_SIZE(reply_sizes);
@@ -541,8 +696,9 @@ static void _test_split(int i)
 
 	ck_assert_int_lt(close_type, SPLIT_MAX);
 	snprintf(desc, sizeof(desc),
-		 "%s with %zu bytes of input and %zu bytes of reply",
-		 split_close_names[close_type], in_bytes, reply_size);
+		 "%s with %zu bytes of input and %zu bytes of reply%s",
+		 split_close_names[close_type], in_bytes, reply_size,
+		 (con_events->on_hangup ? " and on_hangup()" : ""));
 
 	_reset(reply_size);
 
@@ -560,7 +716,7 @@ static void _test_split(int i)
 	ck_assert_int_ge(fcntl(in[1], F_SETFL, O_NONBLOCK), 0);
 	ck_assert_int_ge(fcntl(out[1], F_SETFL, O_NONBLOCK), 0);
 
-	_start(in[0], out[0]);
+	_start(in[0], out[0], con_events);
 
 	/* close() with unread output is a reset instead of a hangup */
 	if (close_type == SPLIT_SHUT_OUT) {
@@ -617,11 +773,35 @@ static void _test_split(int i)
 		      desc);
 	ck_assert_msg(got == in_bytes, "%s: on_data() got %zu/%zu bytes", desc,
 		      got, in_bytes);
+
+	if (con_events->on_hangup) {
+		const uint32_t dirs = _check_hangups(got, desc);
+
+		if ((close_type == SPLIT_CLOSE_IN) ||
+		    (close_type == SPLIT_PIPES))
+			ck_assert_msg(
+				dirs == DIR_INPUT,
+				"%s: on_hangup() got directions 0x%x instead of only the input",
+				desc, dirs);
+		/* Only a write to the shut down socket is an error */
+		else if (reply_size <= 1)
+			ck_assert_msg(
+				dirs & DIR_INPUT,
+				"%s: on_hangup() got directions 0x%x without the input",
+				desc, dirs);
+	}
 }
 
 START_TEST(test_half_close_split)
 {
-	_test_split(_i);
+	_test_split(_i, &events);
+}
+
+END_TEST
+
+START_TEST(test_half_close_split_hangup)
+{
+	_test_split(_i, &hangup_events);
 }
 
 END_TEST
@@ -631,7 +811,7 @@ START_TEST(test_half_close_split_poll)
 	/* Each test runs in a new process before conmgr_init() was called */
 	ck_assert_int_eq(conmgr_set_params(CONMGR_PARAM_POLL_ONLY),
 			 SLURM_SUCCESS);
-	_test_split(_i);
+	_test_split(_i, &events);
 }
 
 END_TEST
@@ -639,8 +819,12 @@ END_TEST
 /* Permutations of closing the output pipe before or after conmgr writes */
 #define CLOSED_PIPE_TESTS (2 * ARRAY_SIZE(in_sizes) * ARRAY_SIZE(reply_sizes))
 
-/* Peer closes the output pipe and then sends all of the input */
-static void _test_closed_pipe(int i)
+/*
+ * Peer closes the output pipe and then sends all of the input
+ * IN i - permutation of close time, input size and reply size
+ * IN con_events - callbacks of the connection
+ */
+static void _test_closed_pipe(int i, const conmgr_events_t *con_events)
 {
 	const int in_count = ARRAY_SIZE(in_sizes);
 	const int reply_count = ARRAY_SIZE(reply_sizes);
@@ -660,8 +844,9 @@ static void _test_closed_pipe(int i)
 
 	snprintf(
 		desc, sizeof(desc),
-		"close(output pipe) %s write with %zu bytes of input and %zu bytes of reply",
-		(before ? "before" : "after"), in_bytes, reply_size);
+		"close(output pipe) %s write with %zu bytes of input and %zu bytes of reply%s",
+		(before ? "before" : "after"), in_bytes, reply_size,
+		(con_events->on_hangup ? " and on_hangup()" : ""));
 
 	_reset(reply_size);
 
@@ -672,7 +857,7 @@ static void _test_closed_pipe(int i)
 	if (before)
 		ck_assert_int_eq(close(out[0]), 0);
 
-	_start(in[0], out[1]);
+	_start(in[0], out[1], con_events);
 
 	if (!before) {
 		_wait_for_reply(out[0], reply_size, desc);
@@ -711,11 +896,44 @@ static void _test_closed_pipe(int i)
 	ck_assert_msg(status == expected,
 		      "%s: on_finish() got status \"%s\" instead of \"%s\"",
 		      desc, slurm_strerror(status), slurm_strerror(expected));
+
+	if (con_events->on_hangup) {
+		const uint32_t dirs = _check_hangups(got, desc);
+		conmgr_hangup_t first;
+
+		slurm_mutex_lock(&lock);
+		first = hangups[0];
+		slurm_mutex_unlock(&lock);
+
+		/* Output hangup is only noticed with pending output */
+		if (expected == EPIPE) {
+			ck_assert_msg(
+				_hangup_dirs(first) & DIR_OUTPUT,
+				"%s: first on_hangup() got hangup %d without the output",
+				desc, first);
+			ck_assert_msg(
+				dirs == (DIR_INPUT | DIR_OUTPUT),
+				"%s: on_hangup() got directions 0x%x instead of both",
+				desc, dirs);
+		} else {
+			ck_assert_msg(
+				dirs == DIR_INPUT,
+				"%s: on_hangup() got directions 0x%x instead of only the input",
+				desc, dirs);
+		}
+	}
 }
 
 START_TEST(test_closed_pipe)
 {
-	_test_closed_pipe(_i);
+	_test_closed_pipe(_i, &events);
+}
+
+END_TEST
+
+START_TEST(test_closed_pipe_hangup)
+{
+	_test_closed_pipe(_i, &hangup_events);
 }
 
 END_TEST
@@ -725,7 +943,110 @@ START_TEST(test_closed_pipe_poll)
 	/* Each test runs in a new process before conmgr_init() was called */
 	ck_assert_int_eq(conmgr_set_params(CONMGR_PARAM_POLL_ONLY),
 			 SLURM_SUCCESS);
-	_test_closed_pipe(_i);
+	_test_closed_pipe(_i, &events);
+}
+
+END_TEST
+
+/* Input that is already in the pipe when conmgr finds the closed output */
+#define PENDING_INPUT_BYTES 4096
+
+/* on_hangup() of the output returns success (_i=0) or an error (_i=1) */
+START_TEST(test_output_hangup)
+{
+	const bool fail = _i;
+	const int rc = (fail ? ECONNABORTED : SLURM_SUCCESS);
+	int in[2] = { -1, -1 }, out[2] = { -1, -1 };
+	size_t sent = 0, got = 0;
+	int calls = 0, status = SLURM_ERROR;
+	conmgr_hangup_t first = CONMGR_HANGUP_INVALID;
+	size_t first_received = 0;
+	uint32_t dirs = 0;
+	char desc[128];
+
+	snprintf(desc, sizeof(desc),
+		 "on_hangup() returns %s for a closed output pipe",
+		 slurm_strerror(rc));
+
+	_reset(BIG_BYTES);
+	hangup_output_rc = rc;
+
+	ck_assert_int_eq(pipe(in), 0);
+	ck_assert_int_eq(pipe(out), 0);
+	ck_assert_int_ge(fcntl(in[1], F_SETFL, O_NONBLOCK), 0);
+	ck_assert_int_eq(_send_data(in[1], PENDING_INPUT_BYTES, &sent),
+			 SEND_OK);
+	ck_assert_int_eq(close(out[0]), 0);
+
+	_start(in[0], out[1], &hangup_events);
+
+	if (!fail) {
+		ck_assert_msg(_wait_for(&hangup_called),
+			      "%s: on_hangup() was not called within %dms",
+			      desc, STALL_MS);
+		usleep(100 * 1000);
+
+		slurm_mutex_lock(&lock);
+		calls = finish_calls;
+		slurm_mutex_unlock(&lock);
+		ck_assert_msg(
+			!calls,
+			"%s: on_finish() was called while the input was open",
+			desc);
+
+		ck_assert_int_eq(close(in[1]), 0);
+		in[1] = -1;
+	}
+
+	ck_assert_msg(_wait_for(&finished),
+		      "%s: on_finish() was not called within %dms", desc,
+		      STALL_MS);
+
+	_stop(desc);
+
+	if (in[1] >= 0)
+		close(in[1]);
+
+	slurm_mutex_lock(&lock);
+	got = received;
+	calls = finish_calls;
+	status = finish_status;
+	first = hangups[0];
+	first_received = hangup_received[0];
+	slurm_mutex_unlock(&lock);
+	xfree(reply);
+
+	ck_assert_msg(calls == 1, "%s: on_finish() called %d times", desc,
+		      calls);
+	ck_assert_msg(got == PENDING_INPUT_BYTES,
+		      "%s: on_data() got %zu/%d bytes", desc, got,
+		      PENDING_INPUT_BYTES);
+
+	dirs = _check_hangups(got, desc);
+	ck_assert_msg(
+		first == CONMGR_HANGUP_OUTPUT,
+		"%s: first on_hangup() got hangup %d instead of the output",
+		desc, first);
+	ck_assert_msg(
+		first_received == PENDING_INPUT_BYTES,
+		"%s: on_hangup() of the output after on_data() got %zu/%d bytes of the input that was ready",
+		desc, first_received, PENDING_INPUT_BYTES);
+
+	if (fail) {
+		ck_assert_msg(
+			dirs == DIR_OUTPUT,
+			"%s: on_hangup() got directions 0x%x after it failed",
+			desc, dirs);
+		ck_assert_msg(
+			status == rc,
+			"%s: on_finish() got status \"%s\" instead of \"%s\"",
+			desc, slurm_strerror(status), slurm_strerror(rc));
+	} else {
+		ck_assert_msg(
+			dirs == (DIR_INPUT | DIR_OUTPUT),
+			"%s: on_hangup() got directions 0x%x instead of both",
+			desc, dirs);
+	}
 }
 
 END_TEST
@@ -748,14 +1069,19 @@ int main(void)
 	tcase_set_timeout(tc, 5);
 	tcase_add_loop_test(tc, test_half_close, 0, SHARED_FD_TESTS);
 	tcase_add_loop_test(tc, test_half_close_poll, 0, SHARED_FD_TESTS);
+	tcase_add_loop_test(tc, test_half_close_hangup, 0, SHARED_FD_TESTS);
 	tcase_add_loop_test(tc, test_shut_rd_after_blocked_write, 0,
 			    ARRAY_SIZE(in_sizes));
 	tcase_add_loop_test(tc, test_shut_rd_after_blocked_write_poll, 0,
 			    ARRAY_SIZE(in_sizes));
 	tcase_add_loop_test(tc, test_half_close_split, 0, SPLIT_FD_TESTS);
+	tcase_add_loop_test(tc, test_half_close_split_hangup, 0,
+			    SPLIT_FD_TESTS);
 	tcase_add_loop_test(tc, test_half_close_split_poll, 0, SPLIT_FD_TESTS);
 	tcase_add_loop_test(tc, test_closed_pipe, 0, CLOSED_PIPE_TESTS);
 	tcase_add_loop_test(tc, test_closed_pipe_poll, 0, CLOSED_PIPE_TESTS);
+	tcase_add_loop_test(tc, test_closed_pipe_hangup, 0, CLOSED_PIPE_TESTS);
+	tcase_add_loop_test(tc, test_output_hangup, 0, 2);
 #endif
 	suite_add_tcase(s, tc);
 
