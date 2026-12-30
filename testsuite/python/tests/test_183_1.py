@@ -12,6 +12,7 @@ receives, one per datagram.
 """
 
 import os
+import threading
 from collections import Counter
 
 import pytest
@@ -312,6 +313,56 @@ def test_batch_relay_io_no_writes_output_file(scraper):
     assert (
         scraper.wait_for_quiet() == []
     ), "a job that opted out should produce no records"
+
+
+@pytest.fixture
+def fifo_read_once():
+    """A FIFO whose only reader leaves after reading one line."""
+    fifo = os.path.abspath("closed_output.fifo")
+    os.mkfifo(fifo)
+
+    reader = threading.Thread(
+        target=atf.run_command, args=(f"head -n 1 {fifo}",), daemon=True
+    )
+    reader.start()
+
+    yield fifo
+
+    # the reader's open() waits for a writer, so open one if the job never did
+    try:
+        os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+    except OSError:
+        pass
+    reader.join()
+    os.remove(fifo)
+
+
+@pytest.mark.parametrize("relay_io", ["no", "yes"])
+@pytest.mark.parametrize(
+    "sigpipe, exit_code", [("default", "0:13"), ("ignored", "7:0")]
+)
+def test_closed_output_fifo_fails_the_next_write(
+    fifo_read_once, relay_io, sigpipe, exit_code
+):
+    """A task writing to a FIFO with no reader gets SIGPIPE or EPIPE.
+
+    The same with relay_io as without it, rather than the task writing on
+    until its time limit into a relay that has nowhere to put the bytes.
+    """
+    trap = "trap '' PIPE\n" if sigpipe == "ignored" else ""
+    script = "closed_output_fifo.sh"
+    atf.make_bash_script(script, f"{trap}while echo x; do :; done\nexit 7\n")
+
+    job_id = atf.submit_job_sbatch(
+        f"--relay-io={relay_io} -t 2 -o {fifo_read_once} {script}", fatal=True
+    )
+    # well inside the time limit, which is what would end a job stuck
+    # writing to nothing
+    atf.wait_for_job_state(job_id, "DONE", timeout=60, fatal=True)
+
+    assert (
+        atf.get_job_parameter(job_id, "ExitCode", fatal=True) == exit_code
+    ), f"the task's write after the reader left should fail ({sigpipe} SIGPIPE)"
 
 
 def test_unbuffered_output_is_chunked(scraper):
