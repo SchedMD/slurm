@@ -129,6 +129,46 @@ START_TEST(test_params)
 
 END_TEST
 
+#if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(27, 5, 0)
+/* conmgr_init() raises max connections to at least 10 starting at 27.05 */
+static const struct {
+	int requested;
+	int expected;
+} max_connections_tests[] = {
+	{ 1, 10 },
+	{ 9, 10 },
+	{ 10, 10 },
+	{ 11, 11 },
+};
+
+START_TEST(test_max_connections_arg)
+{
+	conmgr_init(max_connections_tests[_i].requested);
+	ck_assert_int_eq(mgr.max_connections,
+			 max_connections_tests[_i].expected);
+	conmgr_fini();
+}
+
+END_TEST
+
+START_TEST(test_max_connections_param)
+{
+	char params[64];
+
+	ck_assert_int_gt(snprintf(params, sizeof(params), "%s%d",
+				  CONMGR_PARAM_MAX_CONN,
+				  max_connections_tests[_i].requested),
+			 0);
+	ck_assert(!conmgr_set_params(params));
+	conmgr_init(0);
+	ck_assert_int_eq(mgr.max_connections,
+			 max_connections_tests[_i].expected);
+	conmgr_fini();
+}
+
+END_TEST
+#endif
+
 /* Issue 51358: watch() early shutdown wakeup fixed in 26.11 */
 START_TEST(test_watch_shutdown_before_start)
 {
@@ -1420,6 +1460,13 @@ extern int main(int argc, char **argv)
 	TCase *tcase = tcase_create("conmgr");
 	tcase_add_unchecked_fixture(tcase, setup, teardown);
 	tcase_add_test(tcase, test_params);
+#if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(27, 5, 0)
+	/* conmgr_init() raises max connections to at least 10 */
+	tcase_add_loop_test(tcase, test_max_connections_arg, 0,
+			    ARRAY_SIZE(max_connections_tests));
+	tcase_add_loop_test(tcase, test_max_connections_param, 0,
+			    ARRAY_SIZE(max_connections_tests));
+#endif
 	tcase_add_test(tcase, test_reinit);
 #if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(26, 5, 0)
 	tcase_add_test(tcase, test_status_code_on_shutdown);
