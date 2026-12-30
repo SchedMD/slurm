@@ -35,8 +35,11 @@
 #include "src/common/pack.h"
 #include "src/common/read_config.h"
 #include "src/common/xmalloc.h"
+#include "src/common/xstring.h"
 
 #include "src/conmgr/conmgr.h"
+
+#include "src/interfaces/conn.h"
 
 static void setup(void)
 {
@@ -129,12 +132,31 @@ static bool write_complete = false;
 static int write_complete_calls = 0;
 static conmgr_work_status_t write_complete_status = CONMGR_WORK_STATUS_INVALID;
 
+/* Queue an extract in on_connection() after the reply */
+static bool queue_extract = false;
+static int queue_extract_rc = SLURM_SUCCESS;
+static bool extracted = false;
+static int extract_calls = 0;
+static conn_t *extract_conn = NULL;
+static conmgr_work_status_t extract_status = CONMGR_WORK_STATUS_INVALID;
+
 static void _on_write_complete(conmgr_callback_args_t conmgr_args, void *arg)
 {
 	slurm_mutex_lock(&lock);
 	write_complete = true;
 	write_complete_calls++;
 	write_complete_status = conmgr_args.status;
+	slurm_mutex_unlock(&lock);
+}
+
+static void _on_extract(conmgr_callback_args_t conmgr_args, conn_t *conn,
+			void *arg)
+{
+	slurm_mutex_lock(&lock);
+	extracted = true;
+	extract_calls++;
+	extract_conn = conn;
+	extract_status = conmgr_args.status;
 	slurm_mutex_unlock(&lock);
 }
 
@@ -146,7 +168,7 @@ static unsigned char _pattern(size_t offset)
 
 static void *_on_connection(conmgr_callback_args_t conmgr_args, void *arg)
 {
-	int rc = SLURM_SUCCESS;
+	int rc = SLURM_SUCCESS, extract_rc = SLURM_SUCCESS;
 
 	/* Queue the reply before any data was read */
 	if (reply_bytes)
@@ -158,8 +180,16 @@ static void *_on_connection(conmgr_callback_args_t conmgr_args, void *arg)
 							_on_write_complete,
 							NULL);
 
+	if (queue_extract)
+		extract_rc =
+			conmgr_queue_extract_con_fd(conmgr_args.con,
+						    _on_extract,
+						    XSTRINGIFY(_on_extract),
+							       NULL);
+
 	slurm_mutex_lock(&lock);
 	queue_write_rc = rc;
+	queue_extract_rc = extract_rc;
 	connected = true;
 	slurm_mutex_unlock(&lock);
 
@@ -433,6 +463,12 @@ static void _reset(size_t bytes)
 	write_complete = false;
 	write_complete_calls = 0;
 	write_complete_status = CONMGR_WORK_STATUS_INVALID;
+	queue_extract = false;
+	queue_extract_rc = SLURM_SUCCESS;
+	extracted = false;
+	extract_calls = 0;
+	extract_conn = NULL;
+	extract_status = CONMGR_WORK_STATUS_INVALID;
 	hangup_out_of_order = false;
 	data_after_input_hangup = false;
 	hangup_output_rc = SLURM_SUCCESS;
@@ -1164,6 +1200,131 @@ START_TEST(test_write_complete)
 
 END_TEST
 
+/* Extraction hands over the file descriptors in a conn_t */
+static void _init_conn(void)
+{
+	xfree(slurm_conf.tls_type);
+	slurm_conf.tls_type = xstrdup("tls/none");
+	xfree(slurm_conf.plugindir);
+	slurm_conf.plugindir = xstrdup(default_plugin_path);
+	ck_assert_int_eq(conn_g_init(), SLURM_SUCCESS);
+}
+
+/*
+ * Peer sends input while the extract waits for a blocked write (_i=0) or the
+ * write fails before the extract (_i=1)
+ */
+START_TEST(test_extract)
+{
+	const bool write_fails = _i;
+	int sv[2] = { -1, -1 }, in[2] = { -1, -1 };
+	int calls = 0, extract_rc = SLURM_ERROR, fd = -1;
+	size_t sent = 0, got = 0;
+	conn_t *conn = NULL;
+	conmgr_work_status_t status = CONMGR_WORK_STATUS_INVALID;
+	char desc[128];
+
+	snprintf(desc, sizeof(desc), "extract %s",
+		 (write_fails ? "after a failed write" :
+				"while a write is blocked"));
+
+	_reset(write_fails ? 1 : BIG_BYTES);
+	queue_extract = true;
+	_init_conn();
+
+	if (write_fails) {
+		int out_fd = -1;
+
+		ck_assert_int_eq(pipe(in), 0);
+		ck_assert_int_ge((out_fd = open("/dev/full", O_WRONLY)), 0);
+		_start(in[0], out_fd, &events);
+	} else {
+		ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
+		ck_assert_int_ge(fcntl(sv[1], F_SETFL, O_NONBLOCK), 0);
+		_start(sv[0], sv[0], &events);
+
+		_wait_for_reply(sv[1], BIG_BYTES, desc);
+		ck_assert_int_eq(_send_data(sv[1], PENDING_INPUT_BYTES, &sent),
+				 SEND_OK);
+
+		/* Let conmgr find the input before the reply is drained */
+		usleep(100 * 1000);
+
+		_read_reply(sv[1], BIG_BYTES, false, desc);
+	}
+
+	ck_assert_msg(_wait_for(&extracted),
+		      "%s: extract callback was not called within %dms", desc,
+		      STALL_MS);
+
+	slurm_mutex_lock(&lock);
+	conn = extract_conn;
+	status = extract_status;
+	got = received;
+	slurm_mutex_unlock(&lock);
+
+	if (write_fails) {
+		ck_assert_msg(!conn, "%s: extract callback got a connection",
+			      desc);
+		ck_assert_msg(status == CONMGR_WORK_STATUS_CANCELLED,
+			      "%s: extract callback got status %s", desc,
+			      conmgr_work_status_string(status));
+	} else {
+		unsigned char buf[PENDING_INPUT_BYTES];
+		ssize_t rc;
+
+		ck_assert_msg(conn, "%s: extract callback got no connection",
+			      desc);
+		ck_assert_msg(status != CONMGR_WORK_STATUS_CANCELLED,
+			      "%s: extract callback got status %s", desc,
+			      conmgr_work_status_string(status));
+		ck_assert_msg(
+			!got,
+			"%s: on_data() got %zu bytes meant for the new owner",
+			desc, got);
+
+		ck_assert_int_ge((fd = conn_g_get_fd(conn)), 0);
+		rc = recv(fd, buf, sizeof(buf), MSG_DONTWAIT);
+		ck_assert_msg(
+			rc == PENDING_INPUT_BYTES,
+			"%s: read() of the extracted fd got %zd/%d bytes: %m",
+			desc, rc, PENDING_INPUT_BYTES);
+		for (int i = 0; i < PENDING_INPUT_BYTES; i++)
+			if (buf[i] != _pattern(i))
+				ck_abort_msg(
+					"%s: bad byte at offset %d of the extracted fd",
+					desc, i);
+
+		conn_g_destroy(conn, true);
+	}
+
+	ck_assert_msg(_wait_for(&finished),
+		      "%s: on_finish() was not called within %dms", desc,
+		      STALL_MS);
+
+	_stop(desc);
+
+	if (sv[1] >= 0)
+		close(sv[1]);
+	if (in[1] >= 0)
+		close(in[1]);
+
+	slurm_mutex_lock(&lock);
+	calls = extract_calls;
+	extract_rc = queue_extract_rc;
+	slurm_mutex_unlock(&lock);
+	xfree(reply);
+	conn_g_fini();
+
+	ck_assert_msg(extract_rc == SLURM_SUCCESS,
+		      "%s: conmgr_queue_extract_con_fd() failed: %s", desc,
+		      slurm_strerror(extract_rc));
+	ck_assert_msg(calls == 1, "%s: extract callback called %d times", desc,
+		      calls);
+}
+
+END_TEST
+
 #endif /* >= 27.05 */
 
 int main(void)
@@ -1196,6 +1357,7 @@ int main(void)
 	tcase_add_loop_test(tc, test_closed_pipe_hangup, 0, CLOSED_PIPE_TESTS);
 	tcase_add_loop_test(tc, test_output_hangup, 0, 2);
 	tcase_add_loop_test(tc, test_write_complete, 0, 2);
+	tcase_add_loop_test(tc, test_extract, 0, 2);
 #endif
 	suite_add_tcase(s, tc);
 
