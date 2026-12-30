@@ -1032,20 +1032,27 @@ END_TEST
 /* Issue 51485: reading no longer stops polling of the connection */
 #include <dlfcn.h>
 #include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <sys/epoll.h>
+#include <sys/un.h>
 
 /* conmgr calls the interposers while holding its own locks */
 static pthread_mutex_t syscall_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_once_t syscall_once = PTHREAD_ONCE_INIT;
 static int (*real_epoll_ctl)(int, int, int, struct epoll_event *) = NULL;
+static int (*real_epoll_wait)(int, struct epoll_event *, int, int) = NULL;
+static int (*real_poll)(struct pollfd *, nfds_t, int) = NULL;
 static int epoll_ctl_fd = -1;
 static int epoll_ctl_calls = 0;
 static int epoll_ctl_unpolled = 0;
+static int poll_calls = 0;
 
 static void _resolve_syscalls(void)
 {
 	real_epoll_ctl = dlsym(RTLD_NEXT, "epoll_ctl");
+	real_epoll_wait = dlsym(RTLD_NEXT, "epoll_wait");
+	real_poll = dlsym(RTLD_NEXT, "poll");
 }
 
 /* Interposed for conmgr to count changes to how epoll_ctl_fd is polled */
@@ -1062,6 +1069,30 @@ extern int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event)
 	slurm_mutex_unlock(&syscall_lock);
 
 	return real_epoll_ctl(epfd, op, fd, event);
+}
+
+static void _count_poll(void)
+{
+	pthread_once(&syscall_once, _resolve_syscalls);
+
+	slurm_mutex_lock(&syscall_lock);
+	poll_calls++;
+	slurm_mutex_unlock(&syscall_lock);
+}
+
+/* Interposed for conmgr to count when epoll is polled */
+extern int epoll_wait(int epfd, struct epoll_event *events, int maxevents,
+		      int timeout)
+{
+	_count_poll();
+	return real_epoll_wait(epfd, events, maxevents, timeout);
+}
+
+/* Interposed for conmgr to count when poll() is called */
+extern int poll(struct pollfd *fds, nfds_t nfds, int timeout)
+{
+	_count_poll();
+	return real_poll(fds, nfds, timeout);
 }
 
 START_TEST(test_read_keeps_polling)
@@ -1223,6 +1254,82 @@ START_TEST(test_read_streaming_runs_on_data)
 		max_bytes <= (2 * (size_t) sndbuf),
 		"on_data() got %zu bytes at once, more than one read() of about %d bytes",
 		max_bytes, sndbuf);
+}
+
+END_TEST
+
+static int _connect_unix(const struct sockaddr_un *addr, socklen_t addrlen)
+{
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+
+	ck_assert_int_ge(fd, 0);
+	ck_assert(!connect(fd, (const struct sockaddr *) addr, addrlen));
+	return fd;
+}
+
+START_TEST(test_quiesce_stops_polling)
+{
+	static const conmgr_events_t events = {
+		.on_connection = _return_arg_on_connection,
+		.on_data = _count_on_data,
+		.on_finish = _record_on_finish,
+	};
+	struct sockaddr_un addr = { .sun_family = AF_UNIX };
+	socklen_t addrlen = sizeof(addr.sun_family);
+	int listen_fd = -1, client = -1, quiesced_polls = 0;
+	int quiesced_connections = 0;
+
+	/* Binding only the family gets a unique abstract address */
+	ck_assert_int_ge((listen_fd = socket(AF_UNIX, SOCK_STREAM, 0)), 0);
+	ck_assert(!bind(listen_fd, (struct sockaddr *) &addr, addrlen));
+	addrlen = sizeof(addr);
+	ck_assert(!getsockname(listen_fd, (struct sockaddr *) &addr, &addrlen));
+	ck_assert(!listen(listen_fd, SLURM_DEFAULT_LISTEN_BACKLOG));
+
+	/* Without slurm.conf the default quiesce timeout would be 0 */
+	ck_assert(!conmgr_set_params("CONMGR_QUIESCE_TIMEOUT=60"));
+	if (_i)
+		ck_assert(!conmgr_set_params(CONMGR_PARAM_POLL_ONLY));
+	workerpool_init(0, 0, NULL);
+	conmgr_init(0);
+	ck_assert_int_eq(conmgr_process_fd_listen(listen_fd, CON_TYPE_RAW,
+						  &conmgr_timeouts_disabled,
+						  &events, CON_FLAG_NONE, NULL),
+			 SLURM_SUCCESS);
+	ck_assert_int_eq(conmgr_run(false), SLURM_SUCCESS);
+
+	/* An accepted connection proves the listener is polled */
+	client = _connect_unix(&addr, addrlen);
+	ck_assert(_wait_for(&connection_calls, 1));
+	close(client);
+	ck_assert(_wait_for(&finish_calls, 1));
+
+	conmgr_quiesce(__func__);
+
+	slurm_mutex_lock(&syscall_lock);
+	poll_calls = 0;
+	slurm_mutex_unlock(&syscall_lock);
+
+	client = _connect_unix(&addr, addrlen);
+	usleep(100000);
+
+	slurm_mutex_lock(&syscall_lock);
+	quiesced_polls = poll_calls;
+	slurm_mutex_unlock(&syscall_lock);
+	slurm_mutex_lock(&quiesce_lock);
+	quiesced_connections = connection_calls;
+	slurm_mutex_unlock(&quiesce_lock);
+
+	conmgr_unquiesce(__func__);
+	ck_assert(_wait_for(&connection_calls, 2));
+
+	close(client);
+	conmgr_request_shutdown();
+	conmgr_fini();
+	workerpool_fini();
+
+	ck_assert_int_eq(quiesced_polls, 0);
+	ck_assert_int_eq(quiesced_connections, 1);
 }
 
 END_TEST
@@ -1496,6 +1603,8 @@ extern int main(int argc, char **argv)
 	tcase_add_test(tcase, test_read_streaming_runs_on_data);
 	tcase_add_test(tcase, test_refused_input_waits_for_more);
 	tcase_add_test(tcase, test_tls_handshake_before_eof);
+	/* No file descriptor is polled while quiesced, with epoll or poll() */
+	tcase_add_loop_test(tcase, test_quiesce_stops_polling, 0, 2);
 #endif
 
 	Suite *suite = suite_create("conmgr");
