@@ -123,6 +123,21 @@ static bool hangup_out_of_order = false;
 static bool data_after_input_hangup = false;
 static int hangup_output_rc = SLURM_SUCCESS;
 
+/* Queue write complete work in on_connection() after the reply */
+static bool queue_write_complete = false;
+static bool write_complete = false;
+static int write_complete_calls = 0;
+static conmgr_work_status_t write_complete_status = CONMGR_WORK_STATUS_INVALID;
+
+static void _on_write_complete(conmgr_callback_args_t conmgr_args, void *arg)
+{
+	slurm_mutex_lock(&lock);
+	write_complete = true;
+	write_complete_calls++;
+	write_complete_status = conmgr_args.status;
+	slurm_mutex_unlock(&lock);
+}
+
 /* Hash of the whole offset to catch lost, duplicated or reordered blocks */
 static unsigned char _pattern(size_t offset)
 {
@@ -137,6 +152,11 @@ static void *_on_connection(conmgr_callback_args_t conmgr_args, void *arg)
 	if (reply_bytes)
 		rc = conmgr_queue_write_data(conmgr_args.con, reply,
 					     reply_bytes);
+
+	if (queue_write_complete)
+		conmgr_add_work_con_write_complete_fifo(conmgr_args.con,
+							_on_write_complete,
+							NULL);
 
 	slurm_mutex_lock(&lock);
 	queue_write_rc = rc;
@@ -321,13 +341,19 @@ static send_result_t _send_data(int fd, size_t bytes, size_t *sent_ptr)
 	return SEND_OK;
 }
 
-/* Read all of the reply until EOF and check every byte */
-static void _read_reply(int fd, size_t expected, const char *desc)
+/*
+ * Read all of the reply and check every byte
+ * IN eof - read until EOF instead of stopping after the expected bytes
+ */
+static void _read_reply(int fd, size_t expected, bool eof, const char *desc)
 {
 	size_t total = 0;
 	unsigned char chunk[64 * 1024];
 
-	for (;;) {
+	while (eof || (total < expected)) {
+		const size_t len =
+			(eof ? sizeof(chunk) :
+			       MIN(sizeof(chunk), (expected - total)));
 		struct pollfd pfd = { .fd = fd, .events = POLLIN };
 		int prc = poll(&pfd, 1, STALL_MS);
 		ssize_t rc;
@@ -344,7 +370,7 @@ static void _read_reply(int fd, size_t expected, const char *desc)
 			desc, total, expected);
 		ck_assert_msg(prc > 0, "%s: poll() failed: %m", desc);
 
-		if ((rc = read(fd, chunk, sizeof(chunk))) < 0) {
+		if ((rc = read(fd, chunk, len)) < 0) {
 			if ((errno == EINTR) || (errno == EAGAIN) ||
 			    (errno == EWOULDBLOCK))
 				continue;
@@ -403,6 +429,10 @@ static void _reset(size_t bytes)
 	hangup_calls = 0;
 	hangup_called = false;
 	memset(hangups, 0, sizeof(hangups));
+	queue_write_complete = false;
+	write_complete = false;
+	write_complete_calls = 0;
+	write_complete_status = CONMGR_WORK_STATUS_INVALID;
 	hangup_out_of_order = false;
 	data_after_input_hangup = false;
 	hangup_output_rc = SLURM_SUCCESS;
@@ -521,7 +551,7 @@ static void _test_shared_fd(int i, bool shut_rd_late,
 		/* Let conmgr hit a full socket first */
 		if (reply_size > 1)
 			usleep(100 * 1000);
-		_read_reply(sv[1], reply_size, desc);
+		_read_reply(sv[1], reply_size, true, desc);
 	}
 
 	ck_assert_msg(_wait_for(&finished),
@@ -745,7 +775,7 @@ static void _test_split(int i, const conmgr_events_t *con_events)
 		/* Let conmgr hit a full socket first */
 		if (reply_size > 1)
 			usleep(100 * 1000);
-		_read_reply(out[1], reply_size, desc);
+		_read_reply(out[1], reply_size, true, desc);
 	}
 
 	ck_assert_msg(_wait_for(&finished),
@@ -1051,6 +1081,89 @@ START_TEST(test_output_hangup)
 
 END_TEST
 
+/*
+ * Write complete work waits for the peer to read the reply (_i=0) or for the
+ * output pipe to close (_i=1)
+ */
+START_TEST(test_write_complete)
+{
+	const bool closed_pipe = _i;
+	/* conmgr reads in[0] and writes out[1] while the peer has the others */
+	int in[2] = { -1, -1 }, out[2] = { -1, -1 };
+	int calls = 0, work_calls = 0;
+	conmgr_work_status_t work_status = CONMGR_WORK_STATUS_INVALID;
+	bool ran = false;
+	char desc[128];
+
+	snprintf(desc, sizeof(desc), "write complete work with %s",
+		 (closed_pipe ? "a closed output pipe" :
+				"a peer reading the reply"));
+
+	_reset(BIG_BYTES);
+	queue_write_complete = true;
+
+	if (closed_pipe) {
+		ck_assert_int_eq(pipe(in), 0);
+		ck_assert_int_eq(pipe(out), 0);
+	} else {
+		ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, in), 0);
+		out[0] = in[1];
+		out[1] = in[0];
+	}
+	ck_assert_int_ge(fcntl(out[0], F_SETFL, O_NONBLOCK), 0);
+
+	_start(in[0], out[1], &events);
+
+	_wait_for_reply(out[0], BIG_BYTES, desc);
+
+	slurm_mutex_lock(&lock);
+	ran = write_complete;
+	slurm_mutex_unlock(&lock);
+	ck_assert_msg(!ran, "%s: work ran while the reply was pending", desc);
+
+	if (closed_pipe) {
+		ck_assert_int_eq(close(out[0]), 0);
+		ck_assert_msg(
+			_wait_for(&write_complete),
+			"%s: work did not run within %dms after the output closed",
+			desc, STALL_MS);
+		ck_assert_int_eq(close(in[1]), 0);
+	} else {
+		_read_reply(out[0], BIG_BYTES, false, desc);
+		ck_assert_msg(
+			_wait_for(&write_complete),
+			"%s: work did not run within %dms after the peer read the reply",
+			desc, STALL_MS);
+		ck_assert_int_eq(shutdown(in[1], SHUT_WR), 0);
+	}
+
+	ck_assert_msg(_wait_for(&finished),
+		      "%s: on_finish() was not called within %dms", desc,
+		      STALL_MS);
+
+	_stop(desc);
+
+	if (!closed_pipe)
+		close(in[1]);
+
+	slurm_mutex_lock(&lock);
+	calls = finish_calls;
+	work_calls = write_complete_calls;
+	work_status = write_complete_status;
+	slurm_mutex_unlock(&lock);
+	xfree(reply);
+
+	ck_assert_msg(calls == 1, "%s: on_finish() called %d times", desc,
+		      calls);
+	ck_assert_msg(work_calls == 1, "%s: work ran %d times", desc,
+		      work_calls);
+	ck_assert_msg(work_status == CONMGR_WORK_STATUS_RUN,
+		      "%s: work ran with status %s", desc,
+		      conmgr_work_status_string(work_status));
+}
+
+END_TEST
+
 #endif /* >= 27.05 */
 
 int main(void)
@@ -1082,6 +1195,7 @@ int main(void)
 	tcase_add_loop_test(tc, test_closed_pipe_poll, 0, CLOSED_PIPE_TESTS);
 	tcase_add_loop_test(tc, test_closed_pipe_hangup, 0, CLOSED_PIPE_TESTS);
 	tcase_add_loop_test(tc, test_output_hangup, 0, 2);
+	tcase_add_loop_test(tc, test_write_complete, 0, 2);
 #endif
 	suite_add_tcase(s, tc);
 
