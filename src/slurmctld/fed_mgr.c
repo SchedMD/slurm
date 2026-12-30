@@ -1714,6 +1714,26 @@ static int _fed_mgr_job_allocate_sib(char *sib_name, job_desc_msg_t *job_desc,
 		error("REQUEST_SUBMIT_BATCH_JOB lacks alloc_node");
 	}
 
+	/*
+	 * A sibling job arrives from the origin slurmctld rather than from the
+	 * user, so msg.auth starts out as SlurmUser. Translate it to the job
+	 * owner the same way auth_g_get_ids() does for a direct submission, so
+	 * that the association lookup and the partition access checks in
+	 * _job_create() are made for the owner and not for SlurmUser.
+	 * _handle_fed_job_cancel() builds its message from the owner this way.
+	 */
+	if (error_code == SLURM_SUCCESS) {
+		msg.auth = SLURM_MSG_AUTH_INIT_USER(job_desc->target_user.uid,
+						    job_desc->target_user.gid);
+
+		if (validate_slurm_user(msg.auth.uid)) {
+			msg.auth.level = AUTH_LEVEL_INTERNAL;
+			msg.auth.username = msg.auth.uid ?
+				slurm_conf.slurm_user_name : "root";
+		} else
+			assoc_mgr_complete_msg_auth(&msg.auth);
+	}
+
 	if (error_code == SLURM_SUCCESS)
 		error_code = validate_job_create_req(&msg, job_desc, &err_msg);
 
