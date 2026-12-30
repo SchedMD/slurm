@@ -1726,7 +1726,19 @@ static int _fed_mgr_job_allocate_sib(char *sib_name, job_desc_msg_t *job_desc,
 		msg.auth = SLURM_MSG_AUTH_INIT_USER(job_desc->target_user.uid,
 						    job_desc->target_user.gid);
 
-		if (validate_slurm_user(msg.auth.uid)) {
+		/*
+		 * The origin rejects these in _valid_id() before the job is
+		 * forwarded, so only a malfunctioning sibling sends one.
+		 */
+		if ((msg.auth.uid == NO_VAL) ||
+		    (msg.auth.uid == SLURM_AUTH_NOBODY) ||
+		    (msg.auth.gid == NO_VAL) ||
+		    (msg.auth.gid == SLURM_AUTH_NOBODY)) {
+			error_code = ESLURM_USER_ID_MISSING;
+			error("%s: rejecting sibling JobId=%u from %s without a valid owner: UID=%u GID=%u",
+			      __func__, job_desc->step_id.job_id, sib_name,
+			      msg.auth.uid, msg.auth.gid);
+		} else if (validate_slurm_user(msg.auth.uid)) {
 			msg.auth.level = AUTH_LEVEL_INTERNAL;
 			msg.auth.username = msg.auth.uid ?
 				slurm_conf.slurm_user_name : "root";
