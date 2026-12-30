@@ -108,7 +108,9 @@ extern void *slurm_rest_auth_p_get_db_conn(rest_auth_context_t *context)
 
 	error("%s: unable to connect to slurmdbd: %m",
 	      __func__);
-	data->db_conn = NULL;
+
+	if (data->db_conn)
+		slurmdb_connection_close(&data->db_conn);
 
 	return NULL;
 }
