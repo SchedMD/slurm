@@ -127,6 +127,15 @@ static bool hangup_out_of_order = false;
 static bool data_after_input_hangup = false;
 static int hangup_output_rc = SLURM_SUCCESS;
 
+/* Time on_data() takes so that the writer refills the input before a read */
+static int on_data_delay_us = 0;
+
+/* Peer thread writing input without pause */
+static bool writer_stop = false;
+static bool writer_done = false;
+/* First on_hangup() was called while the writer was still writing */
+static bool hangup_while_writing = false;
+
 /* Queue write complete work in on_connection() after the reply */
 static bool queue_write_complete = false;
 static bool write_complete = false;
@@ -227,6 +236,14 @@ static int _on_data(conmgr_callback_args_t conmgr_args, void *arg)
 	const unsigned char *data = (const unsigned char *) get_buf_data(in);
 	const size_t bytes = size_buf(in);
 	bool bad = false;
+	int delay_us;
+
+	slurm_mutex_lock(&lock);
+	delay_us = on_data_delay_us;
+	slurm_mutex_unlock(&lock);
+
+	if (delay_us)
+		usleep(delay_us);
 
 	slurm_mutex_lock(&lock);
 	for (size_t i = 0; i < bytes; i++)
@@ -262,6 +279,8 @@ static int _on_hangup(conmgr_callback_args_t conmgr_args,
 	slurm_mutex_lock(&lock);
 	if (!connected || finished)
 		hangup_out_of_order = true;
+	if (!hangup_calls)
+		hangup_while_writing = !writer_done;
 	if (hangup_calls < MAX_HANGUPS) {
 		hangups[hangup_calls] = hangup;
 		hangup_received[hangup_calls] = received;
@@ -504,6 +523,10 @@ static void _reset(size_t bytes)
 	hangup_out_of_order = false;
 	data_after_input_hangup = false;
 	hangup_output_rc = SLURM_SUCCESS;
+	writer_stop = false;
+	on_data_delay_us = 0;
+	writer_done = false;
+	hangup_while_writing = false;
 	reply_bytes = bytes;
 	reply = (bytes ? xmalloc(bytes) : NULL);
 	for (size_t i = 0; i < bytes; i++)
@@ -1149,6 +1172,96 @@ START_TEST(test_output_hangup)
 
 END_TEST
 
+/* Write input to the fd in arg until conmgr closes it or the test stops */
+static void *_writer(void *arg)
+{
+	const int fd = *(int *) arg;
+	size_t sent = 0;
+
+	for (;;) {
+		bool stop;
+
+		slurm_mutex_lock(&lock);
+		stop = writer_stop;
+		slurm_mutex_unlock(&lock);
+
+		if (stop || (_send_data(fd, (sent + 4096), &sent) != SEND_OK))
+			break;
+	}
+
+	slurm_mutex_lock(&lock);
+	writer_done = true;
+	slurm_mutex_unlock(&lock);
+
+	return NULL;
+}
+
+/* Input that never pauses must not delay on_hangup() of the output */
+START_TEST(test_output_hangup_busy_input)
+{
+	const int rc = ECONNABORTED;
+	int in[2] = { -1, -1 }, out[2] = { -1, -1 };
+	int calls = 0, status = SLURM_ERROR;
+	conmgr_hangup_t first = CONMGR_HANGUP_INVALID;
+	bool while_writing = false;
+	pthread_t tid;
+	char desc[128];
+
+	snprintf(
+		desc, sizeof(desc),
+		"on_hangup() returns %s for a closed output pipe while the peer keeps writing",
+		slurm_strerror(rc));
+
+	_reset(BIG_BYTES);
+	hangup_output_rc = rc;
+	on_data_delay_us = 1000;
+
+	ck_assert_int_eq(pipe(in), 0);
+	ck_assert_int_eq(pipe(out), 0);
+	ck_assert_int_ge(fcntl(in[1], F_SETFL, O_NONBLOCK), 0);
+	ck_assert_int_eq(close(out[0]), 0);
+
+	_start(in[0], out[1], &hangup_events);
+	ck_assert_int_eq(pthread_create(&tid, NULL, _writer, &in[1]), 0);
+
+	ck_assert_msg(_wait_for(&hangup_called),
+		      "%s: on_hangup() was not called within %dms", desc,
+		      STALL_MS);
+	ck_assert_msg(_wait_for(&finished),
+		      "%s: on_finish() was not called within %dms", desc,
+		      STALL_MS);
+
+	slurm_mutex_lock(&lock);
+	writer_stop = true;
+	slurm_mutex_unlock(&lock);
+	ck_assert_int_eq(pthread_join(tid, NULL), 0);
+
+	_stop(desc);
+	close(in[1]);
+
+	slurm_mutex_lock(&lock);
+	calls = finish_calls;
+	status = finish_status;
+	first = hangups[0];
+	while_writing = hangup_while_writing;
+	slurm_mutex_unlock(&lock);
+	xfree(reply);
+
+	ck_assert_msg(while_writing,
+		      "%s: writer stopped before on_hangup() was called", desc);
+	ck_assert_msg(calls == 1, "%s: on_finish() called %d times", desc,
+		      calls);
+	ck_assert_msg(
+		first == CONMGR_HANGUP_OUTPUT,
+		"%s: first on_hangup() got hangup %d instead of the output",
+		desc, first);
+	ck_assert_msg(status == rc,
+		      "%s: on_finish() got status \"%s\" instead of \"%s\"",
+		      desc, slurm_strerror(status), slurm_strerror(rc));
+}
+
+END_TEST
+
 /*
  * Write complete work waits for the peer to read the reply (_i=0) or for the
  * output pipe to close (_i=1)
@@ -1508,6 +1621,7 @@ int main(void)
 	tcase_add_loop_test(tc, test_write_complete, 0, 2);
 	tcase_add_loop_test(tc, test_extract, 0, 2);
 	tcase_add_loop_test(tc, test_unsupported_polling, 0, 2);
+	tcase_add_test(tc, test_output_hangup_busy_input);
 #endif
 	suite_add_tcase(s, tc);
 
