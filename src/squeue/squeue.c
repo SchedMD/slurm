@@ -101,7 +101,7 @@ main (int argc, char **argv)
 		working_cluster_rec = list_peek(params.clusters);
 
 	while (1) {
-		if ((!params.no_header) &&
+		if (!params.no_header && !params.mimetype &&
 		    (params.iterate || params.verbose || params.long_list))
 			print_date();
 

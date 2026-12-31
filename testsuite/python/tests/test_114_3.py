@@ -5,6 +5,7 @@
 import json
 
 import pytest
+import yaml
 
 import atf
 
@@ -15,13 +16,19 @@ def setup():
     atf.require_slurm_running()
 
 
-def test_json():
-    """Verify squeue --json has the correct format and meta data command"""
+@pytest.mark.parametrize("output_format", ["json", "yaml"])
+@pytest.mark.parametrize("options", ["", "--long", "--long --noheader"])
+def test_structured_output(output_format, options):
+    """Verify formatting options do not add headers to structured output."""
 
-    expected_command = ["squeue", "--json"]
+    expected_command = ["squeue", f"--{output_format}", *options.split()]
 
-    output = atf.run_command_output("squeue --json", fatal=True)
-    json_data = json.loads(output)
-    assert json_data is not None
+    output = atf.run_command_output(" ".join(expected_command), fatal=True)
+    if output_format == "json":
+        data = json.loads(output)
+    else:
+        data = yaml.safe_load(output)
+    assert isinstance(data, dict)
+    assert isinstance(data["jobs"], list)
     if atf.get_version("bin/squeue") >= (26, 5):
-        assert json_data["meta"]["command"] == expected_command
+        assert data["meta"]["command"] == expected_command
