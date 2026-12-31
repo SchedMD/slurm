@@ -64,6 +64,7 @@
 
 static void _combine_pending_array_tasks(list_t *l);
 static bool _filter_job(job_info_t *job);
+static bool _filter_job_state(uint32_t job_state);
 static int	_filter_job_part(char *part_name);
 static int	_filter_step(job_step_info_t * step);
 static void	_job_list_del(void *x);
@@ -232,6 +233,22 @@ extern void squeue_filter_jobs_for_json(job_info_msg_t *job_info)
 	xfree(job_info->job_array);
 	job_info->job_array = tmp_jobs;
 	job_info->record_count = new_array_size;
+}
+
+extern void squeue_filter_job_states_for_json(job_state_response_msg_t
+						      *job_info)
+{
+	uint32_t new_array_size = 0;
+
+	for (uint32_t i = 0; i < job_info->jobs_count; i++) {
+		if (_filter_job_state(job_info->jobs[i].state)) {
+			FREE_NULL_BITMAP(job_info->jobs[i]
+						 .array_task_id_bitmap);
+			continue;
+		}
+		job_info->jobs[new_array_size++] = job_info->jobs[i];
+	}
+	job_info->jobs_count = new_array_size;
 }
 
 /* Combine a job array's task "reason" into the master job array record
@@ -3118,6 +3135,45 @@ static int _find_any_resv(void *x, void *arg)
 	return list_find_first(arg, slurm_find_char_exact_in_list, x) ? 1 : 0;
 }
 
+static bool _filter_job_state(uint32_t job_state)
+{
+	if (params.all_states)
+		return false;
+
+	if (params.state_list) {
+		bool filter = true;
+		uint32_t *state_id;
+		list_itr_t *iterator = list_iterator_create(params.state_list);
+
+		while ((state_id = list_next(iterator))) {
+			bool match = false;
+			if (*state_id & JOB_STATE_FLAGS) {
+				if (*state_id & job_state)
+					match = true;
+			} else if (*state_id == job_state)
+				match = true;
+			if (match) {
+				filter = false;
+				break;
+			}
+		}
+		list_iterator_destroy(iterator);
+		return filter;
+	}
+
+	if (job_state & (JOB_STAGE_OUT | JOB_COMPLETING))
+		return false;
+
+	switch (job_state & JOB_STATE_BASE) {
+	case JOB_PENDING:
+	case JOB_RUNNING:
+	case JOB_SUSPENDED:
+		return false;
+	default:
+		return true;
+	}
+}
+
 /*
  * Filter job records per input specifications.
  * Returns true if the job should be filtered out (not printed).
@@ -3127,7 +3183,6 @@ static bool _filter_job(job_info_t *job)
 	int i;
 	list_itr_t *iterator;
 	uint32_t *user;
-	uint32_t *state_id;
 	char *account, *license, *qos, *name;
 	squeue_job_step_t *job_step_id;
 	bool partial_array = false;
@@ -3248,33 +3303,8 @@ static bool _filter_job(job_info_t *job)
 			return true;
 	}
 
-	if (params.all_states) {
-	} else if (params.state_list) {
-		bool filter = true;
-		iterator = list_iterator_create(params.state_list);
-		while ((state_id = list_next(iterator))) {
-			bool match = false;
-			if (*state_id &  JOB_STATE_FLAGS) {
-				if (*state_id &  job->job_state)
-					match = true;
-			} else if (*state_id == job->job_state)
-				match = true;
-			if (match) {
-				filter = false;
-				break;
-			}
-		}
-		list_iterator_destroy(iterator);
-		if (filter)
-			return true;
-	} else {
-		if (!IS_JOB_PENDING(job) &&
-		    !IS_JOB_RUNNING(job) &&
-		    !IS_JOB_STAGE_OUT(job) &&
-		    !IS_JOB_SUSPENDED(job) &&
-		    !IS_JOB_COMPLETING(job))
-			return true;
-	}
+	if (_filter_job_state(job->job_state))
+		return true;
 
 	if ((params.nodes)
 	    && ((job->nodes == NULL)

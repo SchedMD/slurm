@@ -241,6 +241,8 @@ static int _query_job_states(int argc, char **argv)
 		goto cleanup;
 
 	if (params.mimetype) {
+		if (jsr)
+			squeue_filter_job_states_for_json(jsr);
 		openapi_resp_job_state_t resp = {
 			.jobs = jsr,
 		};
