@@ -517,7 +517,12 @@ def test_filter_hetjobs(
         wait_for_jobs(matching_hetjobs, "CANCELLED")
         wait_for_jobs(mismatching_hetjobs, mismatch_job_state)
     if scancel_opt != "state":
-        wait_for_jobs([het_jobs[1]], "CANCELLED")
+        # Before 27.05, slurmctld cancelled a pending component on its own
+        rejects_pending = atf.get_version("sbin/slurmctld") >= (27, 5)
+        if match_job_state == "PENDING" and rejects_pending:
+            wait_for_jobs([het_jobs[1]], "PENDING")
+        else:
+            wait_for_jobs([het_jobs[1]], "CANCELLED")
         wait_for_jobs([het_jobs[0]], mismatch_job_state)
 
 
