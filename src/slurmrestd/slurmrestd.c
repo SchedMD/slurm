@@ -701,7 +701,7 @@ int main(int argc, char **argv)
 
 	/* Load serializers if they are present */
 	serializer_required(MIME_TYPE_JSON);
-	if (getenv("SLURMRESTD_YAML"))
+	if (getenv(ENV_CONFIG_YAML))
 		serializer_required(MIME_TYPE_YAML);
 	serializer_required(MIME_TYPE_URL_ENCODED);
 
