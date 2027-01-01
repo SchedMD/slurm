@@ -980,8 +980,14 @@ static void _adjust_limit_usage(int type, job_record_t *job_ptr,
 
 	memset(used_tres_run_secs, 0, sizeof(uint64_t) * slurmctld_tres_cnt);
 
-	if (!(accounting_enforce & ACCOUNTING_ENFORCE_LIMITS) ||
-	    !_valid_job_assoc(job_ptr, assoc_locked))
+	if (!(accounting_enforce & ACCOUNTING_ENFORCE_LIMITS)) {
+		if ((type == ACCT_POLICY_JOB_FINI) && job_ptr->start_time &&
+		    job_ptr->assoc_ptr)
+			priority_g_job_end(job_ptr);
+		return;
+	}
+
+	if (!_valid_job_assoc(job_ptr, assoc_locked))
 		return;
 
 	if (type == ACCT_POLICY_JOB_FINI)

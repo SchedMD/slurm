@@ -52,9 +52,11 @@
  * overwritten when linking with the slurmctld.
  */
 #if defined (__APPLE__)
+extern uint16_t accounting_enforce __attribute__((weak_import));
 extern list_t *job_list  __attribute__((weak_import));
 extern int slurmctld_tres_cnt __attribute__((weak_import));
 #else
+uint16_t accounting_enforce = 0;
 list_t *job_list = NULL;
 int slurmctld_tres_cnt = 0;
 #endif
@@ -202,6 +204,9 @@ extern void priority_p_job_end(job_record_t *job_ptr)
 	uint64_t *unused_tres_run_secs;
 	assoc_mgr_lock_t locks = { NO_LOCK, WRITE_LOCK, NO_LOCK,
 				   WRITE_LOCK, NO_LOCK, NO_LOCK, NO_LOCK };
+
+	if (!(accounting_enforce & ACCOUNTING_ENFORCE_LIMITS))
+		return;
 
 	/* No decaying in basic priority. Just remove the total secs. */
 	unused_tres_run_secs = xmalloc(sizeof(uint64_t) * slurmctld_tres_cnt);
