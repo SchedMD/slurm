@@ -206,6 +206,12 @@ int pmixp_coll_tree_init(pmixp_coll_t *coll, hostlist_t **hl)
 	tree->state = PMIXP_COLL_TREE_SYNC;
 
 	width = slurm_conf.tree_width;
+	/*
+	 * Cap the tree width when the job has fewer nodes, since
+	 * reverse_tree_info() builds no tree at all for a larger width.
+	 */
+	if (width >= coll->peers_cnt)
+		width = MAX(1, coll->peers_cnt - 1);
 	reverse_tree_info(coll->my_peerid, coll->peers_cnt, width,
 			  &tree->prnt_peerid, &tree->chldrn_cnt, &depth,
 			  &max_depth);
