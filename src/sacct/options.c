@@ -1295,12 +1295,12 @@ static void _print_kv(slurmdb_job_rec_t *job)
 /* do_list() -- List the assembled data
  *
  * In:	Nothing explicit.
- * Out:	void.
+ * Out:	SLURM_SUCCESS or an error code.
  *
  * At this point, we have already selected the desired data,
  * so we just need to print it for the user.
  */
-extern void do_list(data_parser_t *parser)
+extern int do_list(data_parser_t *parser)
 {
 	list_itr_t *itr = NULL;
 	list_itr_t *itr_step = NULL;
@@ -1308,14 +1308,12 @@ extern void do_list(data_parser_t *parser)
 	slurmdb_step_rec_t *step = NULL;
 	slurmdb_job_cond_t *job_cond = params.job_cond;
 
-	if (params.mimetype) {
-		errno = data_parser_dump_cli_single(
+	if (params.mimetype)
+		return data_parser_dump_cli_single(
 			DATA_PARSER_OPENAPI_SLURMDBD_JOBS_RESP, jobs, parser);
-		return;
-	}
 
 	if (!jobs)
-		return;
+		return SLURM_SUCCESS;
 
 	itr = list_iterator_create(jobs);
 	while ((job = list_next(itr))) {
@@ -1350,6 +1348,7 @@ extern void do_list(data_parser_t *parser)
 		}
 	}
 	list_iterator_destroy(itr);
+	return SLURM_SUCCESS;
 }
 
 /* do_list_completion() -- List the assembled data

@@ -206,7 +206,7 @@ int main(int argc, char **argv)
 	if (params.opt_completion)
 		do_list_completion();
 	else
-		do_list(parser);
+		rc = do_list(parser);
 
 cleanup:
 	if (params.mimetype)
@@ -219,6 +219,6 @@ cleanup:
 	log_fini();
 #endif
 
-	/* Collapse load errno to 1 to match sacct's historic exit. */
+	/* Return 1 for load or dump errors. */
 	return (rc ? 1 : 0);
 }
