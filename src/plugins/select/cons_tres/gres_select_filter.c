@@ -639,14 +639,16 @@ static int _set_shared_task_bits(int node_inx,
 /* Sort by descending link count, so the best connected device comes first */
 static int _compare_gres_by_links(const void *x, const void *y)
 {
-	int x_links = sorting_links_cnt[*(int *) x];
-	int y_links = sorting_links_cnt[*(int *) y];
+	int g_x = *(int *) x;
+	int g_y = *(int *) y;
+	int x_links = sorting_links_cnt[g_x];
+	int y_links = sorting_links_cnt[g_y];
 
 	if (x_links > y_links)
 		return -1;
 	if (x_links < y_links)
 		return 1;
-	return 0;
+	return g_x - g_y;
 }
 
 /*
@@ -692,6 +694,82 @@ static void _update_and_sort_by_links(int *sorted_gres, int *links_cnt,
 	sorting_links_cnt = links_cnt;
 	qsort(sorted_gres, gres_cnt, sizeof(int), _compare_gres_by_links);
 	sorting_links_cnt = NULL;
+}
+
+/*
+ * Pick the initial seed device when no device has been selected on this node
+ * yet. Prefer a connected group that can satisfy gres_needed with the fewest
+ * leftover linked peers (best-fit), falling back to the device with the most
+ * linked available peers and highest link weight sum.
+ */
+static int _pick_first_linked_gres(bitstr_t *sock_bits, bitstr_t *select_bits,
+				   gres_node_state_t *gres_ns,
+				   bool use_total_gres, uint64_t gres_cnt,
+				   uint64_t gres_needed)
+{
+	int best_g = -1;
+	bool best_fits = false;
+	uint64_t best_peers = 0;
+	int best_weight = -1;
+
+	if (!gres_ns->links_cnt || (gres_ns->link_len != gres_cnt))
+		return -1;
+
+	for (int g = 0; g < gres_cnt; g++) {
+		uint64_t peers = 0;
+		int weight_sum = 0;
+		bool fits;
+
+		if (!bit_test(sock_bits, g) || bit_test(select_bits, g) ||
+		    (!use_total_gres && bit_test(gres_ns->gres_bit_alloc, g)))
+			continue;
+
+		for (int h = 0; h < gres_cnt; h++) {
+			if ((h == g) || !bit_test(sock_bits, h) ||
+			    bit_test(select_bits, h) ||
+			    (!use_total_gres &&
+			     bit_test(gres_ns->gres_bit_alloc, h)))
+				continue;
+			if ((gres_ns->links_cnt[g][h] > 0) &&
+			    (gres_ns->links_cnt[h][g] > 0)) {
+				peers++;
+				weight_sum += gres_ns->links_cnt[g][h];
+			}
+		}
+
+		fits = ((peers + 1) >= gres_needed);
+		if (best_g == -1) {
+			best_g = g;
+			best_fits = fits;
+			best_peers = peers;
+			best_weight = weight_sum;
+			continue;
+		}
+		if (fits && !best_fits) {
+			best_g = g;
+			best_fits = true;
+			best_peers = peers;
+			best_weight = weight_sum;
+		} else if (fits && best_fits) {
+			if ((peers < best_peers) ||
+			    ((peers == best_peers) &&
+			     (weight_sum > best_weight))) {
+				best_g = g;
+				best_peers = peers;
+				best_weight = weight_sum;
+			}
+		} else if (!fits && !best_fits) {
+			if ((peers > best_peers) ||
+			    ((peers == best_peers) &&
+			     (weight_sum > best_weight))) {
+				best_g = g;
+				best_peers = peers;
+				best_weight = weight_sum;
+			}
+		}
+	}
+
+	return best_g;
 }
 
 /*
@@ -751,6 +829,20 @@ static uint64_t _pick_gres_topo(sock_gres_t *sock_gres, uint64_t gres_needed,
 
 	gres_still_needed = gres_needed;
 	gres_cnt = bit_size(gres_js->gres_bit_select[node_inx]);
+
+	if (links_cnt && sorted_gres && (gres_still_needed > 1) &&
+	    !gres_js->gres_cnt_node_select[node_inx]) {
+		int first_g = _pick_first_linked_gres(
+			sock_bits, gres_js->gres_bit_select[node_inx], gres_ns,
+			sock_gres->use_total_gres, gres_cnt, gres_still_needed);
+		if (first_g >= 0) {
+			bit_set(gres_js->gres_bit_select[node_inx], first_g);
+			gres_js->gres_cnt_node_select[node_inx]++;
+			gres_still_needed--;
+			_update_and_sort_by_links(sorted_gres, links_cnt,
+						  first_g, gres_cnt, gres_ns);
+		}
+	}
 
 	for (int i = 0; i < gres_cnt && gres_still_needed; i++) {
 		int g = sorted_gres ? sorted_gres[i] : i;
