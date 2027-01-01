@@ -449,7 +449,8 @@ extern jwt_t *decode_jwt(char *token, bool verify, uid_t decoder_uid)
 	int rc;
 	jwt_t *jwt = NULL;
 	const char *alg;
-	long r_level, r_uid, expiration;
+	long r_level, expiration;
+	uid_t r_uid;
 
 	if (verify && key_list) {
 		data_t *jwt_header = NULL;
@@ -525,8 +526,15 @@ extern jwt_t *decode_jwt(char *token, bool verify, uid_t decoder_uid)
 	/* jwt_get_grant_int() returns 0 on error, which is AUTH_LEVEL_UNSET */
 	r_level = jwt_get_grant_int(jwt, "rlevel");
 
+	/*
+	 * The grant is written from a uid_t through jwt_add_grant_int(), which
+	 * takes a long. On a 32-bit node SLURM_AUTH_UID_ANY therefore arrives
+	 * as -1, on a 64-bit node as 4294967295. Truncate to uid_t so both
+	 * compare equal to (uid_t) SLURM_AUTH_UID_ANY, whatever the size of a
+	 * long on the decoding side.
+	 */
 	errno = 0;
-	r_uid = jwt_get_grant_int(jwt, "ruid");
+	r_uid = (uid_t) jwt_get_grant_int(jwt, "ruid");
 	if (errno == EINVAL) {
 		error("%s: jwt_get_grant_int failure for uid", __func__);
 		goto fail;
@@ -535,7 +543,7 @@ extern jwt_t *decode_jwt(char *token, bool verify, uid_t decoder_uid)
 	/*
 	 * Validate the 'restrict uid' and 'restrict level' fields now.
 	 * Note - the cast to (uid_t) must remain, as SLURM_AUTH_UID_ANY is
-	 * negative one, and will have been converted to 4294967295 on the wire.
+	 * negative one.
 	 */
 	if (!verify) {
 		debug2("%s: not asked to verify", __func__);
@@ -550,7 +558,7 @@ extern jwt_t *decode_jwt(char *token, bool verify, uid_t decoder_uid)
 		      __func__, decoder_uid);
 		goto fail;
 	} else if (r_uid != decoder_uid) {
-		error("%s: asked to verify token with r_uid=%ld for uid=%u, rejecting",
+		error("%s: asked to verify token with r_uid=%u for uid=%u, rejecting",
 		      __func__, r_uid, decoder_uid);
 		goto fail;
 	}
